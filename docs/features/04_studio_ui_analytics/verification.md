@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [04_studio_ui_analytics](./README.md) / **QA** · [Arch](./architecture.md) · [Spec](./spec.md) · [ADR](./decisions.md)
+
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
 - **검증 상태**: `🛠️ Implementing (Baseline AC 완료 / REFACTOR-01~02 전수 해결 / 차트 드릴다운 AC 1건 대기)`
@@ -31,12 +33,12 @@
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
 
-| 구분 | 테스트 ID | 시나리오 설명 | 입력 / 조작 조건 | 기대 결과 | 상태 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Happy** | `TC-UI-01` | 가상 스크롤 갤러리 렌더링 | 1,000장 목록 스크롤 | DOM 노드 최소화 및 360px 캐시 바인딩 | `PASS` |
-| **Happy** | `TC-UI-02` | 35mm 환산 통계 토글 | Insights 탭 -> 35mm 토글 | 환산 화각 기준 막대 차트 즉시 갱신 | `PASS` |
-| **Boundary**| `TC-UI-03` | 검색/폴더 0개 Empty State | 사진이 없는 상태 | `"일치하는 사진이 없습니다"` Empty State 노출 | `PASS` |
-| **Happy** | `TC-UI-04` | 차트 클릭 갤러리 드릴다운 (`[To-Be]`) | Insights 차트에서 `"35mm"` 막대 클릭 | 갤러리 탭 전환 + 35mm 화각 필터 자동 적용 | `⏳ Pending` |
+| ID | 구분 | 시나리오 요약 | 관련 AC | 검증 결과 (`⏳` / `PASS` / `FAIL`) | 비고 (티켓·테스트 링크) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `TC-UI-01` | Happy | 가상 스크롤 갤러리 렌더링 (1,000장 목록 스크롤 시 DOM 노드 최소화 및 360px 캐시 바인딩) | `AC-01` | `PASS` | - |
+| `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
+| `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
+| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `⏳ Pending` | `[To-Be]` |
 
 ---
 

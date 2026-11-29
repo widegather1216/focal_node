@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [01_indexing_storage](./README.md) / **Spec** · [Arch](./architecture.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # [Spec & Contracts] 01. Indexing Pipeline, Storage & RAW Media
 
 ---

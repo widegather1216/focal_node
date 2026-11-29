@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [03_ai_critique](./README.md) / **QA** · [Arch](./architecture.md) · [Spec](./spec.md) · [ADR](./decisions.md)
+
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
 - **검증 상태**: `🟢 Sign-Off (모든 인수 조건 및 결함/리팩토링 티켓 해결 완료)`
@@ -50,23 +52,23 @@
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
 
-| 구분 | 테스트 ID | 시나리오 설명 | 입력 / 조작 조건 | 기대 결과 | 상태 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Happy** | `TC-CRT-01` | 온디맨드 비평 생성 및 캐싱 | 사진 상세 -> 비평 생성 클릭 | Polling 진행률 표시 후 `ai_analysis.critique` 저장 | `PASS` |
-| **Happy** | `TC-CRT-02` | 에디토리얼 MD/PDF 내보내기 | 문서 모달 -> MD 및 PDF 저장 클릭 | EXIF 포함 정형화된 문서 파일 생성 | `PASS` |
-| **Boundary**| `TC-CRT-03` | 비평 추론 도중 취소 | 생성 중 `[취소]` 버튼 클릭 | `POST /critique/cancel/{id}` 호출 및 즉시 중단 | `PASS` |
-| **Happy** | `TC-CRT-04` | 정량 평점 DB 정규화 및 아카이브 정렬 | 비평 생성 후 `sort_by=overall_score` 조회 | 4종 점수 컬럼 저장 및 고득점 순 반환 | `PASS` |
-| **Boundary**| `TC-CRT-05` | 기존 비평 텍스트 자동 백필 | 레거시 스코어보드 문자열 보유 DB 기동 | `run_migrations()`에서 4종 점수 컬럼 자동 백필 | `PASS` |
-| **Happy** | `TC-CRT-06` | EXIF 적응형 가중치 및 미학 보너스 검증 | F1.4 인물, F8 풍경, ISO 3200 스트리트 | 모드별 가중치 및 미학 보너스 정확 계산 | `PASS` |
-| **Boundary**| `TC-CRT-07` | EXIF 누락/비정상값 시 표준 폴백 및 클램핑 | EXIF 없음, 극단값(IAA 100, IQA 0 등) | 표준 모드 가중치 폴백 및 0~100 클램핑 | `PASS` |
-| **Happy** | `TC-CRT-08` | 기존 DB 사진 overall_score 자동 재계산 백필 | 기존 iaa/iqa/ista 보유 DB 기동 | run_migrations()에서 EXIF 조인 후 새 점수 백필 | `PASS` |
-| **Happy** | `TC-CRT-09` | 점수 가이드 모달 열람 및 닫기 | 스코어보드 [?] 버튼 클릭 | ScoringGuideModal 열림, ESC/닫기 동작 (`tsc & build`) | `PASS` |
-| **Boundary**| `TC-CRT-10` | 비평 취소 시 VLM 즉시 강제 언로드 및 GPU 동기화 | 비평 추론 도중 `[취소]` 클릭 | Gemma/UniPercept 즉시 언로드 및 MPS 캐시 100% 반환 | `PASS (Fixed in DEFECT-02)` |
-| **Happy** | `TC-CRT-11` | UniPercept 단일 패스 지각 앵커 추출 및 어휘 붕괴 방지 | 고해상도 테스트 사진 입력 | 150토큰 내외 지각 앵커 정상 영문 도출, 어휘 붕괴 0건 | `PASS (Fixed in DEFECT-03)` |
-| **Happy** | `TC-CRT-12` | Gemma 4 지각 앵커 기반 직결 심층 비평 생성 | 지각 앵커 + VR 점수 + EXIF 주입 | 3대 표준 헤더 + 한 줄 총평 + 실전 조언 한국어 완성 | `PASS` |
-| **Boundary**| `TC-CRT-13` | UniPercept VQA 오류 시 Gemma 4 자율 비평 폴백 | UniPercept VQA 예외 강제 발생 | Gemma 4 직접 심층 비평으로 정상 폴백 생성 완료 | `PASS` |
-| **Boundary**| `TC-CRT-14` | Headless 비-MPS `torch.mps` 가드 및 `mlx_vlm` 스텁 호환 | 비-MPS 환경 + `conftest.py` 헤드리스 스텁 | Segfault 없이 `clear_mps_cache`/`clear_mlx_cache` 안전 동작 & 모킹 계약 유지 | `PASS (Fixed in REFACTOR-08)` |
-| **Happy** | `TC-CRT-15` | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 | 비평 파이프라인 진행 & `[?]` 가이드 클릭 | `5% -> 12% -> 22% -> 32%` 단조 진행 및 `createPortal` 모달/`Escape` 격리 | `PASS (Fixed in REFACTOR-08)` |
+| ID | 구분 | 시나리오 요약 | 관련 AC | 검증 결과 (`⏳` / `PASS` / `FAIL`) | 비고 (티켓·테스트 링크) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `TC-CRT-01` | Happy | 온디맨드 비평 생성 및 캐싱 (Polling 진행률 표시 후 `ai_analysis.critique` 저장) | `AC-01` | `PASS` | - |
+| `TC-CRT-02` | Happy | 에디토리얼 MD/PDF 내보내기 (EXIF 포함 정형화된 문서 파일 생성) | `AC-02` | `PASS` | - |
+| `TC-CRT-03` | Boundary | 비평 추론 도중 취소 (`POST /critique/cancel/{id}` 호출 및 즉시 중단) | `AC-01` | `PASS` | - |
+| `TC-CRT-04` | Happy | 정량 평점 DB 정규화 및 아카이브 정렬 (4종 점수 컬럼 저장 및 고득점 순 반환) | `AC-03` | `PASS` | - |
+| `TC-CRT-05` | Boundary | 기존 비평 텍스트 자동 백필 (`run_migrations()`에서 4종 점수 컬럼 자동 백필) | `AC-03` | `PASS` | - |
+| `TC-CRT-06` | Happy | EXIF 적응형 가중치 및 미학 보너스 검증 (F1.4 인물, F8 풍경, ISO 3200 스트리트 모드별 계산) | `AC-04` | `PASS` | - |
+| `TC-CRT-07` | Boundary | EXIF 누락/비정상값 시 표준 폴백 및 0~100 클램핑 | `AC-04` | `PASS` | - |
+| `TC-CRT-08` | Happy | 기존 DB 사진 `overall_score` 자동 재계산 백필 (`run_migrations()` EXIF 조인 재산출) | `AC-04` | `PASS` | - |
+| `TC-CRT-09` | Happy | 점수 가이드 모달 열람 및 닫기 (`ScoringGuideModal` 열림, ESC/닫기 동작) | `AC-04` | `PASS` | - |
+| `TC-CRT-10` | Boundary | 비평 취소 시 VLM 즉시 강제 언로드 및 GPU 동기화 (Gemma/UniPercept 즉시 언로드 및 MPS 반환) | `AC-01` | `PASS` | Fixed in `DEFECT-02` |
+| `TC-CRT-11` | Happy | UniPercept 단일 패스 지각 앵커 추출 및 어휘 붕괴 방지 (150토큰 영문 도출, 붕괴 0건) | `AC-05` | `PASS` | Fixed in `DEFECT-03` |
+| `TC-CRT-12` | Happy | Gemma 4 지각 앵커 기반 직결 심층 비평 생성 (3대 표준 헤더 + 한 줄 총평 완성) | `AC-05` | `PASS` | - |
+| `TC-CRT-13` | Boundary | UniPercept VQA 오류 시 Gemma 4 자율 비평 폴백 (예외 발생 시 Gemma 직접 비평 전환) | `AC-05` | `PASS` | - |
+| `TC-CRT-14` | Boundary | Headless 비-MPS `torch.mps` 가드 및 `mlx_vlm` 스텁 호환 (`clear_mps_cache` Segfault 차단) | `-` | `PASS` | Fixed in `REFACTOR-08` |
+| `TC-CRT-15` | Happy | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 (`createPortal`/`Escape` 격리) | `AC-04` | `PASS` | Fixed in `REFACTOR-08` |
 
 ---
 

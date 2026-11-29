@@ -1,8 +1,19 @@
+---
+domain: 03_ai_critique
+title: On-Demand AI Critique & Editorial Export
+status: sign-off
+depends_on: [00_core_foundation, 01_indexing_storage]
+exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
+---
+> 🧭 [Master Hub](../../README.md) / **03_ai_critique** · [Arch](./architecture.md) · [Spec](./spec.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
-- **현재 상태 (Lifecycle)**: `🟢 Sign-Off (모든 구현 및 QA/리팩토링 100% 완료)`
-- **구현 진척도**: `[■■■■] 4/4 Steps (Active Iteration Step 1~4 구현 완료)`
-- **미해결 티켓 현황**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md) 참조)
+<!-- AUTO:DOMAIN_HEADER:START -->
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
+- **구현 진척도**: `[■■■■] 4/4` Steps
+- **QA 통과율**: `15/15 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+<!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
 ---
@@ -35,40 +46,23 @@
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
+- **직전 완료 작업**: `2026-11-15 / systematic-debugger / REFACTOR-08 해결 (Sign-Off)`
 - **Recent Commits**:
   - `c35be11` - `refactor(ui): split critique modals/exporters and fix progress labels`
   - `a92fb93` - `test(critique): add mps guard tests, mlx stubs, and adr-05 assertions`
   - `80f7f0f` - `refactor(critique): guard headless mps cache and modularize adapters`
   - `8231646` - `refactor(critique): unify status polling and enforce strict api types`
   - `3d9ddeb` - `test(critique): replace hollow tests with real scoring and chat api tests`
-  - `e8a5e0f` - `docs(critique): mark REFACTOR-06 resolved and sync control tower`
-  - `e53f9b4` - `refactor(critique): eliminate eager imports, silent errors, and redundant raw decoding`
-  - `caaa345` - `docs(critique): mark REFACTOR-05 resolved and sync control tower`
-  - `5d55cea` - `refactor(critique): encapsulate photo repository queries and fix metadata/cancel state bugs`
-  - `1334e8b` - `docs(critique): mark REFACTOR-04 resolved and sync control tower`
-  - `46bbb48` - `fix(critique): resolve modal hook ordering crash and harden pdf export`
-  - `39dc215` - `docs(critique): mark DEFECT-03 resolved and update control tower`
-  - `4fa3497` - `fix(critique): bypass internvl chat return_dict collision and propagate vqa errors`
-  - `f430dbd` - `docs(critique): mark DEFECT-02 resolved and sync control tower`
-  - `d2ec389` - `fix(critique): prevent unipercept 28gb memory leak and reload race on cancel`
-  - `d848988` - `docs(critique): record code audit matrix findings and register defect tickets`
-  - `9081f9c` - `docs(critique): promote hybrid pipeline spec to As-Is and complete step 4`
-  - `a3afb63` - `fix(critique): improve markdown parser header tagging and export English anchor appendix`
-  - `73a31cf` - `feat(critique): implement hybrid perceptual anchor critique pipeline`
-  - `a9b398b` - `docs(critique): specify hybrid perceptual anchor pipeline with gemma 4 direct critique`
-  - `756e6be` - `refactor(critique): eliminate silent fail blocks and decompose long adapter methods`
-  - `1f0151c` - `refactor(critique): decompose monolithic critique components for SRP conformance`
+  - `e53f9b4` / `5d55cea` / `46bbb48` / `4fa3497` / `d2ec389` - `REFACTOR-04~06` & `DEFECT-02~03` 해결
 - **Working Tree State**: 🟢 Clean (No uncommitted changes)
-- **직전 완료 작업**: `2026-11-15 / systematic-debugger / REFACTOR-08 해결 완료 (Headless 비-MPS torch.mps Segfault 가드·conftest.py mlx_vlm 스텁·ADR-05 레거시 제거·백엔드/프론트엔드 비대 파일 <=300줄 분할·진행률/점수 가이드 모달 교정, 03_ai_critique 🟢 Sign-Off 전환)`
 - **해결 완료 및 잔여 티켓 현황**:
   1. **✅ `DEFECT-01~03` & `REFACTOR-01~08` 전수 해결 완료 (`15/15 100%`, 미해결 0건)**:
-     - `DEFECT-02~03` & `REFACTOR-03~07`: 취소 시 28GB 누수·`return_dict` 충돌·Polling 타이머 증식·Hooks 크래시·메타데이터 보존·Eager Import·실검증 전환 완료
-     - `REFACTOR-08`: `base_model.clear_mps_cache`/`clear_mlx_cache` 가드 및 `conftest.py` 헤드리스 `mlx_vlm` 스텁/`test_mps_guard.py` 5종 추가, `chat_service.py` `MagicMock` 분기·인자 순서 버그 및 폐기된 2단계 번역/3-Way VQA/사문화 파서 제거, `critique_prompts.py`·`siglip_adapter.py`·`unipercept_runtime.py`·`critique_db_helpers.py` 분할(백엔드 수정/신설 11개 파일 함수 `<=30줄`·`data/info/temp/res` 0건), 프론트엔드 6대 비대 파일 `<=300줄` 분할(`critiquePrintTemplate.ts`·`critiqueExportHelpers.ts`·`critiqueMarkdownParser.ts`·`ScoringGuideContent.tsx`·`CritiqueCardHeader.tsx`·`CritiqueToolbarExportMenu.tsx`·`useCritiqueDocumentModal.ts`), 진행률 역행(`15%->10%`)/`[1/6]` 라벨 교정, `ScoreHudStrip`/`CritiqueDocumentArticle` 가이드 버튼 연결 및 `ScoringGuideModal` `createPortal`·캡처 `Escape` 격리 적용
+     - `DEFECT-02~03` & `REFACTOR-03~07`: 취소 시 28GB 누수·`return_dict` 충돌·Polling 타이머 증식·Hooks 크래시·메타데이터 보존·Eager Import·실검증 전환 완료.
+     - `REFACTOR-08`: [`base_model.py`](../../../backend/app/services/base_model.py) `clear_mps_cache`/`clear_mlx_cache` 가드 및 [`conftest.py`](../../../backend/tests/conftest.py) 헤드리스 `mlx_vlm` 스텁/[`test_mps_guard.py`](../../../backend/tests/test_mps_guard.py) 5종 추가, [`chat_service.py`](../../../backend/app/services/chat_service.py) `MagicMock` 분기·인자 순서 버그 및 ADR-05 이전 폐기 파서 제거, 백엔드 11개 파일 함수 `<=30줄`·프론트엔드 6대 비대 파일 `<=300줄` 분할, 진행률 역행(`15%->10%`)/`[1/6]` 라벨 교정, `ScoringGuideModal` `createPortal`·캡처 `Escape` 격리 적용.
 - **검증 완료된 테스트 실행 명령어**:
   - `./venv/bin/pytest backend/tests/ -q` (`151 passed`)
   - `./venv/bin/pytest backend/tests/test_mps_guard.py backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_refactor_06_hygiene.py -v` (`37 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
-  - `python3 -B /Users/kimbeomjun/.gemini/config/skills/interactive-feature-planner/scripts/check_wiki_health.py docs` (`exit 0`)
+  - `python3 -B ~/.gemini/config/skills/interactive-feature-planner/scripts/check_wiki_health.py docs --sync` (`exit 0`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `03_ai_critique` 도메인은 `🟢 Sign-Off` 상태입니다. 다음 잔여 리팩토링 도메인(`02_search_curation` `REFACTOR-01` 또는 `04_studio_ui_analytics` `REFACTOR-01`)을 진행하십시오.
-  - 👉 추천 프롬프트: `"02_search_curation 도메인의 REFACTOR-01 티켓 해결해줘"`
+  - `03_ai_critique` 도메인은 `🟢 Sign-Off` 완료 상태입니다. Active 도메인인 [`02_search_curation`](../02_search_curation/README.md) Step 1 개발을 진행하십시오 (`"02_search_curation 도메인 Step 1 개발 진행해줘"`).

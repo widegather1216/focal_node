@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [01_indexing_storage](./README.md) / **QA** · [Arch](./architecture.md) · [Spec](./spec.md) · [ADR](./decisions.md)
+
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
 - **검증 상태**: `🛠️ Implementing (DEFECT-01~17 및 REFACTOR-01~02 해결 완료 / Active Step 1 대기)`
@@ -41,31 +43,31 @@
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
 
-| 구분 | 테스트 ID | 시나리오 설명 | 입력 / 조작 조건 | 기대 결과 | 상태 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Happy** | `TC-IDX-01` | 대용량 폴더 1단계 인덱싱 | 500장 폴더 등록 | 해시/EXIF/360px 캐시 및 임베딩 저장 | `PASS` |
-| **Boundary**| `TC-IDX-02` | 동시 RAW 디코딩 부하 제어 | 10개 원본 RAW 동시 요청 | 세마포어(3) 동작하여 OOM 방지 | `PASS` |
-| **Negative**| `TC-IDX-03` | 손상된 RAW 파일 스캔 | 0바이트 손상 ARW 파일 | 파이프라인 중단 없이 스킵/폴백 | `PASS` |
-| **Negative**| `TC-IDX-04` | 외장 드라이브 언마운트 (`[To-Be]`) | 인덱싱된 볼륨 분리 후 동기화 | 레코드 유지 + `is_offline=True` 배지 | `⏳ Pending` |
-| **Happy** | `TC-IDX-05` | 파일 이름 변경/이동 재연결 (`[To-Be]`) | 파일 이동 후 `/api/index/sync` | AI 재추론 없이 경로 갱신 및 비평 보존 | `⏳ Pending` |
-| **Happy** | `TC-IDX-06` | 2-Pass 점진적 인덱싱 (`[To-Be]`) | 신규 폴더 등록 직후 갤러리 조회 | Pass 1 직후 썸네일/EXIF 즉시 노출 | `⏳ Pending` |
-| **Boundary**| `TC-IDX-07` | ChromaDB 임베딩 조회 ndarray 불리언 예외 방지 | `get_embedding_by_id` 호출 | ndarray 불리언 평가 에러 없이 list 반환 | `PASS (Fixed in DEFECT-01)` |
-| **Boundary**| `TC-IDX-08` | ChromaDB 삭제 실패 시 보상 트랜잭션 롤백 | `delete_and_commit` 시 Chroma 에러 | SQLite 삭제 취소 및 예외 재전파 | `PASS (Fixed in DEFECT-02)` |
-| **Boundary**| `TC-IDX-09` | 인덱싱/동기화 동시 호출 시 TOCTOU 방지 | `start` + `sync` 동시 호출 | 단일 태스크만 시작되고 벡터 소실 차단 | `PASS (Fixed in DEFECT-03)` |
-| **Negative**| `TC-IDX-10` | 배치 커밋 실패 시 에러 전파 및 거짓 완료 차단 | `_commit_batch_with_retry` 3회 실패 | 예외 raise 및 status="error" 전이 | `PASS (Fixed in DEFECT-04)` |
-| **Boundary**| `TC-IDX-11` | 수정 파일 재인덱싱 중단 시 기존 레코드 보존 | 재인덱싱 중 취소/실패 주입 | 신규 커밋 전 구 레코드 조기 삭제 차단 | `PASS (Fixed in DEFECT-05)` |
-| **Boundary**| `TC-IDX-12` | macOS NFD/NFC 한글 폴더 사진 오삭제 방지 | 한글 폴더 NFD/NFC 동기화 | 좀비 오판 차단 및 사진 보존 | `PASS (Fixed in DEFECT-06)` |
-| **Negative**| `TC-IDX-13` | ExifRead 빈 리스트(`values=[]`) 파싱 안정성 | 손상/초과 IFD 태그 파싱 | IndexError 방지 및 나머지 EXIF 보존 | `PASS (Fixed in DEFECT-07)` |
-| **Boundary**| `TC-IDX-14` | 비동기 미디어 라우트 내 동기 DB I/O 격리 | 썸네일/원본/내보내기 동시 요청 | 메인 비동기 이벤트 루프 동결 방지 | `PASS (Fixed in DEFECT-08)` |
-| **Boundary**| `TC-IDX-15` | IndexingStateManager 크로스 스레드 루프 바인딩 | 백그라운드 스레드 pause/resume | call_soon_threadsafe 안전 전달 | `PASS (Fixed in DEFECT-09)` |
-| **Negative**| `TC-IDX-16` | 사진 내보내기 실패 시 에러 보존 및 UI 피드백 | 0장 내보내기 에러 응답 수신 | 허위 녹색 완료 차단 및 실패 안내 | `PASS (Fixed in DEFECT-10)` |
-| **Security**| `TC-IDX-17` | 폴더 삭제 시 미등록 상위 경로 재귀 삭제 차단 | DELETE /api/folders?path=/ | 미등록 상위 경로 요청 거부 및 데이터 보호 | `PASS (Fixed in DEFECT-11)` |
-| **Boundary**| `TC-IDX-18` | 인덱싱 취소 직후 폴더 삭제 및 재시작 동시성 격리 | 워커 스레드 실행 중 cancel ➔ delete/start | 인플라이트 워커 종료 전 삭제/재시작 차단 및 좀비 방지 | `PASS (Fixed in DEFECT-12)` |
-| **Happy** | `TC-IDX-19` | 폴더 필터 조회 시 하위 디렉터리 및 NFD/NFC 정규화 | 하위 폴더/한글 NFD 포함 폴더 선택 | 하위 디렉터리 및 NFD/NFC 사진 정상 조회 | `PASS (Fixed in DEFECT-13)` |
-| **Boundary**| `TC-IDX-20` | 단일 사진 재분석 캐시 동기화 및 사진 전환 격리 | 상세 재분석 중 타 사진 선택 또는 완료 대기 | `photoDetail` 캐시 즉시 갱신 및 전환 후 버퍼 오염 차단 | `PASS (Fixed in DEFECT-14)` |
-| **Boundary**| `TC-IDX-21` | 상세 패널/갤러리 즐겨찾기 토글 양방향 캐시 동기화 | 폴더 선택 중 상세 패널 하트 토글 | `photos` 및 `photoDetail` 캐시 모두 서버 상태와 일치 | `PASS (Fixed in DEFECT-15)` |
-| **Boundary**| `TC-IDX-22` | 내보내기 중 전체 선택 해제 시 피드백 누수 차단 | SSE 내보내기 진행 중 선택 해제 후 새 사진 선택 | 진행 중 요청 중단 및 이전 실패/완료 배너 잔류 차단 | `PASS (Fixed in DEFECT-16)` |
-| **Boundary**| `TC-IDX-23` | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 | 10x5000 또는 100x20000 이미지 썸네일 생성 | libjpeg 65,500px 초과 OSError 없이 썸네일 생성 | `PASS (Fixed in DEFECT-17)` |
+| ID | 구분 | 시나리오 요약 | 관련 AC | 검증 결과 (`⏳` / `PASS` / `FAIL`) | 비고 (티켓·테스트 링크) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `TC-IDX-01` | Happy | 대용량 폴더 1단계 인덱싱 (500장 폴더 등록 ➔ 해시/EXIF/360px 캐시 및 임베딩 저장) | `AC-01` | `PASS` | - |
+| `TC-IDX-02` | Boundary | 동시 RAW 디코딩 부하 제어 (10개 원본 RAW 동시 요청 시 세마포어 3 동작으로 OOM 방지) | `AC-01` | `PASS` | - |
+| `TC-IDX-03` | Negative | 손상된 RAW 파일 스캔 (0바이트 손상 ARW 파일 스킵/폴백으로 파이프라인 중단 방지) | `AC-01` | `PASS` | - |
+| `TC-IDX-04` | Negative | 외장 드라이브 언마운트 시 비파괴 보존 (레코드 유지 + `is_offline=True` 배지 표시) | `AC-02` | `⏳ Pending` | `[To-Be]` |
+| `TC-IDX-05` | Happy | SHA-256 기반 파일 이름 변경/이동 재연결 (AI 재추론 없이 경로 갱신 및 비평 보존) | `AC-03` | `⏳ Pending` | `[To-Be]` |
+| `TC-IDX-06` | Happy | 2-Pass 점진적 인덱싱 (Pass 1 직후 썸네일/EXIF 즉시 노출 후 Pass 2 보강) | `AC-04` | `⏳ Pending` | `[To-Be]` |
+| `TC-IDX-07` | Boundary | ChromaDB 임베딩 조회 `ndarray` 불리언 예외 방지 (`get_embedding_by_id` list 반환) | `-` | `PASS` | Fixed in `DEFECT-01` |
+| `TC-IDX-08` | Boundary | ChromaDB 삭제 실패 시 보상 트랜잭션 롤백 (SQLite 삭제 취소 및 예외 재전파) | `-` | `PASS` | Fixed in `DEFECT-02` |
+| `TC-IDX-09` | Boundary | 인덱싱/동기화 동시 호출 시 TOCTOU 방지 (단일 태스크 선점 및 벡터 소실 차단) | `-` | `PASS` | Fixed in `DEFECT-03` |
+| `TC-IDX-10` | Negative | 배치 커밋 실패 시 에러 전파 및 거짓 완료 차단 (`_commit_batch_with_retry` 3회 실패 시 `error`) | `-` | `PASS` | Fixed in `DEFECT-04` |
+| `TC-IDX-11` | Boundary | 수정 파일 재인덱싱 중단 시 기존 레코드 보존 (신규 커밋 전 구 레코드 조기 삭제 차단) | `-` | `PASS` | Fixed in `DEFECT-05` |
+| `TC-IDX-12` | Boundary | macOS NFD/NFC 한글 폴더 사진 오삭제 방지 (한글 폴더 동기화 시 좀비 오판 차단) | `-` | `PASS` | Fixed in `DEFECT-06` |
+| `TC-IDX-13` | Negative | ExifRead 빈 리스트(`values=[]`) 파싱 안정성 (`IndexError` 방지 및 나머지 EXIF 보존) | `-` | `PASS` | Fixed in `DEFECT-07` |
+| `TC-IDX-14` | Boundary | 비동기 미디어 라우트 내 동기 DB I/O 격리 (이벤트 루프 동결 방지) | `AC-01` | `PASS` | Fixed in `DEFECT-08` |
+| `TC-IDX-15` | Boundary | `IndexingStateManager` 크로스 스레드 루프 바인딩 (`call_soon_threadsafe` 안전 전달) | `-` | `PASS` | Fixed in `DEFECT-09` |
+| `TC-IDX-16` | Negative | 사진 내보내기 실패 시 에러 보존 및 UI 피드백 (허위 녹색 완료 차단 및 실패 안내) | `-` | `PASS` | Fixed in `DEFECT-10` |
+| `TC-IDX-17` | Security | 폴더 삭제 시 미등록 상위 경로 재귀 삭제 차단 (`DELETE /api/folders?path=/` 거부) | `-` | `PASS` | Fixed in `DEFECT-11` |
+| `TC-IDX-18` | Boundary | 인덱싱 취소 직후 폴더 삭제 및 재시작 동시성 격리 (인플라이트 워커 드레인 후 해제) | `-` | `PASS` | Fixed in `DEFECT-12` |
+| `TC-IDX-19` | Happy | 폴더 필터 조회 시 하위 디렉터리 및 NFD/NFC 정규화 (`list_photos` 하위·한글 경로 정상 조회) | `AC-01` | `PASS` | Fixed in `DEFECT-13` |
+| `TC-IDX-20` | Boundary | 단일 사진 재분석 캐시 동기화 및 사진 전환 격리 (`photoDetail` 즉시 갱신 및 버퍼 오염 차단) | `-` | `PASS` | Fixed in `DEFECT-14` |
+| `TC-IDX-21` | Boundary | 상세 패널/갤러리 즐겨찾기 토글 양방향 캐시 동기화 (`photos`/`photoDetail` 서버 상태 일치) | `-` | `PASS` | Fixed in `DEFECT-15` |
+| `TC-IDX-22` | Boundary | 내보내기 중 전체 선택 해제 시 피드백 누수 차단 (요청 abort 및 이전 배너 잔류 차단) | `-` | `PASS` | Fixed in `DEFECT-16` |
+| `TC-IDX-23` | Boundary | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 (`10x5000`/`100x20000` `OSError` 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-17` |
 
 ---
 

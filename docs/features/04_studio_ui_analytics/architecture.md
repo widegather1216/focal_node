@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [04_studio_ui_analytics](./README.md) / **Arch** · [Spec](./spec.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # [Architecture] 04. Studio UI, Design System & Gear Analytics
 
 ---
@@ -32,54 +34,45 @@ flowchart TD
 
 ## 🏗️ 2. 도메인 파일 트리 및 단일 책임 (SRP)
 
-```text
-backend/app/
-└── api/analytics.py                   # [기존] 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터
+> 상태 태그: `[기존]`, `[수정]`
 
-src/
-├── App.css                            # [기존] 전역 다크룸 CSS 변수(--bg-canvas, --accent-focal 등) 및 유틸리티
-├── types/
-│   ├── analytics.ts                   # [신규] GearStatItem, GearStats, ChartTooltipProps 인터페이스
-│   ├── photo.ts                       # [기존] PhotoSummary, PhotoDetail, SearchFilters 타입 정의
-│   └── system.ts                      # [신규] FolderResponse, IndexingStatusResponse, ModelDownloadStatusResponse 타입 정의
-├── services/api.ts                    # [기존] 강타입 FastAPI HTTP 클라이언트
-├── store/useAppStore.ts               # [수정대상] activeTab, selectedPhotoId 및 applyAnalyticsDrilldown 액션 추가
-├── utils/
-│   ├── exif.ts                        # [기존] EXIF 셔터스피드/조리개/화각 포맷팅 유틸리티
-│   └── formatters.ts                  # [기존] 파일 크기, 날짜, 시간 포맷팅 유틸리티
-├── hooks/
-│   ├── useAnalyticsQuery.ts           # [기존] 장비 통계 TanStack Query 훅
-│   ├── useFullscreenControls.ts       # [기존] 풀스크린 줌/패닝/키보드 네비게이션 제어 훅
-│   └── usePhotosQuery.ts              # [기존] 즐겨찾기 낙관적 업데이트 뮤테이션 훅
-└── components/
-    ├── PhotoGallery.tsx               # [기존] 반응형 가상화 그리드 계산 및 무한 스크롤
-    ├── DetailPanel.tsx                # [기존] 우측 슬라이드 인 상세 컨테이너
-    ├── FullscreenViewer.tsx           # [기존] 풀스크린 원본 뷰어 및 줌/이동 캔버스 (232줄 경량화)
-    ├── AnalyticsView.tsx              # [기존] 장비 인사이트 대시보드 컨테이너
-    ├── gallery/
-    │   └── PhotoCard.tsx              # [기존] 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스
-    ├── detail/
-    │   └── PhotoExifView.tsx          # [기존] EXIF 촬영 스펙 배지 및 Finder 열기(reveal_in_finder) 버튼
-    ├── fullscreen/
-    │   ├── FullscreenToolbar.tsx      # [신규] 풀스크린 상단 제어 툴바 (줌/맞춤모드/몰입/EXIF 토글)
-    │   ├── FullscreenNavigation.tsx   # [신규] 풀스크린 좌/우 이전·다음 사진 이동 버튼
-    │   └── FullscreenMetadataOverlay.tsx # [기존] 풀스크린 플로팅 EXIF 오버레이
-    └── analytics/
-        ├── AnalyticsKpiGrid.tsx       # [기존] 총 사진 수, 카메라 기종 수, 렌즈 라인업 수, 최다 활용 조리개 KPI 카드
-        ├── GearDonutCharts.tsx        # [수정대상] 카메라 바디 및 렌즈 점유율 도넛 차트 (섹션 클릭 드릴다운 지원)
-        └── ExifBarCharts.tsx          # [수정대상] 물리 vs 35mm 환산 화각 토글 및 조리개 막대 차트 (막대 클릭 드릴다운 지원)
-```
+- **Backend / Core (`backend/app/`)**:
+  - `[기존]` [`analytics.py`](../../../backend/app/api/analytics.py): 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터
+- **Frontend / Client (`src/`)**:
+  - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--accent-focal` 등) 및 유틸리티
+  - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
+  - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoDetail`, `SearchFilters` 타입 정의
+  - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadStatusResponse` 타입 정의
+  - `[기존]` [`api.ts`](../../../src/services/api.ts): 강타입 FastAPI HTTP 클라이언트
+  - `[수정]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): `activeTab`, `selectedPhotoId` 및 `applyAnalyticsDrilldown` 액션 추가
+  - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 유틸리티
+  - `[기존]` [`formatters.ts`](../../../src/utils/formatters.ts): 파일 크기, 날짜, 시간 포맷팅 유틸리티
+  - `[기존]` [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts): 장비 통계 TanStack Query 훅
+  - `[기존]` [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts): 풀스크린 줌/패닝/키보드 네비게이션 제어 훅
+  - `[기존]` [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts): 즐겨찾기 낙관적 업데이트 뮤테이션 훅
+  - `[기존]` [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): 반응형 가상화 그리드 계산 및 무한 스크롤
+  - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너
+  - `[기존]` [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx): 풀스크린 원본 뷰어 및 줌/이동 캔버스 (232줄 경량화)
+  - `[기존]` [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx): 장비 인사이트 대시보드 컨테이너
+  - `[기존]` [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx): 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스
+  - `[기존]` [`PhotoExifView.tsx`](../../../src/components/detail/PhotoExifView.tsx): EXIF 촬영 스펙 배지 및 Finder 열기(`reveal_in_finder`) 버튼
+  - `[기존]` [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx): 풀스크린 상단 제어 툴바 (줌/맞춤모드/몰입/EXIF 토글)
+  - `[기존]` [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx): 풀스크린 좌/우 이전·다음 사진 이동 버튼
+  - `[기존]` [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx): 풀스크린 플로팅 EXIF 오버레이
+  - `[기존]` [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx): 총 사진 수, 카메라 기종 수, 렌즈 라인업 수, 최다 활용 조리개 KPI 카드
+  - `[수정]` [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx): 카메라 바디 및 렌즈 점유율 도넛 차트 (섹션 클릭 드릴다운 지원)
+  - `[수정]` [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx): 물리 vs 35mm 환산 화각 토글 및 조리개 막대 차트 (막대 클릭 드릴다운 지원)
 
 ---
 
 ## 🤝 3. 타 도메인 참조 및 경계 계약 (Cross-Domain Dependencies)
 
 * **참조하는 외부 도메인 (Inbound/Read)**:
-  - `01_indexing_storage`: `PhotoRepository.get_analytics()`를 통해 장비/화각/조리개 집계 조회 및 `/api/photos/{id}/thumbnail`, `/api/photos/{id}/original` 스트림 바인딩.
-  - `02_search_curation`: `useAppStore`의 `searchQuery`, `searchFilters`(`use_35mm_equivalent` 포함)를 구독하여 `PhotoGallery.tsx` 뷰포트 목록을 갱신하고, 통계 차트 클릭 시 검색 필터를 역방향으로 주입합니다.
-  - `03_ai_critique`: `DetailPanel.tsx` 내부에 `PhotoCritiqueView` 및 `PhotoAiAnalysisView` 마운트.
+  - [`01_indexing_storage`](../01_indexing_storage/README.md): [`PhotoRepository.get_analytics()`](../../../backend/app/repositories/photo_repository.py)를 통해 장비/화각/조리개 집계 조회 및 `/api/photos/{id}/thumbnail`, `/api/photos/{id}/original` 스트림 바인딩.
+  - [`02_search_curation`](../02_search_curation/README.md): `useAppStore`의 `searchQuery`, `searchFilters`(`use_35mm_equivalent` 포함)를 구독하여 [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx) 뷰포트 목록을 갱신하고, 통계 차트 클릭 시 검색 필터를 역방향으로 주입합니다.
+  - [`03_ai_critique`](../03_ai_critique/README.md): [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx) 내부에 [`PhotoCritiqueView`](../../../src/components/detail/PhotoCritiqueView.tsx) 및 [`PhotoAiAnalysisView`](../../../src/components/detail/PhotoAiAnalysisView.tsx) 마운트.
 * **외부 도메인에 노출하는 계약 (Outbound/Expose)**:
-  - 전역 디자인 시스템 CSS 변수(`src/App.css`)와 선택/탭/모달 상태(`useAppStore`)를 전 도메인 UI 컴포넌트에 제공합니다.
+  - 전역 디자인 시스템 CSS 변수([`src/App.css`](../../../src/App.css))와 선택/탭/모달 상태(`useAppStore`)를 전 도메인 UI 컴포넌트에 제공합니다.
 
 ---
 

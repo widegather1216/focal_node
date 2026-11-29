@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [04_studio_ui_analytics](./README.md) / **Spec** · [Arch](./architecture.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # [Spec & Contracts] 04. Studio UI, Design System & Gear Analytics
 
 ---

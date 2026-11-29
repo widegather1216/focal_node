@@ -1,8 +1,19 @@
+---
+domain: 04_studio_ui_analytics
+title: Studio UI, Design System & Gear Analytics
+status: implementing
+depends_on: [00_core_foundation, 01_indexing_storage, 02_search_curation, 03_ai_critique]
+exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, FullscreenViewer]
+---
+> 🧭 [Master Hub](../../README.md) / **04_studio_ui_analytics** · [Arch](./architecture.md) · [Spec](./spec.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # 📊 [04_studio_ui_analytics] Studio UI, Design System & Gear Analytics
 
-- **현재 상태 (Lifecycle)**: `🛠️ Implementing (Baseline 완료 / REFACTOR-01~02 해결 / 통계 차트 드릴다운 Step 3~4 대기)`
-- **구현 진척도**: `[■■□□] 2/4 Steps (Active Iteration)`
-- **미해결 티켓 현황**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md) 참조)
+<!-- AUTO:DOMAIN_HEADER:START -->
+- **현재 상태 (Lifecycle)**: `🛠️ Implementing (2/4)`
+- **구현 진척도**: `[■■□□] 2/4` Steps
+- **QA 통과율**: `3/4 (75%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+<!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
 ---
@@ -35,11 +46,11 @@
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-11-15 / systematic-debugger / 04_studio_ui_analytics REFACTOR-02 해결 완료` (`bd92eb6`, `c095184`)
+- **직전 완료 작업**: `2026-11-15 / systematic-debugger / REFACTOR-01~02 해결 (Step 3~4 대기)`
 - **생성/수정된 핵심 파일**:
-  - `src/types/analytics.ts`, `src/types/system.ts`, `src/types/photo.ts`: `GearStatItem`, `GearStats`, `ChartTooltipProps`, `PhotoSummary`, `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadStatusResponse` 등 명시적 API/차트 인터페이스 신설
-  - `src/services/api.ts`: 17개 메서드의 `Promise<any>`/`any[]` 반환형을 구체적 도메인 타입으로 일괄 교체
-  - `src/hooks/usePhotosQuery.ts`, `src/components/PhotoGallery.tsx`, `src/components/gallery/PhotoCard.tsx`, `src/components/fullscreen/FullscreenMetadataOverlay.tsx`, `src/components/AnalyticsView.tsx`, `src/components/analytics/AnalyticsKpiGrid.tsx`, `src/components/analytics/ExifBarCharts.tsx`, `src/components/analytics/GearDonutCharts.tsx`, `src/utils/exif.ts`, `src/hooks/useBackendInit.ts`, `src/hooks/useModelDownloadStatus.ts`, `src/components/ModelDownloadModal.tsx`: 캐시 제네릭(`InfiniteData<PhotoSummary[]>`), 컴포넌트 props 및 예외(`unknown`) 타입 구체화로 `src/` 전역 `any` 0건 달성
+  - [`src/types/analytics.ts`](../../../src/types/analytics.ts), [`src/types/system.ts`](../../../src/types/system.ts), [`src/types/photo.ts`](../../../src/types/photo.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps`, `PhotoSummary`, `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadStatusResponse` 등 명시적 API/차트 인터페이스 신설
+  - [`src/services/api.ts`](../../../src/services/api.ts): 17개 메서드의 `Promise<any>`/`any[]` 반환형을 구체적 도메인 타입으로 일괄 교체
+  - [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx), [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx), [`exif.ts`](../../../src/utils/exif.ts), [`useBackendInit.ts`](../../../src/hooks/useBackendInit.ts), [`useModelDownloadStatus.ts`](../../../src/hooks/useModelDownloadStatus.ts), [`ModelDownloadModal.tsx`](../../../src/components/ModelDownloadModal.tsx): 캐시 제네릭(`InfiniteData<PhotoSummary[]>`), 컴포넌트 props 및 예외(`unknown`) 타입 구체화로 `src/` 전역 `any` 0건 달성
 - **최근 커밋 (`Recent Commits`)**:
   - `bd92eb6` - `refactor(api): define explicit domain response types in ApiClient`
   - `c095184` - `refactor(ui): eliminate remaining any types across gallery, analytics, and hooks`
@@ -47,4 +58,4 @@
 - **검증 완료된 테스트 실행 명령어**:
   - `npx tsc --noEmit && npm run build && ./venv/bin/pytest backend/tests/test_api_analytics.py` (`PASS`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 미해결 티켓 0건으로 Active Step 3~4(`04_studio_ui_analytics 도메인 Step 3 개발 진행해줘`) 재개 가능. `ExifBarCharts.tsx`에서 화각 막대(`"35mm"`) 클릭 시 숫자(`35`)를 파싱하여 `focal_length_min: 35, focal_length_max: 35, use_35mm_equivalent: is35mmMode`로 전달할 것.
+  - 미해결 티켓 0건으로 Active Step 3~4(`"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"`) 재개 가능. [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx)에서 화각 막대(`"35mm"`) 클릭 시 숫자(`35`)를 파싱하여 `focal_length_min: 35, focal_length_max: 35, use_35mm_equivalent: is35mmMode`로 전달할 것.

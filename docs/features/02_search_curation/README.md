@@ -1,8 +1,19 @@
+---
+domain: 02_search_curation
+title: Hybrid Search, K-NN Curation & Smart Albums
+status: implementing
+depends_on: [00_core_foundation, 01_indexing_storage, 03_ai_critique]
+exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
+---
+> 🧭 [Master Hub](../../README.md) / **02_search_curation** · [Arch](./architecture.md) · [Spec](./spec.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # 🔍 [02_search_curation] Hybrid Search, K-NN Curation & Smart Albums
 
-- **현재 상태 (Lifecycle)**: `🛠️ Implementing`
-- **구현 진척도**: `[□□□□] 0/4 Steps (Active Iteration)`
-- **미해결 티켓 현황**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md) 참조)
+<!-- AUTO:DOMAIN_HEADER:START -->
+- **현재 상태 (Lifecycle)**: `🛠️ Implementing (0/4)`
+- **구현 진척도**: `[□□□□] 0/4` Steps
+- **QA 통과율**: `14/19 (74%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+<!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
 ---
@@ -33,16 +44,16 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
+- **직전 완료 작업**: `2026-11-18 / systematic-debugger / DEFECT-01~12 해결 (Step 1 대기)`
 - **Recent Commits (2026-11-18)**:
   - `044e2fb` - `fix(search-ui): guard virtualizer offset observer against stale 150ms fallback timers`
   - `f218854` - `docs(search): register DEFECT-12 from Round 3 verification`
   - `eab95e8` - `docs(search): mark DEFECT-11 resolved and restore Implementing status`
 - **Working Tree State**: 🟢 Clean (No uncommitted changes; `DEFECT-01~12` 전수 해결 완료)
-- **직전 완료 작업**: `2026-11-18 / systematic-debugger / DEFECT-12 해결 완료 (galleryLayout.ts createSafeObserveElementOffset·observeGalleryElementOffset 도입 및 PhotoGallery.tsx useVirtualizer 연동으로 cleanup 이후 150ms fallback 타이머의 잔존 scrollOffset 부활 차단)`
-- **생성/수정된 핵심 파일**:
-  - `src/utils/galleryLayout.ts`: `OffsetObserverCallback`, `ElementOffsetObserver`, `createSafeObserveElementOffset`, `observeGalleryElementOffset` 추가
-  - `src/components/PhotoGallery.tsx`: `useVirtualizer({ ..., observeElementOffset: observeGalleryElementOffset })` 연결
-  - `tests/frontend/galleryLayout.test.mjs`: 가짜 150ms 타이머 + `@tanstack/virtual-core` `Virtualizer` 실인스턴스 기반 `TC-SRC-19.1~19.3` Red ➔ Green 회귀 테스트 추가
+- **생성/수정된 핵심 파일 (`DEFECT-12` 해결 기준)**:
+  - [`src/utils/galleryLayout.ts`](../../../src/utils/galleryLayout.ts): `OffsetObserverCallback`, `ElementOffsetObserver`, `createSafeObserveElementOffset`, `observeGalleryElementOffset` 추가
+  - [`src/components/PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): `useVirtualizer({ ..., observeElementOffset: observeGalleryElementOffset })` 연결
+  - [`tests/frontend/galleryLayout.test.mjs`](../../../tests/frontend/galleryLayout.test.mjs): 가짜 150ms 타이머 + `@tanstack/virtual-core` `Virtualizer` 실인스턴스 기반 `TC-SRC-19.1~19.3` Red ➔ Green 회귀 테스트 추가
 - **검증 완료된 테스트 실행 명령어**:
   - `node --test tests/frontend/*.test.mjs` (`43 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)

@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [02_search_curation](./README.md) / **ADR** · [Arch](./architecture.md) · [Spec](./spec.md) · [QA](./verification.md)
+
 # [Decisions (ADR)] 02. Hybrid Search, K-NN Curation & Smart Albums
 
 ---

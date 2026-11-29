@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [02_search_curation](./README.md) / **QA** · [Arch](./architecture.md) · [Spec](./spec.md) · [ADR](./decisions.md)
+
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
 - **검증 상태**: `🟢 Baseline Passed (DEFECT-01~12 전수 해결 — Active Step 1 착수 대기)`
@@ -32,27 +34,27 @@
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
 
-| 구분 | 테스트 ID | 시나리오 설명 | 입력 / 조작 조건 | 기대 결과 | 상태 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Happy** | `TC-SRC-01` | 자연어 + EXIF 하이브리드 검색 | "노을 바다" + ISO 100~400 | 유사도 및 EXIF 일치 사진 반환 | `PASS` |
-| **Happy** | `TC-SRC-02` | K-NN 유사 사진 추천 API | `POST /api/search/similar` (`similar:{id}`) 요청 | 자기 자신 제외 코사인 유사 사진 리스트 반환 | `PASS` |
-| **Happy** | `TC-SRC-03` | 스마트 앨범 저장 및 적용 (`[To-Be]`) | 복합 필터 적용 후 앨범 저장/클릭 | 사이드바 등록 및 원클릭 필터 복원 | `⏳ Pending` |
-| **Boundary**| `TC-SRC-04` | 공백/초과 이름 스마트 앨범 (`[To-Be]`) | 공백 문자열 또는 101자 이름 입력 | HTTP 422 반환 및 토스트 경고 | `⏳ Pending` |
-| **Negative**| `TC-SRC-05` | 조건 없는 빈 스마트 앨범 저장 (`[To-Be]`) | 검색어와 필터 모두 비운 채 요청 | UI 버튼 비활성화 및 백엔드 422 방어 | `⏳ Pending` |
-| **Boundary**| `TC-SRC-06` | 무관한 검색어 거리 임계값 절삭 (`[To-Be]`) | 존재하지 않는 피사체 검색 (`d > 0.88`) | 무관한 하위 사진 절삭 및 빈 목록 반환 | `⏳ Pending` |
-| **Happy** | `TC-SRC-07` | 35mm 환산 화각 & 비평 점수 필터 (`[To-Be]`) | APS-C 23mm(환산 35mm) + IAA>=85 필터 | 크롭 바디 35mm 환산 사진 포함 반환 | `⏳ Pending` |
-| **Boundary**| `TC-SRC-08` | SigLIP 2 >64토큰 검색어 트런케이션 (`DEFECT-01`) | 64토큰 초과 한국어/영문 자연어 검색 | `ValueError` 없이 임베딩 추출 및 정상 검색 | `PASS (Fixed in DEFECT-01)` |
-| **Boundary**| `TC-SRC-09` | 비ASCII(한글) 태그 `ensure_ascii=False` 검색 (`DEFECT-02`) | 한글 태그 저장/수정 후 SQLite 폴백 검색 | `\uXXXX` 이스케이프 없이 한글 태그 정상 매칭 | `PASS (Fixed in DEFECT-02)` |
-| **Boundary**| `TC-SRC-10` | `date_to` 날짜 문자열 종료일 전체 포함 (`DEFECT-03`) | `date_from=2025-11-18`, `date_to=2025-11-18` + `14:30` 촬영 | 종료일 `23:59:59`까지 당일 사진 포함 반환 | `PASS (Fixed in DEFECT-03)` |
-| **Happy** | `TC-SRC-11` | 검색/필터/`similar:` 시 `selectedFolder` 스코프 유지 (`DEFECT-04`) | 특정 폴더 선택 후 검색어/필터/유사사진 실행 | 선택한 폴더(및 하위) 내부 사진만 반환 | `PASS (Fixed in DEFECT-04)` |
-| **Boundary**| `TC-SRC-12` | 즐겨찾기 필터 해제 시 `undefined` 잔존 키 제거 (`DEFECT-05`) | 하트 필터 ON ➔ OFF 토글 후 배지/목록 확인 | 배지 소멸 및 `fetchPhotos(..., selectedFolder)` 복귀 | `PASS (Fixed in DEFECT-05)` |
-| **Boundary**| `TC-SRC-13` | `PhotoGallery` 조건부 마운트 `ResizeObserver` 재결합 (`DEFECT-06`) | 초기 로딩/빈 결과 후 그리드 마운트 및 리사이즈 | `columnCount` 반응형 갱신 정상 동작 | `PASS (Fixed in DEFECT-06)` |
-| **Boundary**| `TC-SRC-14` | `SigLIP2Adapter` taxonomy 사전계산 `GPU_LOCK`/`self.lock` 보호 (`DEFECT-07`) | `_precompute_taxonomy_embeddings()` 동시 호출 | `.to(device)` 및 캐시가 락 경계 내에서만 실행 | `PASS (Fixed in DEFECT-07)` |
-| **Boundary**| `TC-SRC-15` | 32,766 변수 초과·음수 `limit`/`offset`·`ILIKE` 이스케이프·정렬 tie-breaker (`DEFECT-08`) | 35k ID 필터, `limit=-1`, `Z6_2` 검색, 동시각 연사 | SQL 오류/전량 누출/와일드카드 누출/페이지 역전 차단 | `PASS (Fixed in DEFECT-08)` |
-| **Negative**| `TC-SRC-16` | `search_similar_photos` 빈 벡터 인덱스 `404` 일관성 (`DEFECT-09`) | `vector_count == 0` 상태에서 `POST /api/search/similar` | `200 OK []` 위장 없이 `404` 반환 | `PASS (Fixed in DEFECT-09)` |
-| **Boundary**| `TC-SRC-17` | `SearchService` 스레드 세션 격리 및 `AbortSignal` 전달 (`DEFECT-10`) | `to_thread` 취소 경합 및 빠른 검색어 전환 | `Session` 크로스 스레드 `close()` 경합 차단 및 fetch 취소 | `PASS (Fixed in DEFECT-10)` |
-| **Boundary**| `TC-SRC-18` | `PhotoGallery` 검색/필터/폴더 전환 시 `useVirtualizer` `scrollOffset` 초기화 (`DEFECT-11`) | 하단 스크롤 후 소량/재마운트 검색 결과 전환 | 잔존 `scrollOffset` 초기화로 0번 행 누락 및 강제 하단 점프 차단 | `PASS (Fixed in DEFECT-11)` |
-| **Boundary**| `TC-SRC-19` | `useVirtualizer` 150ms 스크롤 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 (`DEFECT-12`) | 스크롤 직후 150ms 이내 검색/폴더 전환 및 재마운트 | cleanup 후 만료된 `fallback` 타이머의 `cb(oldOffset, false)` 차단 | `PASS (Fixed in DEFECT-12)` |
+| ID | 구분 | 시나리오 요약 | 관련 AC | 검증 결과 (`⏳` / `PASS` / `FAIL`) | 비고 (티켓·테스트 링크) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `TC-SRC-01` | Happy | 자연어 + EXIF 하이브리드 검색 ("노을 바다" + ISO 100~400 유사도·EXIF 교집합 반환) | `AC-01` | `PASS` | - |
+| `TC-SRC-02` | Happy | K-NN 유사 사진 추천 API (`POST /api/search/similar` 자기 자신 제외 유사 사진 반환) | `-` | `PASS` | - |
+| `TC-SRC-03` | Happy | 스마트 앨범 저장 및 적용 (복합 필터 저장 후 사이드바 등록 및 원클릭 복원) | `AC-03` | `⏳ Pending` | `[To-Be]` |
+| `TC-SRC-04` | Boundary | 공백/초과 이름 스마트 앨범 (공백 문자열 또는 101자 입력 시 HTTP 422 반환) | `AC-03` | `⏳ Pending` | `[To-Be]` |
+| `TC-SRC-05` | Negative | 조건 없는 빈 스마트 앨범 저장 (검색어와 필터 공백 시 버튼 비활성화 및 백엔드 422 방어) | `AC-03` | `⏳ Pending` | `[To-Be]` |
+| `TC-SRC-06` | Boundary | 무관한 검색어 거리 임계값 절삭 (`d > 0.88` 무관 하위 사진 절삭 및 빈 목록 반환) | `AC-02` | `⏳ Pending` | `[To-Be]` |
+| `TC-SRC-07` | Happy | 35mm 환산 화각 & 비평 점수 필터 (APS-C 23mm 환산 35mm + `IAA>=85` 포함 반환) | `AC-02` | `⏳ Pending` | `[To-Be]` |
+| `TC-SRC-08` | Boundary | SigLIP 2 64토큰 초과 검색어 트런케이션 (`ValueError` 없이 임베딩 추출 및 정상 검색) | `AC-01` | `PASS` | Fixed in `DEFECT-01` |
+| `TC-SRC-09` | Boundary | 비ASCII(한글) 태그 `ensure_ascii=False` 검색 (`\uXXXX` 없이 한글 태그 정상 매칭) | `AC-01` | `PASS` | Fixed in `DEFECT-02` |
+| `TC-SRC-10` | Boundary | `date_to` 날짜 문자열 종료일 전체 포함 (`23:59:59.999999`까지 당일 사진 포함 반환) | `AC-01` | `PASS` | Fixed in `DEFECT-03` |
+| `TC-SRC-11` | Happy | 검색/필터/`similar:` 시 `selectedFolder` 스코프 유지 (선택 폴더 내부만 반환) | `AC-01` | `PASS` | Fixed in `DEFECT-04` |
+| `TC-SRC-12` | Boundary | 즐겨찾기 필터 해제 시 `undefined` 잔존 키 제거 (유령 배지 소멸 및 `fetchPhotos` 복귀) | `-` | `PASS` | Fixed in `DEFECT-05` |
+| `TC-SRC-13` | Boundary | `PhotoGallery` 조건부 마운트 `ResizeObserver` 재결합 (`columnCount` 반응형 갱신) | `-` | `PASS` | Fixed in `DEFECT-06` |
+| `TC-SRC-14` | Boundary | `SigLIP2Adapter` taxonomy 사전계산 `GPU_LOCK`/`self.lock` 보호 | `-` | `PASS` | Fixed in `DEFECT-07` |
+| `TC-SRC-15` | Boundary | 32,766 변수 초과·음수 `limit`/`offset`·`ILIKE` 이스케이프·정렬 tie-breaker 보강 | `-` | `PASS` | Fixed in `DEFECT-08` |
+| `TC-SRC-16` | Negative | `search_similar_photos` 빈 벡터 인덱스 `404` 일관성 (`200 OK []` 위장 차단) | `-` | `PASS` | Fixed in `DEFECT-09` |
+| `TC-SRC-17` | Boundary | `SearchService` 스레드 세션 격리 및 `AbortSignal` 전달 (취소 경합 및 fetch 취소) | `-` | `PASS` | Fixed in `DEFECT-10` |
+| `TC-SRC-18` | Boundary | `PhotoGallery` 검색/필터/폴더 전환 시 `useVirtualizer` `scrollOffset` 초기화 | `-` | `PASS` | Fixed in `DEFECT-11` |
+| `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
 
 ---
 

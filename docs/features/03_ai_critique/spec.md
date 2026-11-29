@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [03_ai_critique](./README.md) / **Spec** · [Arch](./architecture.md) · [QA](./verification.md) · [ADR](./decisions.md)
+
 # [Spec & Contracts] 03. On-Demand AI Critique & Editorial Export
 
 ---
