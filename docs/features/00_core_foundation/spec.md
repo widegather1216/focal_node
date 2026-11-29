@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [00_core_foundation](./README.md) / **Spec** · [Arch](./architecture.md) · [QA](./verification.md) · [ADR](./decisions.md) · [Gotchas](./gotchas.md) · [Glossary](./glossary.md)
+
 # [Spec & Contracts] 00. Core Foundation
 
 본 문서는 코어 부트스트래핑, 환경 격리 및 AI 모델 관리 시스템의 풀스택 계약을 정의합니다.

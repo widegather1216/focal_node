@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [00_core_foundation](./README.md) / **QA** · [Arch](./architecture.md) · [Spec](./spec.md) · [ADR](./decisions.md) · [Gotchas](./gotchas.md) · [Glossary](./glossary.md)
+
 # 🧪 [00_core_foundation] Verification & Ticket Logs
 
 - **검증 상태**: `🟢 Sign-Off (전체 인수 조건 100% PASS & 미해결 티켓 0건)`
@@ -22,20 +24,20 @@
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
 
-| 구분 | 테스트 ID | 시나리오 설명 | 입력 / 조작 조건 | 기대 결과 | 상태 |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Happy** | `TC-CF-01` | 동적 포트 사이드카 연결 | 앱 콜드 스타트 | `[Sidecar] PORT` 감지 및 갤러리 진입 | `PASS` |
-| **Boundary**| `TC-CF-02` | 모델 60초 Keep-alive 언로드 | Gemma 4 추론 후 60초 유휴 | 60초 후 가중치 메모리 해제 확인 | `PASS` |
-| **Negative**| `TC-CF-03` | 모델 미다운로드 상태 기동 | 로컬 HF 캐시 미존재 | `ModelDownloadModal` 노출 및 진행률 표시 | `PASS (Fixed in DEFECT-03)` |
-| **Boundary**| `TC-CF-04` | 모델 인덱스 손상 시 가중치 무결성 검증 | 손상된 index.json 주입 | 정상 가중치 오판 차단 및 재다운로드 유도 | `PASS (Fixed in DEFECT-01)` |
-| **Boundary**| `TC-CF-05` | 다운로드 재시도 시 동시성 및 파일 락 정합성 | 다운로드 중 POST /download | 중복 스레드 및 락 삭제 충돌 방지 | `PASS (Fixed in DEFECT-04)` |
-| **Negative**| `TC-CF-06` | 비쓰기 macOS 릴리즈 `.app` 번들 사이드카 부팅 | `0o555` 읽기전용 `.app` 실행 | 심볼릭 링크 없이 `_internal` 정상 기동 | `PASS (Fixed in DEFECT-05)` |
-| **Negative**| `TC-CF-07` | 부분 다운로드 스냅샷(`tokenizer.json` > 5MB) 검증 | 가중치 없이 `tokenizer.json`만 존재 | `is_snapshot_weights_valid() == False` 반환 | `PASS (Fixed in DEFECT-06)` |
-| **Boundary**| `TC-CF-08` | 활성 VLM 요청 중 동시 비평 취소/언로드 경합 | `active_requests == 1` 중 `unload_model` | 활성 추론 보호 및 `NoneType` 크래시 방지 | `PASS (Fixed in DEFECT-07)` |
-| **Negative**| `TC-CF-09` | `huggingface_hub==1.21.0` 손상 인덱스/샤드 재복구 | 손상된 `index.json` 로컬 캐시 잔존 | `force_download=True`로 정상 덮어쓰기 복구 | `PASS (Fixed in DEFECT-08)` |
-| **Negative**| `TC-CF-10` | ChromaDB Self-Healing 복구 및 벡터 재동기화 | 손상된 `chroma.sqlite3` 주입 후 기동/sync | 크래시 없이 초기화 및 누락 벡터 재임베딩 | `PASS (Fixed in DEFECT-09)` |
-| **Negative**| `TC-CF-11` | `GemmaAdapter` 추론 예외 시 파이프라인 전파 | MLX OOM/`RuntimeError` 발생 | 빈 메타데이터 커밋 차단 및 오류 격리 | `PASS (Fixed in DEFECT-10)` |
-| **Security**| `TC-CF-12` | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 | 임의 시스템 경로 쓰기 요청 | 허용 경로/확장자 외 차단 및 CSP 적용 | `PASS (Fixed in DEFECT-11)` |
+| ID | 구분 | 시나리오 요약 | 관련 AC | 검증 결과 (`⏳` / `PASS` / `FAIL`) | 비고 (티켓·테스트 링크) |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| `TC-CF-01` | Happy | 동적 포트 사이드카 연결 (앱 콜드 스타트 ➔ `[Sidecar] PORT` 감지 및 갤러리 진입) | `AC-01` | `PASS` | - |
+| `TC-CF-02` | Boundary | 모델 60초 Keep-alive 언로드 (Gemma 4 추론 후 60초 유휴 시 가중치 메모리 해제) | `AC-02` | `PASS` | - |
+| `TC-CF-03` | Negative | 모델 미다운로드 상태 기동 (로컬 HF 캐시 미존재 시 `ModelDownloadModal` 노출 및 진행률 표시) | `-` | `PASS` | Fixed in `DEFECT-03` |
+| `TC-CF-04` | Boundary | 모델 인덱스 손상 시 가중치 무결성 검증 (손상 `index.json` 감지 및 재다운로드 유도) | `-` | `PASS` | Fixed in `DEFECT-01` |
+| `TC-CF-05` | Boundary | 다운로드 재시도 동시성 및 파일 락 정합성 (중복 `POST /download` 시 스레드/락 충돌 방지) | `-` | `PASS` | Fixed in `DEFECT-04` |
+| `TC-CF-06` | Negative | 비쓰기 macOS `.app` 번들 사이드카 부팅 (`0o555` 읽기전용 `.app`에서 `_internal` 정상 기동) | `AC-01` | `PASS` | Fixed in `DEFECT-05` |
+| `TC-CF-07` | Negative | 부분 다운로드 스냅샷(`tokenizer.json` > 5MB) 검증 (가중치 부재 시 `False` 반환) | `-` | `PASS` | Fixed in `DEFECT-06` |
+| `TC-CF-08` | Boundary | 활성 VLM 요청 중 동시 비평 취소/언로드 경합 (`active_requests == 1` 보호 및 `NoneType` 방지) | `AC-02` | `PASS` | Fixed in `DEFECT-07` |
+| `TC-CF-09` | Negative | `huggingface_hub==1.21.0` 손상 인덱스/샤드 재복구 (`force_download=True` 덮어쓰기 복구) | `-` | `PASS` | Fixed in `DEFECT-08` |
+| `TC-CF-10` | Negative | ChromaDB Self-Healing 복구 및 벡터 재동기화 (`chroma.sqlite3` 손상 시 초기화 및 누락 벡터 재임베딩) | `-` | `PASS` | Fixed in `DEFECT-09` |
+| `TC-CF-11` | Negative | `GemmaAdapter` 추론 예외 시 파이프라인 전파 (MLX OOM/`RuntimeError` 시 빈 메타데이터 커밋 차단) | `-` | `PASS` | Fixed in `DEFECT-10` |
+| `TC-CF-12` | Security | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 (허용 경로/확장자 외 차단 및 CSP 적용) | `-` | `PASS` | Fixed in `DEFECT-11` |
 
 ---
 

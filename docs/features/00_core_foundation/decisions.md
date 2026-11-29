@@ -1,3 +1,5 @@
+> 🧭 [Master Hub](../../README.md) / [00_core_foundation](./README.md) / **ADR** · [Arch](./architecture.md) · [Spec](./spec.md) · [QA](./verification.md) · [Gotchas](./gotchas.md) · [Glossary](./glossary.md)
+
 # [Decisions (ADR)] 00. Core Foundation
 
 ---
