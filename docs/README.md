@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-11-29 (by `interactive-feature-planner` — Living Wiki v2 Upgrade)
+> **최종 업데이트**: 2026-12-01 (by `deep-bug-hunter` — Full 5-Domain 3-Lens Adversarial Bug Hunt)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`02_search_curation`](./features/02_search_curation/README.md) ([Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md)) *(`DEFECT-01~12` 전수 해결 — Active Iteration Step 1 착수 대기)*
-- **현재 단계 (Stage)**: `🛠️ Implementing (02_search_curation Step 1 착수)`
-- **직전 완료 작업**: Living Wiki v2 구조 업그레이드 완료 (`gotchas.md`·`glossary.md` 지연 생성, 전 도메인 Frontmatter/Breadcrumb/6컬럼 매트릭스/`AUTO:*` 동기화) 및 [`02_search_curation`](./features/02_search_curation/README.md) `DEFECT-12` 해결 완료 (`observeGalleryElementOffset` 150ms 타이머 차단; `node --test` `43 passed`, `tsc && vite build` `PASS`, `test_api_search.py` `18 passed`)
+- **Active 도메인**: [`00_core_foundation`](./features/00_core_foundation/README.md) & [`03_ai_critique`](./features/03_ai_critique/README.md) *(전 도메인 `DEFECT 22건` OPEN — P0 Critical 4건 우선 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (전 도메인 P0 Critical 4건 우선 해결)`
+- **직전 완료 작업**: 전체 5개 도메인 6-Lens 적대적 딥버그 헌팅 및 비파괴 실증 프로빙 완료 (`P0 4건` · `P1 17건` · `P2 1건` 총 `22건` 전 도메인 `verification.md` 등록)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"02_search_curation 도메인 Step 1 개발 진행해줘"` *(`clean-code-developer`로 `SmartAlbum` DB/스키마 및 `SearchFilter` 타입 정의 착수)*
+  > `"00_core_foundation 도메인의 DEFECT-12 티켓 해결해줘"` *(또는 `03_ai_critique` `DEFECT-04~06` P0 3건 포함 최우선 P0 4건 순차 해결)*
 
 ---
 
@@ -21,11 +21,11 @@
 <!-- AUTO:PROGRESS_TABLE:START -->
 | 도메인 | 상태 | 구현 | QA | 티켓 (`🚨D/🧐R`) | 빠른 이동 | 최근 작업 요약 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
-| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `20/23 (87%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-11-18 / systematic-debugger / DEFECT-01~17 해결 (Step 1 대기) |
-| [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `14/19 (74%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-11-18 / systematic-debugger / DEFECT-01~12 해결 (Step 1 대기) |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `15/15 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-11-15 / systematic-debugger / REFACTOR-08 해결 (Sign-Off) |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `3/4 (75%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-11-15 / systematic-debugger / REFACTOR-01~02 해결 (Step 3~4... |
+| [`00_core_foundation`](./features/00_core_foundation/README.md) | 🩹 Debugging | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
+| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
+| [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `15/23 (65%)` | `8 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-04~11 (P0 3, P1 5) 발견 및 등록 |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-01]` `[deep-bug-hunter]` `[ALL]`**: 전체 5개 도메인 6-Lens 적대적 딥버그 헌팅 및 비파괴 실증 프로빙 완료 (총 `DEFECT 22건` 등록: `00_core_foundation` `DEFECT-12~14` [P0 1, P1 2], `01_indexing_storage` `DEFECT-18~24` [P1 6, P2 1], `02_search_curation` `DEFECT-13~14` [P1 2], `03_ai_critique` `DEFECT-04~11` [P0 3, P1 5], `04_studio_ui_analytics` `DEFECT-01~02` [P1 2]).
 
 - **`[2026-11-29]` `[interactive-feature-planner]` `[ALL]`**: Living Wiki v2 업그레이드 완료 (`00_core_foundation/gotchas.md` 11종·`glossary.md` 신설, 전 도메인 `README.md` YAML Frontmatter + `AUTO:DOMAIN_HEADER` 도입, `architecture.md` 클릭 가능한 상대 링크 트리 정규화, `verification.md` 6컬럼 매트릭스 변환, 루트 `docs/README.md` `AUTO:PROGRESS_TABLE`/`AUTO:DOMAIN_MAP` 연동 및 과거 타임라인 `docs/archive/changelog-2026-10-to-11.md` 아카이빙, `check_wiki_health.py docs --sync` `exit code 0` 검증).
 
