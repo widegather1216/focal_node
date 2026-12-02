@@ -2,9 +2,9 @@
 
 # 🧪 [00_core_foundation] Verification & Ticket Logs
 
-- **검증 상태**: `🟢 Sign-Off (전체 인수 조건 100% PASS & 미해결 티켓 0건)`
-- **인수 조건 통과율**: `12 / 12 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-12~14 OPEN — P0 1건 포함)`
+- **인수 조건 통과율**: `12 / 15 (80%)`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -38,6 +38,9 @@
 | `TC-CF-10` | Negative | ChromaDB Self-Healing 복구 및 벡터 재동기화 (`chroma.sqlite3` 손상 시 초기화 및 누락 벡터 재임베딩) | `-` | `PASS` | Fixed in `DEFECT-09` |
 | `TC-CF-11` | Negative | `GemmaAdapter` 추론 예외 시 파이프라인 전파 (MLX OOM/`RuntimeError` 시 빈 메타데이터 커밋 차단) | `-` | `PASS` | Fixed in `DEFECT-10` |
 | `TC-CF-12` | Security | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 (허용 경로/확장자 외 차단 및 CSP 적용) | `-` | `PASS` | Fixed in `DEFECT-11` |
+| `TC-CF-13` | Boundary | 공유 `_factory_lock` 하 `SigLIP2Adapter` Eager 로드 및 이벤트 루프 `get_gemma_adapter()` 호출 시 FastAPI 이벤트 루프 무동결 | `AC-02` | `FAIL (DEFECT-12)` | P0 Critical |
+| `TC-CF-14` | Security | Tauri IPC `reveal_in_finder` 경로 검증 및 `open -R --` 옵션 종결자 적용 (`-aTerminal` 옵션 인젝션 차단) | `-` | `FAIL (DEFECT-13)` | P1 High |
+| `TC-CF-15` | Negative | `ensure_nested_safetensors_linked` 끊긴 심볼릭 링크(`dangling symlink`) 복구 시 `FileNotFoundError` 크래시 차단 | `-` | `FAIL (DEFECT-14)` | P1 High |
 
 ---
 
@@ -60,53 +63,46 @@
 - **현재 상태**: 🟢 RESOLVED
 
 ### [DEFECT-05] macOS 릴리즈 `.app` 번들 비쓰기 환경에서 PyInstaller 사이드카 즉시 크래시
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`src-tauri/tauri.macos.conf.json`](../../../src-tauri/tauri.macos.conf.json), [`src-tauri/src/lib.rs`](../../../src-tauri/src/lib.rs#L9-L77), [`backend/build_backend.py`](../../../backend/build_backend.py#L122-L148)
-  - **원인 및 조치**: PyInstaller 6.21 `--onedir` 바이너리가 `.app/Contents/MacOS/` 하위에 있으면 `--contents-directory=.` 옵션까지 무시하고 `Contents/Frameworks/`를 강제 참조하며, raw `_internal`은 점(`.`) 포함 디렉터리(`.dist-info`, `.dylibs`) 63개로 인해 `Contents/Frameworks/` 배치 시 `codesign`이 실패(`bundle format unrecognized`)함을 실증함. 이에 [`tauri.macos.conf.json`](../../../src-tauri/tauri.macos.conf.json)에서 macOS 번들의 `externalBin: []`로 전환하고 `focal_node_backend`와 `_internal`을 함께 `Contents/Resources/binaries/`에 정적 배치했으며, [`build_backend.py`](../../../backend/build_backend.py#L122-L148)에서 macOS용 `focal_node_backend`(`0o755`)를 출력하도록 정합화하고 [`lib.rs`](../../../src-tauri/src/lib.rs#L40-L77)가 `app.path().resource_dir()` 기반으로 실행하며 런타임 심볼릭 링크·`DYLD_*` 변조 코드를 완전 제거함(향후 Developer ID + Notarization 도입 시 `Contents/Resources/binaries/` 내 Mach-O 일괄 사전 서명 필요).
-  - **회귀 테스트 결과**: `./venv/bin/python backend/build_backend.py` & `./node_modules/.bin/tauri build --bundles app` & `codesign --verify --deep --strict` & `0o555` 비쓰기 `.app` (`no_dyld`/`with_dyld`) `/api/health` 200 OK & `cargo test --lib` (`3 passed`) & `./venv/bin/pytest backend/tests/test_backend_hardening.py` (`35 passed`) & `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `Contents/Resources/binaries/` 정적 배치 및 `lib.rs` 리소스 경로 실행 전환 완료 (`TC-CF-06`) | 회귀: PASS
 
 ### [DEFECT-06] 부분 다운로드 스냅샷의 비가중치 파일(`tokenizer.json` > 5MB)을 가중치로 오인해 `"cached"` 거짓 성공 반환
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`backend/app/services/model_downloader.py`](../../../backend/app/services/model_downloader.py#L10-L15), [`model_downloader.py#L153-L241`](../../../backend/app/services/model_downloader.py#L153-L241), [`backend/tests/test_model_downloader.py`](../../../backend/tests/test_model_downloader.py#L266-L327)
-  - **원인 및 조치**: `is_snapshot_weights_valid()`의 확장자 무관 `size > 5 * 1024 * 1024` 폴백이 11~33MB `tokenizer.json` 및 무시 확장자(`.onnx` 등)를 유효 가중치로 오판하던 결함을 제거함. `_inspect_snapshot_directory` 및 `_is_valid_single_weight_file`를 분리해 실제 가중치 확장자(`.safetensors`, `.bin`, `.npz`, `.pth`, `.pt` > 1MB)만 허용하고, 샤드 파일(`-\d+-of-\d+\.`)이 존재하면서 `*.index.json`이 누락된 경우 `False`를 반환하도록 교정함. 로컬 HF 캐시 3종(`siglip2`, `gemma-4`, `unipercept-mirror`) 정상 통과(`True`) 실증.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_model_downloader.py -v` (`10 passed`, `TC-CF-07` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`155 passed`) & `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — 가중치 확장자 화이트리스트·샤드 인덱스 동반 검증 적용 완료 (`TC-CF-07`) | 회귀: PASS
 
 ### [DEFECT-07] `BaseKeepAliveModel.unload_model()`의 `active_requests` 미검사 및 `force=True` 강제 언로드로 인한 활성 추론 크래시
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`base_model.py`](../../../backend/app/services/base_model.py#L72-L162), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L86-L140), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L131-L167), [`unipercept_adapter.py#L506-L508`](../../../backend/app/services/unipercept_adapter.py#L506-L508), [`chat_service.py`](../../../backend/app/services/chat_service.py#L45-L74), [`test_concurrency_hardening.py`](../../../backend/tests/test_concurrency_hardening.py#L365-L526)
-  - **원인 및 조치**: Devil's Advocate 동시성 검증을 거쳐 ① `BaseKeepAliveModel`에 `pending_unload` 지연 해제 플래그와 `_defer_or_skip_unload_locked()`를 도입해 `unload_model()`이 `active_requests > 0`일 때 `GPU_LOCK` 블로킹 및 모델 파괴 없이 `pending_unload = True`를 설정하고 `active_requests == 0`일 때만 즉시 언로드하도록 교정, ② `GemmaAdapter._release_model_request()` 및 `UniPerceptAdapter._release_model_for_request()`가 `max(0, active_requests - 1)` 감산 후 `self.lock` 해제 뒤 `active_requests == 0`이고 `pending_unload` 또는 취소 상태일 때 `self.unload_model()`을 호출해 28GB/12GB 메모리 누수 및 락 역전을 차단, ③ `GemmaAdapter._run_mlx_vlm_generation()` 내 `GPU_LOCK -> self.lock` 재적재 가드 추가 및 `UniPerceptAdapter._acquire_model_for_request()` 내 취소 감지 시 `active_requests == 0`일 때만 `_unload_model_locked()` 실행(활성 요청 공존 시 `pending_unload = True`), ④ `chat_service.py` `_unload_critique_models()`에서 `force=True` 호출 호환을 유지하되 `_has_active_requests()` 타입 가드로 활성 GPU 추론 중 무잠금 캐시 초기화를 방지함.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_concurrency_hardening.py backend/tests/test_critique_cancellation.py backend/tests/test_unipercept.py -v` (`40 passed`, `TC-CF-08` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`159 passed`) & `npx tsc --noEmit` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `pending_unload` 지연 해제 및 `GPU_LOCK -> self.lock` 단방향 보호 적용 완료 (`TC-CF-08`) | 회귀: PASS
 
 ### [DEFECT-08] `huggingface_hub==1.21.0` `force_download=False` 단락으로 인한 손상 인덱스/샤드 캐시 복구 영구 실패
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`model_downloader.py#L153-L203`](../../../backend/app/services/model_downloader.py#L153-L203), [`model_downloader.py#L318-L450`](../../../backend/app/services/model_downloader.py#L318-L450), [`test_model_downloader.py#L329-L540`](../../../backend/tests/test_model_downloader.py#L329-L540)
-  - **원인 및 조치**: `huggingface_hub==1.21.0`의 `hf_hub_download`가 `force_download=False`일 때 로컬 포인터/블롭 존재 시 즉시 반환하고, `force_download=True`여도 `os.path.exists(pointer_path)`가 참인 일반 파일/구(old) etag 심볼릭 링크를 갱신하지 않는 특성을 확인함. 이에 ① `_force_redownload_files()`와 `_remove_corrupted_snapshot_pointer()`를 도입해 손상된 포인터만 선제거 후 `force_download=True`로 재다운로드하여 정상 완료된 대용량 샤드는 보존하면서 손상 파일만 복구하도록 수정하고, ② `_repair_sharded_files()`에서 손상 `*.index.json` 복구 직후 인덱스 기반 누락/손상(`<=1MB`) 샤드까지 연쇄 재검증·강제 복구하도록 개선함, ③ 단일 가중치 모델 손상(`_find_undersized_weight_files`, `ensure_nested_safetensors_linked` 내부 심볼릭 링크 제외) 및 무인덱스/오프라인 불완전 스냅샷 시 `snapshot_download(..., force_download=True)` 폴백 복구를 추가하고, `_is_model_cached()`가 `local_files_only=True`와 `force_download=True`를 동시 전달하지 않도록 격리함.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_model_downloader.py -v` (`13 passed`, `TC-CF-09` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`162 passed`) & `npx tsc --noEmit` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — 손상 포인터 선제거 후 `force_download=True` 연쇄 복구 적용 완료 (`TC-CF-09`) | 회귀: PASS
 
 ### [DEFECT-09] `chroma.py` Self-Healing 시 `chromadb==1.5.9` 캐시 오염 크래시 및 SQLite-ChromaDB 재동기화 단절
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`chroma.py#L19-L159`](../../../backend/app/chroma.py#L19-L159), [`vector_repository.py#L25-L37`](../../../backend/app/repositories/vector_repository.py#L25-L37), [`indexing_service.py#L148-L270`](../../../backend/app/services/indexing_service.py#L148-L270), [`indexing_service.py#L348-L352`](../../../backend/app/services/indexing_service.py#L348-L352), [`test_backend_hardening.py#L2415-L2660`](../../../backend/tests/test_backend_hardening.py#L2415-L2660)
-  - **원인 및 조치**: Devil's Advocate 사전 검증을 거쳐 ① `chroma.py`에 `_resolve_system_identifiers()`·`_evict_shared_system_cache()`·`_backup_corrupted_chroma_dir()`·`_heal_chroma_client_locked()`를 도입해 손상 `chroma.sqlite3`로 `PersistentClient` 또는 `get_or_create_collection` 초기화 실패 시 `SharedSystemClient._refcount_lock` 하에서 해당 경로의 `System`만 정밀 제거하고 락 외부에서 안전 `stop()` 후 `_collection = None` 동기화·백업(`%Y%m%d%H%M%S_%f`)·재초기화(이중 백업 및 mock DB 훼손 방지 가드 포함)를 수행해 `AttributeError: bindings`를 해소하고 타 클라이언트를 보존함, ② `VectorRepository.has_embedding(photo_id)`를 추가해 실제 Chroma `dict["ids"]` 응답에서는 누락 여부를 정확히 판정하고 `conftest.py` 미설정 `MagicMock` 환경과 호환을 유지함, ③ `indexing_service.py`의 `_find_existing_id_or_skip()`·`_resolve_hash_conflict()`·`_ensure_existing_photo_vector()`·`_repair_missing_vector_sync()`가 Chroma 벡터 누락 감지 시 `replaces_image_id`로 기존 행을 삭제하지 않고 SQLite `ImageMetadata`(`None` 안전 처리) + SigLIP 2 임베딩만 In-place 업서트(`"vector_repaired"`)하여 `ai_analysis`(`is_user_edited`, 사용자 수정 캡션/태그, `critique`, `overall_score` 등) 및 즐겨찾기를 100% 보존하고 `GemmaAdapter` 재호출을 차단함.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_backend_hardening.py backend/tests/test_api_indexing.py backend/tests/test_api_search.py -v` (`43 passed`, `TC-CF-10` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`164 passed`) & `npx tsc --noEmit` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `SharedSystemClient` 정밀 제거·백업 재초기화 및 In-place 벡터 복구 완료 (`TC-CF-10`) | 회귀: PASS
 
 ### [DEFECT-10] `GemmaAdapter.generate_caption_and_tags` 예외 은폐로 빈 AI 메타데이터 영구 커밋 및 재인덱싱 스킵
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`mlx_adapters.py#L156-L179`](../../../backend/app/services/mlx_adapters.py#L156-L179), [`test_backend_hardening.py#L2660-L2835`](../../../backend/tests/test_backend_hardening.py#L2660-L2835)
-  - **원인 및 조치**: `GemmaAdapter.generate_caption_and_tags()`가 `RuntimeError` 및 일반 `Exception` 발생 시 빈 딕셔너리(`{"caption": "", "tags": [], "aesthetic_tags": []}`)를 반환해 `AIInferenceStep`과 `index_single_file_sync()`가 정상 완료로 SQLite에 커밋하고 이후 `/api/index/sync`에서도 영구 스킵되던 결함을 교정함. `RuntimeError` 시 `logger.error` + `clear_mlx_cache(); gc.collect()` 복구 수행 후 `raise`, 일반 `Exception`도 로깅 후 `raise`하도록 수정함(`finally`의 `_release_model_request()`가 `active_requests`를 안전 해제). 연쇄 경로 검증 결과 `AIInferenceStep.execute()`(`pipeline.py#L53-L66`)와 `index_single_file_sync()`(`indexing_service.py#L241-L270`)가 실패 파일 1건만 `"error"`로 격리하여 같은 청크의 정상 파일은 커밋되고 실패 파일은 SQLite/ChromaDB 미저장 상태로 남아 다음 `/api/index/sync` 시 재시도되며, `reindex_single_photo_inplace()`(`run_ai_pipeline_sync`) 역시 기존 DB 캡션/태그 덮어쓰기를 방지함을 확인함.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_backend_hardening.py -k "tc_cf_11" -v` (`2 passed`, `TC-CF-11` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`166 passed`) & `npx tsc --noEmit` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `RuntimeError`/예외 로깅 및 재전파로 실패 파일 격리·재시도 보장 (`TC-CF-11`) | 회귀: PASS
 
 ### [DEFECT-11] Tauri IPC `save_binary_file` 무검증 임의 파일 덮어쓰기 및 `csp: null` 보안 경계 결함
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`src-tauri/src/lib.rs#L138-L247`](../../../src-tauri/src/lib.rs#L138-L247), [`src-tauri/src/lib.rs#L644-L759`](../../../src-tauri/src/lib.rs#L644-L759), [`src-tauri/tauri.conf.json#L20-L23`](../../../src-tauri/tauri.conf.json#L20-L23)
-  - **원인 및 조치**: Devil's Advocate 사전 검증으로 Tauri v2의 `style-src` 자동 `'nonce-...'` 주입 시 `'unsafe-inline'`이 무효화되는 반례 및 루트(`/report.pdf`)·대소문자 `.APP`·끝 슬래시(`/`, `/.`)·특수 파일 덮어쓰기 반례를 선제 보완함. ① [`lib.rs`](../../../src-tauri/src/lib.rs#L138-L247)에 `validate_export_save_path` 및 단일 책임 헬퍼(`validate_export_raw_input`, `validate_export_filename`, `is_blocked_system_dir`, `ensure_safe_export_target`)를 도입해 빈 경로/공백/NUL/상대경로/`..`/`.`/끝 슬래시·숨김 파일(`.zshrc`, `.env`)·`.pdf`/`.md` 외 확장자·미존재 부모 디렉토리·루트(`/`) 및 보호 시스템 경로(`/System`, `/Library`, `/usr`, `/bin`, `/sbin`, `/etc`, `/private/etc`, `/dev`, `/cores`, `/Applications`, `/private/var/root|db|log`, 대소문자 무구분 `*.app` 번들)·심볼릭 링크 및 비정규 파일 타깃을 차단하고 `/Users/...`·`/Volumes/...`·macOS `/var/folders/...` 정상 내보내기는 보존(`spec.md#3.1` 계약 유지), ② [`tauri.conf.json`](../../../src-tauri/tauri.conf.json#L20-L23)에 `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http://127.0.0.1:* http://localhost:* asset: http://asset.localhost; ... object-src 'none'; base-uri 'self'; form-action 'self'` 및 `"dangerousDisableAssetCspModification": ["style-src"]`를 설정해 React/PDF 인라인 스타일·`html2canvas`·`127.0.0.1` 사이드카 통신을 유지하면서 XSS를 방어함.
-  - **회귀 테스트 결과**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`6 passed`, `TC-CF-12` Red ➔ Green) & `./venv/bin/pytest backend/tests/ -q` (`166 passed`) & `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `validate_export_save_path` 경로 검증 및 `tauri.conf.json` CSP/Nonce 예외 적용 완료 (`TC-CF-12`) | 회귀: PASS
+
+### [DEFECT-12] 공유 `_factory_lock` + `SigLIP2Adapter.__init__` Eager 로드 + 이벤트 루프 `get_gemma_adapter()` 동기 호출로 인한 FastAPI 이벤트 루프 전면 동결
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🔴 P0 Critical (`Concurrency / Event Loop Blocking`)
+- **위치**: [`ai_factory.py`](../../../backend/app/services/ai_factory.py#L6-L30), [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py#L19-L28), [`chat_service.py`](../../../backend/app/services/chat_service.py#L133-L195), [`useBackendInit.ts`](../../../src/hooks/useBackendInit.ts#L54-L79)
+- **원인 및 실증**: 2-Lens 교차 실증(`EVENT_LOOP_BLOCKED_SECONDS=0.382s`, `event_loop_max_freeze_sec=0.655s`). 워커 스레드가 `_factory_lock`을 점유한 채 `SigLIP2Adapter.__init__()`→`_load_model()`→`GPU_LOCK` 대기를 수행할 때 `chat_service.py` 이벤트 루프가 `get_gemma_adapter()`를 동기 호출해 `/api/health`·`/cancel` 포함 전체 이벤트 루프가 동결되며 `useBackendInit` 3회 실패로 앱이 중단됨.
+- **수정 방향**: `_siglip_lock`/`_gemma_lock` 분리, `SigLIP2Adapter.__init__` Eager `_load_model()` 제거(`get_zero_shot_hints` 지연 로드 추가), `chat_service.py` `get_gemma_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 이동.
+
+### [DEFECT-13] Tauri IPC `reveal_in_finder` 옵션 인젝션(`open -R -aTerminal`) 및 경로 무검증·자식 프로세스 미회수
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Security / IPC Option Injection`)
+- **위치**: [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L136)
+- **원인 및 실증**: `/usr/bin/open -R -aNonExistentApp12345` 실증(`Unable to find application named...`, exit 1). `path` 검증과 `--` 종결자 누락으로 임의 앱 실행/URL 오픈이 가능하며 Linux `xdg-open` 직접 실행 및 `spawn()` 반환 `Child` 미회수 상태.
+- **수정 방향**: 빈값/NUL/상대경로 차단 및 `canonicalize` 존재 검증, macOS `open -R -- <canonical_path>`, Linux `parent()` 디렉토리 전달, 자식 프로세스 상태 회수.
+
+### [DEFECT-14] `ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크(`dangling symlink`) 미처리로 인한 모델 자가복구 영구 크래시
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Crash / Self-Healing Deadlock`)
+- **위치**: [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L269), [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L415-L444)
+- **원인 및 실증**: 중첩 safetensors 블롭 유실 또는 `dst` 끊긴 링크 상태에서 `os.path.exists(dst) == False` → `os.symlink` `FileExistsError` → `shutil.copy2` 미처리 `FileNotFoundError` 실증. 복구 로직보다 선행 호출되어 3회 재시도 전량 실패.
+- **수정 방향**: 끊긴 소스 skip, 끊긴 `dst` 링크 `os.unlink`, `os.path.lexists` 및 상대 경로 심볼릭 링크 사용.
 
 ---
 

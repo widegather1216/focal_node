@@ -1,7 +1,7 @@
 ---
 domain: 00_core_foundation
 title: Core Foundation & System Architecture
-status: sign-off
+status: debugging
 depends_on: []
 exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliveModel, AIFactory, ModelDownloader]
 ---
@@ -10,9 +10,9 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 # 🏛️ [00_core_foundation] Core Foundation & System Architecture
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `12/12 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `12/15 (80%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md) | [`gotchas.md`](./gotchas.md) | [`glossary.md`](./glossary.md)
 
@@ -40,13 +40,12 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-11-17 / systematic-debugger / DEFECT-01~11 해결 (Sign-Off)`
-- **조치 요약 (`DEFECT-11` RESOLVED / 커밋 `532dca1`)**:
-  - [`src-tauri/src/lib.rs`](../../../src-tauri/src/lib.rs#L138-L247): `validate_export_save_path` 및 헬퍼 4종(`validate_export_raw_input`, `validate_export_filename`, `is_blocked_system_dir`, `ensure_safe_export_target`)을 도입해 상대경로·NUL·`..`/`.`/끝 슬래시·숨김 파일(`.zshrc`, `.env`)·`.pdf`/`.md` 외 확장자·미존재 부모·루트(`/`) 및 보호 시스템 경로(`/System`, `/Library`, `/usr`, `/bin`, `/sbin`, `/etc`, `/private/etc`, `/dev`, `/cores`, `/Applications`, `/private/var/root|db|log`, 대소문자 무구분 `*.app`)·심볼릭 링크 및 비정규 파일 타깃 덮어쓰기를 차단하고 정상 `.pdf`/`.md` 저장 계약(`spec.md#3.1`)은 100% 유지.
-  - [`src-tauri/tauri.conf.json`](../../../src-tauri/tauri.conf.json#L20-L23): `"csp"` 보안 정책(`script-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `style-src 'self' 'unsafe-inline'`, FastAPI `127.0.0.1:*`/`localhost:*`, `blob:`/`data:`/`ipc:`) 및 `"dangerousDisableAssetCspModification": ["style-src"]`를 적용해 프로덕션 번들 Tauri 자동 `style-src` nonce 주입으로 인한 `'unsafe-inline'` 무효화를 방지.
-  - [`src-tauri/src/lib.rs`](../../../src-tauri/src/lib.rs#L644-L759): `test_save_binary_file_rejects_unsafe_paths`, `test_save_binary_file_allows_valid_pdf_and_markdown_exports`, `test_tauri_conf_csp_hardening` 단위 테스트 추가 및 Red ➔ Green 입증.
-- **남은 핵심 결함**: 없음 (`🚨 DEFECT: 0건 | 🧐 REFACTOR: 0건` — `00_core_foundation` 12/12 `100% PASS` `🟢 Sign-Off`)
-- **검증 명령어**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`6 passed`), `./venv/bin/pytest backend/tests/ -q` (`166 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `python3 -B ~/.gemini/config/skills/interactive-feature-planner/scripts/check_wiki_health.py docs --sync` (`exit code 0`)
+- **직전 완료 작업**: `2026-12-01 / deep-bug-hunter / DEFECT-12~14 (P0 1, P1 2) 발견 및 등록`
+- **신규 발견 결함 (`DEFECT-12~14`, `🟡 OPEN`)**:
+  - `DEFECT-12` (`P0`): [`ai_factory.py`](../../../backend/app/services/ai_factory.py#L6-L30) 공유 `_factory_lock` + [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py#L19-L28) Eager 로드 + [`chat_service.py`](../../../backend/app/services/chat_service.py#L133-L195) 이벤트 루프 동기 호출로 인한 FastAPI 전면 동결.
+  - `DEFECT-13` (`P1`): [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L136) `reveal_in_finder` 옵션 인젝션(`open -R -aTerminal`)·경로 무검증·자식 프로세스 미회수.
+  - `DEFECT-14` (`P1`): [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L269) `ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크 `FileNotFoundError` 자가복구 교착.
+- **남은 핵심 결함**: `🚨 DEFECT: 3건 | 🧐 REFACTOR: 0건` (자세한 내역은 [`verification.md`](./verification.md) 참조)
+- **검증 명령어**: `cargo test --manifest-path src-tauri/Cargo.toml --lib`, `./venv/bin/pytest backend/tests/test_model_downloader.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py`, `npx tsc --noEmit && npm run build`
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `00_core_foundation` Sign-Off 완료. 대기 중인 다음 도메인 `02_search_curation` Step 1 또는 `04_studio_ui_analytics` Step 3 개발 진행 권장.
-  - (교차 도메인 참고) `01_indexing_storage`의 [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L50-L65) `purge_photo_records_batch`도 `db.commit()` 전 썸네일/Chroma 선삭제 경합이 존재함.
+  - 최우선 P0 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-12 티켓 해결해줘"` (`_siglip_lock`/`_gemma_lock` 분리 및 `SigLIP2Adapter` 지연 로드 전환).
