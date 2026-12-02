@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🛠️ Implementing (Baseline AC 완료 / REFACTOR-01~02 전수 해결 / 차트 드릴다운 AC 1건 대기)`
-- **인수 조건 통과율**: `2 / 3 (Baseline 100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-01~02 OPEN)`
+- **인수 조건 통과율**: `3 / 6 (50%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -39,12 +39,26 @@
 | `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
 | `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `⏳ Pending` | `[To-Be]` |
+| `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `FAIL (DEFECT-01)` | P1 High |
+| `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `FAIL (DEFECT-02)` | P1 High |
 
 ---
 
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
-*(현재 등록된 OPEN 결함 없음)*
+### [DEFECT-01] `get_gear_analytics()` 빈도 집계 전 오름차순 `LIMIT 15` 절삭 및 `AnalyticsKpiGrid` "최다 활용 조리개" 오표시
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Data Loss / Seam Contract Mismatch`)
+- **위치**: [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L472-L500), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx#L60-L63), [`image.py`](../../../backend/app/utils/image.py#L274-L280)
+- **원인 및 실증**: 2-Lens 교차 실증. `_aggregate_field_stats`가 `ORDER BY column ASC LIMIT 15`를 빈도 집계 전에 실행해 다용 화각(`50mm`)·조리개(`f/5.6`, `f/11`)가 차트에서 영구 절삭되며(`PROBE_ANALYTICS_HAS_50MM: False`), `AnalyticsKpiGrid`가 `stats.apertures[0]?.name`을 표시해 항상 최소 f값(1장뿐인 `f/1.4` 또는 `f/0.0`)을 "최다 활용 조리개"로 오표시함.
+- **수정 방향**: `column > 0` 필터 후 `COUNT(*) DESC LIMIT 15`로 상위 15개 빈도 항목을 먼저 추출한 뒤 `asc=True` 정렬하고, `AnalyticsKpiGrid`는 `count` 최댓값 항목을 선택.
+
+### [DEFECT-02] `getActivePhotoList` 비활성 캐시 오선택 탐색 고장 및 `CritiqueDocumentModal` 활성 시 `usePhotoDetail` 전역 키 가로채기
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`State Desync / Global Event Collision`)
+- **위치**: [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts#L36-L80), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L103-L131)
+- **원인 및 실증**: `getActivePhotoList`가 비활성 캐시까지 순회해 더 큰 `dataUpdatedAt`을 오선택하므로 폴더 복귀/느린 응답 도착 시 `findIndex === -1`(`indexOf_A1: -1` 실증)으로 이전/다음 탐색이 고장나며, `usePhotoDetail` `keydown` 리스너가 `critiqueDocumentPhotoId` 활성 여부를 검사하지 않아 모달 열람 중 `Escape`/`Arrow`를 가로챔.
+- **수정 방향**: `queryClient.getQueryCache().findAll({ queryKey, type: 'active' })`로 활성 쿼리만 우선 조회하고, `usePhotoDetail.ts` 가드에 `critiqueDocumentPhotoId` 검사 추가.
 
 ---
 
