@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🛠️ Implementing (DEFECT-01~17 및 REFACTOR-01~02 해결 완료 / Active Step 1 대기)`
-- **인수 조건 통과율**: `1 / 4 (Baseline 100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-18~24 OPEN)`
+- **인수 조건 통과율**: `20 / 30 (67%)`
+- **미해결 티켓**: `🚨 DEFECT: 7건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -68,6 +68,13 @@
 | `TC-IDX-21` | Boundary | 상세 패널/갤러리 즐겨찾기 토글 양방향 캐시 동기화 (`photos`/`photoDetail` 서버 상태 일치) | `-` | `PASS` | Fixed in `DEFECT-15` |
 | `TC-IDX-22` | Boundary | 내보내기 중 전체 선택 해제 시 피드백 누수 차단 (요청 abort 및 이전 배너 잔류 차단) | `-` | `PASS` | Fixed in `DEFECT-16` |
 | `TC-IDX-23` | Boundary | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 (`10x5000`/`100x20000` `OSError` 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-17` |
+| `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `FAIL (DEFECT-18)` | P1 High |
+| `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `FAIL (DEFECT-19)` | P1 High |
+| `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `FAIL (DEFECT-20)` | P1 High |
+| `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `FAIL (DEFECT-21)` | P1 High |
+| `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `FAIL (DEFECT-22)` | P1 High |
+| `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `FAIL (DEFECT-23)` | P1 High |
+| `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `FAIL (DEFECT-24)` | P2 Medium-High |
 
 ---
 
@@ -107,46 +114,71 @@
 - **현재 상태**: 🟢 RESOLVED — 등록 폴더 정확 일치·리프 심볼릭 링크 비확장·활성 인덱싱 409 차단 및 UI 에러 전파 (`TC-IDX-17`) | 회귀: PASS (151 passed)
 
 ### [DEFECT-12] 인덱싱 취소(`cancel()`) 직후 인플라이트 워커 스레드 종료 전 조기 상태 해제로 인한 좀비 사진 잔류 및 중복 인덱서 실행
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`backend/app/services/indexing_state.py`](../../../backend/app/services/indexing_state.py), [`backend/app/services/indexing_service.py`](../../../backend/app/services/indexing_service.py), [`backend/app/services/folder_manager.py`](../../../backend/app/services/folder_manager.py), [`backend/app/services/pipeline.py`](../../../backend/app/services/pipeline.py), [`backend/app/api/indexing.py`](../../../backend/app/api/indexing.py), [`src/types/system.ts`](../../../src/types/system.ts), [`src/store/useAppStore.ts`](../../../src/store/useAppStore.ts), [`src/hooks/useIndexingStatus.ts`](../../../src/hooks/useIndexingStatus.ts), [`src/hooks/useTauriEvents.ts`](../../../src/hooks/useTauriEvents.ts), [`src/components/sidebar/IndexingProgressCard.tsx`](../../../src/components/sidebar/IndexingProgressCard.tsx)
-  - **원인 및 조치**: Devil's Advocate 검증을 거쳐 `IndexingStateManager`에 `_in_flight_run_id`·`active_run_in_flight`·`_active_folder_deletions` 상호 배제 슬롯·`rollback_preempted_start`를 도입하고, `run_indexing_background`가 `initialize_background_run(..., track_execution=True)`로 진입한 뒤 `cancel()` 호출 시 워커 종료 전까지 `"cancelling"` 드레인 상태를 유지(2연타 멱등 `True`, 미실행 상태에서는 즉시 `"cancelled"` 호환 유지)하며 `finalize_run` 종료 시점에만 `"cancelled"` 및 `active_run_in_flight=False`로 해제하도록 교정함. 또한 `folder_manager.execute_folder_deletion` ↔ `try_start_indexing` 원자적 상호 배제(`409`/`400`), `IndexingPipeline.run` 스텝별 취소 가드(고아 썸네일/VLM 지연 차단), `_commit_batch_with_retry` 재시도 취소 중단, 프론트엔드 `'cancelling'` 잠금 유지(`isIndexing=true`, 500ms 폴링) 및 `terminalEventSeq` 기반 Tauri↔Polling 상태 역전 차단을 적용함.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_18 -v` (`3 passed`), `./venv/bin/pytest backend/tests/ -k "not test_base_keep_alive_model_lifecycle" -q` (`168 passed, 1 deselected`), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`)
+- **현재 상태**: 🟢 RESOLVED — `_in_flight_run_id`·`'cancelling'` 드레인 및 `folder_manager` 상호 배제 적용 완료 (`TC-IDX-18`) | 회귀: PASS
 
 ### [DEFECT-13] `PhotoRepository.list_photos`의 `parent_dir ==` 정확 일치 필터로 인한 하위 폴더 및 macOS NFD 경로 사진 전면 누락
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`backend/app/utils/path.py`](../../../backend/app/utils/path.py), [`backend/app/repositories/photo_repository.py`](../../../backend/app/repositories/photo_repository.py), [`backend/app/services/folder_manager.py`](../../../backend/app/services/folder_manager.py)
-  - **원인 및 조치**: 단방향 계층 의존성(`Services ➔ Repositories ➔ Utils`)을 준수하도록 [`backend/app/utils/path.py`](../../../backend/app/utils/path.py)를 신설해 `folder_manager.py`와 공유하는 `resolve_path_without_leaf_symlink`·`normalize_path_preserving_leaf_symlink`·`to_slash_bounded_prefix`·`is_path_within_folder`를 분리함. `PhotoRepository.list_photos`에서 `parent_dir` 지정 시 SQL `==` 정확 일치 대신 `capture_date DESC NULLS LAST, id ASC` 정렬된 `(id, parent_dir)` 경량 투영을 조회한 뒤, 디렉터리별 정규화 결과 캐시를 적용한 slash-bounded + NFC/대소문자/말단슬래시/리프 심볼릭 링크 비확장 필터(`_filter_matching_photo_ids`)로 `matching_ids`를 산출하고 `offset:offset+limit` 슬라이스 ID만 `get_by_ids`로 로드해 페이지네이션 정합성과 정렬을 보장함(공백 `parent_dir` 및 `limit<=0` 가드 포함).
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_19 -v` (`1 passed`), `./venv/bin/pytest backend/tests/test_api_photos.py backend/tests/test_api_folders.py backend/tests/test_api_search.py backend/tests/test_backend_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`55 passed, 1 deselected`), `./venv/bin/pytest backend/tests/ -k "not test_base_keep_alive_model_lifecycle" -q` (`169 passed, 1 deselected`), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`)
+- **현재 상태**: 🟢 RESOLVED — `utils/path.py` 리프 심볼릭 링크 비확장 NFC/slash-bounded 필터 적용 완료 (`TC-IDX-19`) | 회귀: PASS
 
 ### [DEFECT-14] `usePhotoDetail.handleReindex`의 React Query `photoDetail` 캐시 미갱신 및 사진 전환 시 타 사진 편집 버퍼 오염
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 및 신설 파일**: [`src/utils/photoReindex.ts`](../../../src/utils/photoReindex.ts), [`src/hooks/usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts), [`src/components/DetailPanel.tsx`](../../../src/components/DetailPanel.tsx), [`src/components/detail/PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx), [`tests/frontend/photoReindex.test.mjs`](../../../tests/frontend/photoReindex.test.mjs)
-  - **원인 및 조치**: Devil's Advocate 검증을 반영해 순수 재분석 상태/캐시 오케스트레이터 [`src/utils/photoReindex.ts`](../../../src/utils/photoReindex.ts)를 신설하고, `executePhotoReindex`가 `cancelQueries(['photoDetail', targetId])` 선행 취소 후 `setQueryData(['photoDetail', targetId], updatedPhoto)` 및 `['photos']`·`['analyticsStats']`·`['critiques']` 무효화를 사진 전환·언마운트 여부와 무관하게 확정 반영하도록 교정함. [`src/hooks/usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts)의 단일 `reindexing` 불리언을 사진별 `reindexingPhotoIds(Set<string>)` 및 `reindexingErrors(Record<string, string>)`로 격리하고, `inFlightReindexIdsRef`·`reindexRequestSeqRef`·`isMountedRef`(StrictMode 대응) 및 `useAppStore.getState().selectedPhotoId` 실시간 조회 가드로 사진 전환 시 타 사진 편집 버퍼 오염과 중복 클릭·오류 누수를 차단했으며 `shouldSyncPhotoEditFields` 및 `selectedPhotoId` 변경 초기화로 편집 중 백그라운드 덮어쓰기를 방지함. [`src/components/detail/PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx)에 `재분석 중...` 상태, 재분석 중 `[편집]`/`[저장]` 비활성화, 사진별 인라인 오류 배너(`reindexingError`) 및 닫기 버튼을 연동함.
-  - **회귀 테스트 결과**: `node --test tests/frontend/photoReindex.test.mjs` (`6 passed`), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`), `./venv/bin/pytest backend/tests/test_api_photos.py backend/tests/test_api_folders.py backend/tests/test_api_search.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`69 passed, 1 deselected`)
+- **현재 상태**: 🟢 RESOLVED — `photoReindex.ts` 캐시 동기화 및 사진별 상태 격리 적용 완료 (`TC-IDX-20`) | 회귀: PASS
 
 ### [DEFECT-15] `useToggleFavoriteMutation`의 `selectedFolder=null` 하드코딩 및 `photoDetail` 캐시 미동기화로 인한 하트 상태 불일치
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 및 신설 파일**: [`src/utils/photoFavorite.ts`](../../../src/utils/photoFavorite.ts), [`src/hooks/usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts), [`src/hooks/usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts), [`src/components/PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`tests/frontend/photoFavorite.test.mjs`](../../../tests/frontend/photoFavorite.test.mjs)
-  - **원인 및 조치**: Devil's Advocate 검증을 반영해 순수 즐겨찾기 캐시 오케스트레이터 [`src/utils/photoFavorite.ts`](../../../src/utils/photoFavorite.ts)를 신설하고, `useToggleFavoriteMutation`에서 `selectedFolder`/`searchQuery`/`searchFilters` 인자 의존성을 제거해 모든 `['photos']` prefix 캐시(폴더 뷰·전체 뷰·검색 뷰)와 `['photoDetail', photoId]`를 양방향 낙관적 갱신 및 `onSuccess` 서버 확정값(`response.is_favorite`) 반영으로 동기화함. `QueryClient` 단위 `WeakMap` 기반 사진별 직렬화 큐(`tailPromise`)·`activeSeqs`·`confirmedFavorite`·`baseline` 스냅샷으로 연속 더블클릭 부분 실패/성공 레이스를 방지하고, `setQueryData` 시 `{ updatedAt }` 보존 및 미포함 쿼리 스킵으로 `getActivePhotoList`의 `dataUpdatedAt` 하이재킹을 차단했으며, `data === undefined` 초기 `pending` 쿼리 `cancelQueries` 제외 및 `is_favorite` 필터 활성 쿼리 안전 무효화를 적용함. [`src/hooks/usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts)의 `selectedFolder=null` 하드코딩과 미사용 `searchQuery`/`searchFilters`를 정리하고 [`src/components/PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx) `handleToggleFavorite`도 `useToggleFavoriteMutation`으로 통합함(`analyticsStats`는 `is_favorite` 미사용 확인으로 무효화 제외).
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`12 passed`: `photoFavorite.test.mjs` 6 + `photoReindex.test.mjs` 6), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`), `./venv/bin/pytest backend/tests/test_api_photos.py backend/tests/test_api_folders.py backend/tests/test_api_search.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`69 passed, 1 deselected`)
+- **현재 상태**: 🟢 RESOLVED — `photoFavorite.ts` 사진별 직렬화 큐 및 양방향 캐시 동기화 적용 완료 (`TC-IDX-21`) | 회귀: PASS
 
 ### [DEFECT-16] 내보내기 진행 중 전체 선택 해제 시 `usePhotoExport`의 완료/실패 피드백이 이후 새 선택에 잔류
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 및 신설 파일**: [`src/utils/photoExport.ts`](../../../src/utils/photoExport.ts), [`src/hooks/usePhotoExport.ts`](../../../src/hooks/usePhotoExport.ts), [`src/utils/exportStream.ts`](../../../src/utils/exportStream.ts), [`src/services/api.ts`](../../../src/services/api.ts), [`tests/frontend/photoExport.test.mjs`](../../../tests/frontend/photoExport.test.mjs)
-  - **원인 및 조치**: Devil's Advocate 검증을 반영해 순수 내보내기 수명주기 컨트롤러 [`src/utils/photoExport.ts`](../../../src/utils/photoExport.ts)(`createPhotoExportController`)를 신설하고, `usePhotoExport.ts`에서 `useAppStore.subscribe`를 통해 `selectedPhotoIds.size`가 `0`으로 비워지는 즉시(동기 `1 -> 0 -> 1` 전환 포함) `resetOnEmptySelection()`으로 타이머 정리·`requestId` 세대 무효화·`AbortController.abort()`·`isBusy=false`·`setExporting(false)`·`setFeedback(null)`를 수행하도록 교정함. 부분 실패(`partial`) 시 `deselectPhotoIds(exported_ids)` 후 `failed_ids`가 남아 `size > 0`인 경우에는 `partial` 피드백을 유지하며, `parseExportSseStream(stream, signal)` 및 `api.exportPhotos`에 `AbortSignal` 전달·청크 루프 내/종료 시 abort 우선 검사(`reader.cancel()` -> `done: true` 시 반쪽 JSON 파싱 에러 차단)를 적용함.
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`19 passed`: `photoExport.test.mjs` 7 + `photoFavorite.test.mjs` 6 + `photoReindex.test.mjs` 6), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`), `./venv/bin/pytest backend/tests/test_api_photos.py backend/tests/test_api_folders.py backend/tests/test_api_search.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`69 passed, 1 deselected`)
+- **현재 상태**: 🟢 RESOLVED — `photoExport.ts` 컨트롤러 및 `exportStream.ts` `AbortSignal` 전파 적용 완료 (`TC-IDX-22`) | 회귀: PASS
 
 ### [DEFECT-17] `_resize_image_to_jpeg_bytes`의 세로 초장축 이미지 JPEG 65,500px 한계 초과 `OSError` 크래시
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`backend/app/services/photo.py`](../../../backend/app/services/photo.py#L21-L165), [`backend/tests/test_backend_hardening.py`](../../../backend/tests/test_backend_hardening.py#L3285-L3371)
-  - **원인 및 조치**: `_resize_image_to_jpeg_bytes`가 가로폭(`360px`)만 고정하고 세로 상한을 제한하지 않아 `height/width > 181.94` 초장축 이미지(`10x5000`, `100x20000`) 저장 시 libjpeg 65,500px 한계를 초과하며 `OSError`로 실패하고 `RGBA`/`P`/`CMYK` 등 비-RGB 모드 방어가 없던 결함을 수정함. `MAX_JPEG_DIMENSION = 65500`·`MAX_THUMBNAIL_HEIGHT = 4096` 상한과 `_calculate_thumbnail_dimensions`를 도입해 세로 초과 시 비율을 유지하며 `new_width >= 1`, `new_height >= 1`로 축소(`width <= 360`, `height <= 4096 <= 65500`)하고, `RGB` 정규화를 적용함. 또한 인메모리 JPEG 인코딩 경로인 `get_original_image_bytes`의 RAW 디코딩 출력에도 `_ensure_jpeg_compatible`로 `RGB` 변환 및 `65,500px` 상한 가드(`except HTTPException: raise`)를 추가함(`load_pil_image`·`decode_raw_to_pil`은 기존 `RGB` 변환 확인).
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_23 -v` (`1 passed`), `./venv/bin/pytest backend/tests/test_api_photos.py backend/tests/test_api_folders.py backend/tests/test_api_search.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`70 passed, 1 deselected`), `./venv/bin/pytest backend/tests/ -k "not test_base_keep_alive_model_lifecycle" -q` (`170 passed, 1 deselected`), `node --test tests/frontend/*.test.mjs` (`19 passed`), `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`)
+- **현재 상태**: 🟢 RESOLVED — `MAX_JPEG_DIMENSION = 65500`/`MAX_THUMBNAIL_HEIGHT = 4096` 상한 및 `RGB` 정규화 적용 완료 (`TC-IDX-23`) | 회귀: PASS
+
+### [DEFECT-18] `start_indexing`/`sync_database` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용으로 인한 상호배제 붕괴
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Concurrency Race / Lifecycle Guard Bypass`)
+- **위치**: [`indexing.py`](../../../backend/app/api/indexing.py#L20-L56), [`indexing_state.py`](../../../backend/app/services/indexing_state.py#L402-L440)
+- **원인 및 실증**: `try_start_indexing()`과 `current_run_id` 분리 조회로 취소-재시작 사이 요청 A가 요청 B의 `run_id`를 탈취하고, `_in_flight_run_id not in (None, run_id)` 가드가 동일 `run_id` 동시 실행을 허용함(`req_a_run_id=2, req_b_run_id=2`, `active_a=2, active_b=2`, `folder_del_allowed=True` 실증).
+- **수정 방향**: 락 내부에서 `run_id`를 원자적 반환(`try_start_indexing_run() -> Optional[int]`)하고 `_in_flight_run_id is not None`이면 차단.
+
+### [DEFECT-19] 백그라운드 인덱싱 파일 전량 실패 시 거짓 완료(`status="idle"`, `indexing-completed`) 위장 및 썸네일 고아 잔존
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Silent Degradation / False Success`)
+- **위치**: [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L264-L301), [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L448-L493), [`pipeline.py`](../../../backend/app/services/pipeline.py#L33-L90)
+- **원인 및 실증**: 2/2 파일이 `RuntimeError`로 실패해도 `_process_indexing_chunk`가 `"error"` 항목을 폐기해 `error_message=None, status='idle'`, `Background indexing completed` 출력 및 `ThumbnailStep` 고아 썸네일 잔존 실증.
+- **수정 방향**: 청크 실패 건수/마지막 오류를 누적해 성공 없이 전량 실패 시 `status="error"` 전파, `AIInferenceStep` 실패 시 신규 썸네일 정리.
+
+### [DEFECT-20] 멀티 스토어 비원자적 삭제: SQLite `commit()` 전 ChromaDB·썸네일 선삭제 및 보상 롤백 누락
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Data Loss / Multi-Store State Corruption`)
+- **위치**: [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L301-L309), [`atomic_transaction.py`](../../../backend/app/repositories/atomic_transaction.py#L62-L82)
+- **원인 및 실증**: `purge_photo_records_batch`와 `delete_and_commit`이 `db.commit()` 전에 ChromaDB/썸네일을 먼저 삭제함. `OperationalError` 주입 시 SQLite는 롤백 유지되나 벡터/썸네일이 영구 소실됨을 실증.
+- **수정 방향**: SQLite `db.commit()` 성공을 먼저 확정한 뒤 ChromaDB 벡터 및 디스크 썸네일을 정리.
+
+### [DEFECT-21] `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 쓰기 및 `destination_folder` 무검증
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Security / Symlink Escape`)
+- **위치**: [`photos.py`](../../../backend/app/api/photos.py#L86-L89), [`photos.py`](../../../backend/app/api/photos.py#L221-L240)
+- **원인 및 실증**: `_resolve_unique_dest_path`의 `os.path.exists`가 댕글링 심볼릭 링크(`dest/IMG.jpg -> /outside/escaped.txt`)에 `False`를 반환해 `shutil.copy2`가 대상 폴더 외부 파일을 생성함을 실증. `destination_folder` 보호 시스템 경로/앱 번들 차단 및 `basename` 정제도 누락.
+- **수정 방향**: `os.path.lexists` 검사, `os.path.basename` 정제, 보호 경로 차단 및 `O_CREAT | O_EXCL | O_NOFOLLOW` 쓰기 적용.
+
+### [DEFECT-22] `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 무검증으로 CWD 오등록 및 삭제 불가 레코드 삽입
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Data Corruption / Boundary Validation Gap`)
+- **위치**: [`indexing.py`](../../../backend/app/api/indexing.py#L15-L49)
+- **원인 및 실증**: `start([''])` → CWD 등록(`202`), `start(['relative_folder'])`/`\x00` 포함 경로가 `indexed_folders`에 삽입되어 `DELETE /api/folders`에서 `400`으로 삭제 불가 상태가 됨을 실증.
+- **수정 방향**: `try_start_indexing` 전 공백/`\x00`/상대경로/비디렉터리 경로 `400 Bad Request` 거부.
+
+### [DEFECT-23] 폴더 삭제 시 `critique_status_manager`·React Query(`['critiques']`/`['photoDetail']`)·Zustand 선택/중첩 `selectedFolder` 좀비 잔존
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Multi-Store Cache Pollution / Zombie State`)
+- **위치**: [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L131-L137), [`useAppStore.ts`](../../../src/store/useAppStore.ts#L210-L242)
+- **원인 및 실증**: 2-Lens 교차 실증(`MEM_STATUS_AFTER_FOLDER_DELETE_WITH_FK: completed`). 백엔드 폴더 삭제 시 인메모리 `critique_status_manager`를 비우지 않아 재인덱싱 후 구 비평이 부활하며, 프론트엔드 `FolderList`가 `['critiques']`/`['photoDetail']`/Zustand 선택 ID 및 하위 `selectedFolder`를 정리하지 않음.
+- **수정 방향**: 백엔드 삭제 대상 `photo_ids`에 `critique_status_manager.clear(pid)` 적용, 프론트엔드 `['critiques']`/`['photoDetail']`/선택 상태 및 하위 `selectedFolder` 정리.
+
+### [DEFECT-24] 중복 해시 덮어쓰기 시 구 레코드 영구 잔존 및 `belongs_to_any_folder`의 `GOTCHA-06` 위반
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟡 P2 Medium-High (`Multi-Store Data Drift / Zombie Record`)
+- **위치**: [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L91-L130)
+- **원인 및 실증**: 기존 파일이 다른 기존 해시와 동일 바이트로 덮어써질 때 `skipped_duplicate_hash` 분기가 구 `OLD_HASH_A` 레코드를 정리하지 않고 잔존시키며, `belongs_to_any_folder`가 `os.path.realpath`를 사용해 미등록 폴더의 리프 심볼릭 링크를 좀비 GC에서 누락함을 실증.
+- **수정 방향**: `existing_or_superseded_id != image_id`인 경우 구 레코드 원자적 정리, `folder_manager` 비교를 `utils/path.py`로 통일.
 
 ---
 
@@ -156,9 +188,4 @@
 - **현재 상태**: 🟢 RESOLVED — `PhotoMetadata` 필드 통일, `PhotoRepository` 캡슐화, 썸네일 캐시 명시적 예외 처리 및 로깅 적용 완료 | 회귀: PASS (99 passed)
 
 ### [REFACTOR-02] `indexing_service.py`(819줄) 책임별 모듈 분리, `ActionBar.tsx`·`Sidebar.tsx` 300줄 이하 경량화 및 빈 `catch`/`any` 정리
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **해결 내역**:
-  - **수정 및 신설 파일**: [`backend/app/services/folder_manager.py`](../../../backend/app/services/folder_manager.py), [`backend/app/services/photo_reindex.py`](../../../backend/app/services/photo_reindex.py), [`backend/app/services/indexing_service.py`](../../../backend/app/services/indexing_service.py), [`backend/app/api/photos.py`](../../../backend/app/api/photos.py), [`src/hooks/usePhotoExport.ts`](../../../src/hooks/usePhotoExport.ts), [`src/components/actionbar/ExportActionControls.tsx`](../../../src/components/actionbar/ExportActionControls.tsx), [`src/components/ActionBar.tsx`](../../../src/components/ActionBar.tsx), [`src/components/sidebar/SidebarViewTabs.tsx`](../../../src/components/sidebar/SidebarViewTabs.tsx), [`src/components/sidebar/SidebarSearchControls.tsx`](../../../src/components/sidebar/SidebarSearchControls.tsx), [`src/components/sidebar/SidebarFolderActions.tsx`](../../../src/components/sidebar/SidebarFolderActions.tsx), [`src/components/Sidebar.tsx`](../../../src/components/Sidebar.tsx), [`src/components/sidebar/IndexingProgressCard.tsx`](../../../src/components/sidebar/IndexingProgressCard.tsx), [`src/utils/exportStream.ts`](../../../src/utils/exportStream.ts)
-  - **원인 및 조치**: `indexing_service.py`(819줄)에서 경로/유니코드 정규화·좀비 정리·폴더 삭제 검증/실행 도메인 로직을 `folder_manager.py`(333줄)로, 단건 재인덱싱 로직을 `photo_reindex.py`(167줄)로 SRP 분리하고 기존 테스트/라우터의 `monkeypatch`·`patch` 호환성을 위한 위임 래퍼를 유지해 `indexing_service.py`를 494줄로 경량화함. `_commit_batch_with_retry`, `run_indexing_background`, `scan_directory`, `photos.py`의 `_stream_export_events`를 30줄·중첩 2단계 이하 헬퍼로 분할함. 프론트엔드 `ActionBar.tsx`(357줄 ➔ 62줄)는 `usePhotoExport.ts`(148줄)·`ExportActionControls.tsx`(211줄)로, `Sidebar.tsx`(359줄 ➔ 86줄)는 `SidebarViewTabs.tsx`(91줄)·`SidebarSearchControls.tsx`(98줄)·`SidebarFolderActions.tsx`(138줄)로 분할하고 `IndexingProgressCard.tsx`·`Sidebar.tsx`의 `catch (e: any)`를 `catch (err: unknown)` 및 공유 핸들러로, `exportStream.ts#L69`의 빈 `catch`에 `console.debug` 로깅을 보강함.
-  - **회귀 테스트 결과**: `npx tsc --noEmit && npm run build` (`PASS`, `0 Errors`), `./venv/bin/pytest backend/tests/test_api_indexing.py backend/tests/test_api_folders.py backend/tests/test_api_photos.py backend/tests/test_concurrency_hardening.py backend/tests/test_siglip_zero_shot.py -v` (`21 passed`), `./venv/bin/pytest backend/tests/test_backend_hardening.py -k "not test_base_keep_alive_model_lifecycle" -v` (`34 passed, 1 deselected`, 헤드리스 샌드박스 MPS `torch.mps.synchronize()` segfault 테스트 제외)
+- **현재 상태**: 🟢 RESOLVED — `folder_manager.py`·`photo_reindex.py`·`ActionBar`·`Sidebar` 분할 및 `any`/빈 `catch` 정리 완료 | 회귀: PASS (55 passed)
