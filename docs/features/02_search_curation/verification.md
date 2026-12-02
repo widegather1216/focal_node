@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🟢 Baseline Passed (DEFECT-01~12 전수 해결 — Active Step 1 착수 대기)`
-- **인수 조건 통과율**: `1 / 3 (Baseline 100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-13~14 OPEN)`
+- **인수 조건 통과율**: `14 / 21 (67%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -55,6 +55,8 @@
 | `TC-SRC-17` | Boundary | `SearchService` 스레드 세션 격리 및 `AbortSignal` 전달 (취소 경합 및 fetch 취소) | `-` | `PASS` | Fixed in `DEFECT-10` |
 | `TC-SRC-18` | Boundary | `PhotoGallery` 검색/필터/폴더 전환 시 `useVirtualizer` `scrollOffset` 초기화 | `-` | `PASS` | Fixed in `DEFECT-11` |
 | `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
+| `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `FAIL (DEFECT-13)` | P1 High |
+| `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `FAIL (DEFECT-14)` | P1 High |
 
 ---
 
@@ -143,6 +145,20 @@
   - **수정 파일**: [`galleryLayout.ts`](../../../src/utils/galleryLayout.ts#L168-L230), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L9-L100), [`galleryLayout.test.mjs`](../../../tests/frontend/galleryLayout.test.mjs#L400-L629)
   - **원인 및 조치**: `@tanstack/virtual-core`의 `observeOffset` 반환 cleanup이 `removeEventListener`만 호출하고 150ms `fallback` `debounce` 타이머(`targetWindow.setTimeout`)를 취소·차단하지 않아, 스크롤(`3000`) 직후 150ms 이내 쿼리/폴더 전환으로 컨테이너가 언마운트(`cleanup()`)되고 새 컨테이너(`scrollTop = 0`)가 마운트된 뒤 `t=150ms`에 만료된 타이머가 `cb(3000, false)`를 호출해 `virtualizer.scrollOffset`을 이전 값으로 부활시키고 0번 행을 누락시키던 결함을 확인함. [`galleryLayout.ts`](../../../src/utils/galleryLayout.ts#L185-L230)에 `@tanstack/react-virtual`의 `observeElementOffset`을 래핑하는 `createSafeObserveElementOffset`과 제네릭 `observeGalleryElementOffset`을 추가해 `isDisposed` 가드로 `cleanup()` 이후 만료된 `fallback` 타이머의 콜백 전달을 원천 차단하면서 RTL/`horizontal`/`useScrollendEvent` 동작을 100% 보존하고, [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L93-L99) `useVirtualizer({ ..., observeElementOffset: observeGalleryElementOffset })`에 연결함.
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`43 passed`, `TC-SRC-19` 3종 Red ➔ Green 포함), `npx tsc --noEmit && npm run build` (`PASS`), `./venv/bin/pytest backend/tests/test_api_search.py -v` (`18 passed`)
+
+### [DEFECT-13] `PhotoGallery` 페이지네이션 `useEffect` 에러 가드 누락으로 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Framework Runtime Invariant / Infinite Request Loop`)
+- **위치**: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L58-L64), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L117-L129), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L167-L181)
+- **원인 및 실증**: `@tanstack/query-core` + `@tanstack/virtual-core` 실증(`calls: 6`, `status: 'error'`, `hasNextPage: true`, `isFetchNextPageError: true`). `useEffect`가 `status === 'success' && !isFetchNextPageError`를 검사하지 않아 1페이지 이후 오류 화면 렌더링 중에도 `fetchNextPage()`가 무한 루프(검색 시 SigLIP 2 MPS 추론 반복)를 유발함.
+- **수정 방향**: `useInfiniteQuery`에서 `isFetchNextPageError`를 추출하고 `useEffect` 조건에 `status === 'success' && !isFetchNextPageError` 가드를 추가.
+
+### [DEFECT-14] `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 미검증 `OverflowError` 500 크래시
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Crash / 500 Internal Server Error`)
+- **위치**: [`schemas.py`](../../../backend/app/schemas.py#L100-L101), [`schemas.py`](../../../backend/app/schemas.py#L130-L138), [`photos.py`](../../../backend/app/api/photos.py#L116-L118), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L9-L14)
+- **원인 및 실증**: `limit/offset/iso_min`에 `2^63-1` 초과 값(`99999999999999999999`) 입력 시 SQLite `OverflowError: Python int too large to convert to SQLite INTEGER` HTTP 500 크래시 실증. `SearchFilterMenu` ISO 입력도 소수·초과 정수를 그대로 전송함.
+- **수정 방향**: `get_photos` `Query(ge=1, le=500)`/`Query(ge=0, le=2_147_483_647)`, `SearchRequest`/`SimilarSearchRequest.offset`·`SearchFilter.iso_min/max` 상한(`<= 2_147_483_647`) 적용 및 프론트 ISO 입력 정수 정제.
 
 ---
 

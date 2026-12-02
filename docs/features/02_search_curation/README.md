@@ -1,7 +1,7 @@
 ---
 domain: 02_search_curation
 title: Hybrid Search, K-NN Curation & Smart Albums
-status: implementing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage, 03_ai_critique]
 exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 ---
@@ -10,9 +10,9 @@ exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 # 🔍 [02_search_curation] Hybrid Search, K-NN Curation & Smart Albums
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🛠️ Implementing (0/4)`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `14/19 (74%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `14/21 (67%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -44,19 +44,16 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-11-18 / systematic-debugger / DEFECT-01~12 해결 (Step 1 대기)`
+- **직전 완료 작업**: `2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록`
+- **신규 발견 결함 (`DEFECT-13~14`, `🟡 OPEN`)**:
+  - `DEFECT-13` (`P1`): [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L117-L129) 페이지네이션 `useEffect`에 `status === 'success' && !isFetchNextPageError` 가드 누락으로 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주.
+  - `DEFECT-14` (`P1`): [`schemas.py`](../../../backend/app/schemas.py#L100-L138)·[`photos.py`](../../../backend/app/api/photos.py#L116-L118)·[`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L9-L14) 64비트 정수 상한 미검증으로 인한 SQLite `OverflowError` 500 크래시.
 - **Recent Commits (2026-11-18)**:
   - `044e2fb` - `fix(search-ui): guard virtualizer offset observer against stale 150ms fallback timers`
-  - `f218854` - `docs(search): register DEFECT-12 from Round 3 verification`
-  - `eab95e8` - `docs(search): mark DEFECT-11 resolved and restore Implementing status`
-- **Working Tree State**: 🟢 Clean (No uncommitted changes; `DEFECT-01~12` 전수 해결 완료)
-- **생성/수정된 핵심 파일 (`DEFECT-12` 해결 기준)**:
-  - [`src/utils/galleryLayout.ts`](../../../src/utils/galleryLayout.ts): `OffsetObserverCallback`, `ElementOffsetObserver`, `createSafeObserveElementOffset`, `observeGalleryElementOffset` 추가
-  - [`src/components/PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): `useVirtualizer({ ..., observeElementOffset: observeGalleryElementOffset })` 연결
-  - [`tests/frontend/galleryLayout.test.mjs`](../../../tests/frontend/galleryLayout.test.mjs): 가짜 150ms 타이머 + `@tanstack/virtual-core` `Virtualizer` 실인스턴스 기반 `TC-SRC-19.1~19.3` Red ➔ Green 회귀 테스트 추가
+- **Working Tree State**: 🟢 Clean (`DEFECT-01~12` 전수 해결, `DEFECT-13~14` 신규 등록)
 - **검증 완료된 테스트 실행 명령어**:
   - `node --test tests/frontend/*.test.mjs` (`43 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
   - `./venv/bin/pytest backend/tests/test_api_search.py -v` (`18 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-01~12` 전수 해결 완료. 다음 단계로 Active Iteration Step 1(`models.py` `SmartAlbum` 테이블, `schemas.py` 및 `src/types/photo.ts` `use_35mm_equivalent`/`min_*_score`/`SmartAlbum` 정의) 착수. Step 2 구현 시 `VectorRepository.query_similar_by_embedding`에서 `include=["distances"]`로 거리를 조회하여 `d <= max_distance`인 후보만 반환하도록 수정할 것.
+  - `DEFECT-13~14` 해결 (`systematic-debugger`): `"02_search_curation 도메인의 DEFECT-13 티켓 해결해줘"`. 해결 후 Active Iteration Step 1(`SmartAlbum` DB/스키마 및 `SearchFilter` 확장) 재개.
