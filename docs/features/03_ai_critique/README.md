@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: sign-off
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `15/15 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `15/23 (65%)` | **미해결 티켓**: `🚨 DEFECT: 8건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,23 +46,18 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-11-15 / systematic-debugger / REFACTOR-08 해결 (Sign-Off)`
-- **Recent Commits**:
-  - `c35be11` - `refactor(ui): split critique modals/exporters and fix progress labels`
-  - `a92fb93` - `test(critique): add mps guard tests, mlx stubs, and adr-05 assertions`
-  - `80f7f0f` - `refactor(critique): guard headless mps cache and modularize adapters`
-  - `8231646` - `refactor(critique): unify status polling and enforce strict api types`
-  - `3d9ddeb` - `test(critique): replace hollow tests with real scoring and chat api tests`
-  - `e53f9b4` / `5d55cea` / `46bbb48` / `4fa3497` / `d2ec389` - `REFACTOR-04~06` & `DEFECT-02~03` 해결
-- **Working Tree State**: 🟢 Clean (No uncommitted changes)
-- **해결 완료 및 잔여 티켓 현황**:
-  1. **✅ `DEFECT-01~03` & `REFACTOR-01~08` 전수 해결 완료 (`15/15 100%`, 미해결 0건)**:
-     - `DEFECT-02~03` & `REFACTOR-03~07`: 취소 시 28GB 누수·`return_dict` 충돌·Polling 타이머 증식·Hooks 크래시·메타데이터 보존·Eager Import·실검증 전환 완료.
-     - `REFACTOR-08`: [`base_model.py`](../../../backend/app/services/base_model.py) `clear_mps_cache`/`clear_mlx_cache` 가드 및 [`conftest.py`](../../../backend/tests/conftest.py) 헤드리스 `mlx_vlm` 스텁/[`test_mps_guard.py`](../../../backend/tests/test_mps_guard.py) 5종 추가, [`chat_service.py`](../../../backend/app/services/chat_service.py) `MagicMock` 분기·인자 순서 버그 및 ADR-05 이전 폐기 파서 제거, 백엔드 11개 파일 함수 `<=30줄`·프론트엔드 6대 비대 파일 `<=300줄` 분할, 진행률 역행(`15%->10%`)/`[1/6]` 라벨 교정, `ScoringGuideModal` `createPortal`·캡처 `Escape` 격리 적용.
+- **직전 완료 작업**: `2026-12-01 / deep-bug-hunter / DEFECT-04~11 (P0 3, P1 5) 발견 및 등록`
+- **신규 발견 결함 (`DEFECT-04~11`, `🟡 OPEN`)**:
+  - `DEFECT-04` (`P0`): [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L107-L122) `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 메모리 누수.
+  - `DEFECT-05` (`P0`): [`chat_service.py`](../../../backend/app/services/chat_service.py#L263-L345)·[`critique_status.py`](../../../backend/app/services/critique_status.py#L111-L137) 취소 직후 재시도 시 고아 OS 워커 부활 및 40GB 이중 적재 OOM 위험.
+  - `DEFECT-06` (`P0`): [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L29-L94)·[`ai_parser.py`](../../../backend/app/services/ai_parser.py#L60-L77) 스코어보드 탐욕 매칭(폴백 비평 증발)·개행 교차 탈취·볼드/소수점/콜론 헤딩 파싱 실패.
+  - `DEFECT-07` (`P1`): [`chat_service.py`](../../../backend/app/services/chat_service.py#L278-L285)·[`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L67-L69)·[`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L127-L139) 취소 `CancelledError` ASGI 탈출, 거짓 완료 토스트 및 52초 무한 폴링.
+  - `DEFECT-08` (`P1`): [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L226-L320)·[`scoring.py`](../../../backend/app/services/scoring.py#L58-L61)·[`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L9-L16) VR 실패 시 가짜 `70.0` 반환(폴백 무력화) 및 `NaN`/`Inf` 500 크래시.
+  - `DEFECT-09` (`P1`): [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L67-L88) 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 로드 실패.
+  - `DEFECT-10` (`P1`): [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx#L62-L73)·[`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L136-L143) PDF 한 줄 총평 영구 누락 및 코드 블록 흑백 역전.
+  - `DEFECT-11` (`P1`): [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258)·[`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39)·[`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447) 다중 비평 자가 중단/오취소, `photoDetail` 캐시 미무효화 및 `list_critiques([])` 필터 무시.
 - **검증 완료된 테스트 실행 명령어**:
-  - `./venv/bin/pytest backend/tests/ -q` (`151 passed`)
-  - `./venv/bin/pytest backend/tests/test_mps_guard.py backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_refactor_06_hygiene.py -v` (`37 passed`)
-  - `npx tsc --noEmit && npm run build` (`PASS`)
-  - `python3 -B ~/.gemini/config/skills/interactive-feature-planner/scripts/check_wiki_health.py docs --sync` (`exit 0`)
+  - `./venv/bin/pytest backend/tests/test_mps_guard.py backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_refactor_06_hygiene.py -v`
+  - `npx tsc --noEmit && npm run build`
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `03_ai_critique` 도메인은 `🟢 Sign-Off` 완료 상태입니다. Active 도메인인 [`02_search_curation`](../02_search_curation/README.md) Step 1 개발을 진행하십시오 (`"02_search_curation 도메인 Step 1 개발 진행해줘"`).
+  - 최우선 P0 티켓 순차 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-04 티켓 해결해줘"` (`DEFECT-04~06` P0 3건 우선 처리, 기존 `DEFECT-01~03` & `REFACTOR-01~08` 해결 내역은 [`verification.md`](./verification.md) 참조).

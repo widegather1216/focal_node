@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🟢 Sign-Off (모든 인수 조건 및 결함/리팩토링 티켓 해결 완료)`
-- **인수 조건 통과율**: `15 / 15 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-04~11 OPEN — P0 3건 포함)`
+- **인수 조건 통과율**: `15 / 23 (65%)`
+- **미해결 티켓**: `🚨 DEFECT: 8건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -69,6 +69,14 @@
 | `TC-CRT-13` | Boundary | UniPercept VQA 오류 시 Gemma 4 자율 비평 폴백 (예외 발생 시 Gemma 직접 비평 전환) | `AC-05` | `PASS` | - |
 | `TC-CRT-14` | Boundary | Headless 비-MPS `torch.mps` 가드 및 `mlx_vlm` 스텁 호환 (`clear_mps_cache` Segfault 차단) | `-` | `PASS` | Fixed in `REFACTOR-08` |
 | `TC-CRT-15` | Happy | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 (`createPortal`/`Escape` 격리) | `AC-04` | `PASS` | Fixed in `REFACTOR-08` |
+| `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `FAIL (DEFECT-04)` | P0 Critical |
+| `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `FAIL (DEFECT-05)` | P0 Critical |
+| `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `FAIL (DEFECT-06)` | P0 Critical |
+| `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `FAIL (DEFECT-07)` | P1 High |
+| `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `FAIL (DEFECT-08)` | P1 High |
+| `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `FAIL (DEFECT-09)` | P1 High |
+| `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `FAIL (DEFECT-10)` | P1 High |
+| `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `FAIL (DEFECT-11)` | P1 High |
 
 ---
 
@@ -78,18 +86,66 @@
 - **현재 상태**: 🟢 RESOLVED — `_unload_critique_models(force=True)`, `task.cancel()`, `torch.mps.synchronize()` 적용으로 1차 조치 완료 (UniPercept 워커 스레드 레이스는 `DEFECT-02`로 후속 추적)
 
 ### [DEFECT-02] 비평 중단(취소) 시 `asyncio.to_thread` 워커 스레드 레이스 및 재로드로 인한 UniPercept 28GB 메모리 미해제 결함
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`base_model.py`](../../../backend/app/services/base_model.py#L39-L80), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L17-L170), [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L251-L340)
-  - **원인 및 조치**: Devil's Advocate 사전 검증을 거쳐 ① `_acquire_model_for_request`에서 `GPU_LOCK -> self.lock` 획득 직후 `_load_model_locked()` 호출 전후로 `check_cancelled(photo_id)`를 검사하여 취소된 요청의 28GB 디스크 재적재를 원천 차단하고 10~15초 로딩 도중 취소 시 락 해제 전 즉시 `_unload_model_locked()`를 수행하도록 교정, ② `_release_model_for_request`(Lock Inversion 방지를 위해 `self.lock` 해제 후 `unload_model()` 호출) 및 `generate_full_ensemble_critique` 최외곽 `finally` 블록에서 워커 스레드 자신이 직접 언로드를 보장하도록 수정, ③ `_release_pixel_values`를 `finally`로 일원화하고 `_on_unload()`에서 `_cached_weight_tensor`·`_cached_preferential_ids` 및 서브모듈 참조를 해제하며 `keep_alive_timeout=0.0` 적용, ④ `CritiqueCancelledException`이 내부 `except Exception:`에 삼켜지지 않도록 재전파(`raise`) 가드 추가.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_unipercept.py -v` 및 전체 115종 (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `_acquire_model_for_request` 취소 선검증, 워커 `finally` 직접 언로드 및 `CritiqueCancelledException` 재전파 적용 완료 (`TC-CRT-10`) | 회귀: PASS
 
 ### [DEFECT-03] `transformers 5.x` `return_dict` 인자 충돌로 인한 UniPercept VQA 모드 100% 실패 및 에러 은폐 결함
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L73-L115), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L496-L710), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L502-L686)
-  - **원인 및 조치**: ① `_load_model_locked()`의 기본 및 FP32 폴백 로드 직후 `self.model.eval()`을 명시 호출하도록 보강, ② `_build_vqa_query`·`_clean_vqa_response`·`_generate_with_language_model` 헬퍼를 구현하여 실제 `InternVLChatModel`(`hasattr(self.model, "language_model") and hasattr(self.model, "extract_feature") and self.tokenizer is not None`)에서는 `self.model.chat()`을 우회하고 `extract_feature(pixel_values)`로 구성한 `inputs_embeds`를 `self.model.language_model.generate(...)`(`return_dict` 제외, `use_cache=True`)에 직접 전달한 뒤 `<think>...</think>` 및 종료 토큰을 정제하여 반환하도록 조치(더미 `chat` 모킹 객체 100% 하위 호환 유지), ③ `generate_perceptual_anchor_vqa`에서 VQA 추론 실패 시 `"Perceptual analysis error: ..."` 문자열로 삼키지 않고 예외를 그대로 `raise`하여 `ChatService`의 Gemma 4 자율 폴백(`TC-CRT-13`)이 정상 작동하도록 교정.
-  - **회귀 테스트 결과**: `./venv/bin/pytest backend/tests/test_unipercept.py -v` (`19 passed`) 및 전체 `./venv/bin/pytest backend/tests/ -v` (`118 passed`) (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — `.eval()` 호출, `language_model.generate` 직접 호출 우회 및 VQA 예외 전파 적용 완료 (`TC-CRT-11`) | 회귀: PASS
+
+### [DEFECT-04] `GemmaAdapter` 취소 후 12GB 모델 지연 재적재 및 즉시 언로드 우회(메모리 누수)
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🔴 P0 Critical (`Concurrency Race / Memory Leak`)
+- **위치**: [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L107-L122), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L181-L205), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L250-L279), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L370-L390), [`base_model.py`](../../../backend/app/services/base_model.py#L136-L162)
+- **원인 및 실증**: `DEFECT-02` 취소 가드가 `GemmaAdapter`에 누락되어 `GPU_LOCK` 대기 중 취소 후 `_load_model_locked()`가 12GB 모델을 재적재하고 `_release_model_request()`가 `is_cancelled`를 검사하지 않아 RAM에 영구 잔류함을 실증(`load_count_after_cancel: 1`, `model_leaked_in_ram: True`).
+- **수정 방향**: `_acquire_model_request(photo_id)`/`_release_model_request(photo_id)`에 로드 전·후 취소 가드 및 취소 시 즉시 `_unload_model_locked()` 적용.
+
+### [DEFECT-05] 비평 취소 직후 재시도 시 고아 OS 워커 스레드 부활(Zombie Resurrection) 및 28GB+12GB(40GB) 이중 적재 OOM 위험
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🔴 P0 Critical (`Concurrency Race / Memory Spike / State Corruption`)
+- **위치**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L263-L345), [`critique_status.py`](../../../backend/app/services/critique_status.py#L111-L137), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L131-L166), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L308-L320)
+- **원인 및 실증**: `critique_status_manager.reset(photo_id)`가 실행 세대 토큰 없이 `_cancelled_ids`를 지워 취소된 이전 워커 스레드가 부활해 28GB 모델을 재로드(`total_28gb_loads: 2`, `zombie_worker1_resurrected: True`)하고 진행률을 역행 덮어씀을 실증(`compute_official_vr_score` `photo_id` 미전달 포함).
+- **수정 방향**: 비평 요청마다 단조 증가 `run_id` / `threading.Event` 취소 토큰을 발급해 이전 세대 워커의 취소 해제·상태 갱신을 격리하고 `photo_id` 전달 보강.
+
+### [DEFECT-06] `extractScoreboard` 탐욕 매칭으로 폴백 비평·도입 문단 증발, `parse_scoreboard_scores` 개행 교차 점수 탈취·볼드/소수점·콜론 헤딩 파싱 실패
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🔴 P0 Critical (`Data Loss / Silent Degradation`)
+- **위치**: [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L29-L94), [`ai_parser.py`](../../../backend/app/services/ai_parser.py#L60-L77), [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L178-L223)
+- **원인 및 실증**: 2-Lens 교차 실증. `extractScoreboard` 종료 경계가 평문 폴백/도입 문단(`remainingText: ""`)을 삭제하고 `PhotoCritiqueView`가 본문을 `null`로 숨김. 또한 `[\s\S]` 정규식이 개행 교차로 IAA에 IQA 점수를 탈취(`iaa: 90.0`), 볼드 수치(`**86**`) 전멸, 소수점 절삭, 콜론(`:`) 포함 헤딩(`## 1. 빛: 분석`) 섹션 붕괴를 유발함을 실증.
+- **수정 방향**: 스코어보드 경계를 불릿/빈 줄로 제한하고 동일 줄(`[^\n:]*?`) 매칭·볼드/소수점(`parseFloat`)·콜론 헤딩 허용 및 `PhotoCritiqueView` 폴백 분기 교정.
+
+### [DEFECT-07] 비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출 + `GlobalCritiqueToast` 거짓 완료 표시 + `pollAndRecoverCritique` 52초 무한 폴링
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Crash / Fake Success / Silent Failure`)
+- **위치**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L278-L285), [`chat_service.py`](../../../backend/app/services/chat_service.py#L348-L357), [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L67-L69), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L10-L17), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L127-L139)
+- **원인 및 실증**: 2-Lens 교차 실증. 취소 시 `CancelledError`가 ASGI로 탈출해 연결이 강제 종료되고, 토스트는 `isTerminalCritiqueStatus`로 `error`/`cancelled`를 `'비평 생성 완료'`로 표시하며, `pollAndRecoverCritique`가 `"오류 발생: ..."` 메시지를 삼켜 52.5초 폴링 후 에러 문구로 본문을 덮어씀을 실증.
+- **수정 방향**: `chat_service`에서 취소 `CancelledError`를 정상 취소 응답(`200 OK`)으로 변환하고, 토스트 상태별 UI 분기 및 `pollAndRecoverCritique` 에러 즉시 전파.
+
+### [DEFECT-08] `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 가짜 `70.0` 반환으로 Gemma 폴백 무력화 및 `NaN`/`Inf` 500 크래시
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Silent Degradation / Crash`)
+- **위치**: [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L226-L227), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L314-L320), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L44-L52), [`scoring.py`](../../../backend/app/services/scoring.py#L58-L61), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L9-L16)
+- **원인 및 실증**: 2-Lens 교차 실증. 토크나이저 누락·3개 VR 도메인 전량 실패 시 `70.0`을 반환해 Gemma 폴백이 무력화(`70/70/70/70` 저장)되며, `NaN`/`Inf` 입력 시 `calculate_overall_vr_score` `ValueError` 및 `JSONResponse` 500 크래시 실증.
+- **수정 방향**: `tokenizer is None` 또는 도메인 전면/과반 실패 시 `RuntimeError` 전파, `math.isfinite()` 가드 일괄 적용.
+
+### [DEFECT-09] `load_unipercept_components()` 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 UniPercept 영구 로드 실패
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Dependency Collision / Silent Degradation`)
+- **위치**: [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L67-L88)
+- **원인 및 실증**: `~/.cache/huggingface/hub` 존재만으로 `local_files_only=True`를 강제하여 SigLIP/Gemma만 받아진 상태에서 UniPercept 미캐시 시 `OSError`로 매 비평이 열화됨을 `transformers 5.12.1`에서 실증.
+- **수정 방향**: 모델 스냅샷(`try_to_load_from_cache(model_id, "config.json")`) 여부로 `local_files_only`를 결정하고 실패 시 `local_files_only=False` 재시도.
+
+### [DEFECT-10] A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전(`#111827` on `#09090b`)
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Data Loss / Print Style Inversion`)
+- **위치**: [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx#L62-L73), [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts#L149-L155), [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L136-L143), [`CritiqueBlockItem.tsx`](../../../src/components/critique/CritiqueBlockItem.tsx#L194-L199)
+- **원인 및 실증**: `hideExecutiveSummary`로 `#critique-rendered-body`에서 총평을 제거하나 `generatePrintHtml`에 `summary` 슬롯이 없어 PDF에서 총평이 누락되고, `code_block` 부모 `div`의 `#09090b` 배경 위 `#111827` 글자색이 강제되어 흑백 역전됨을 실증.
+- **수정 방향**: `generatePrintHtml`에 `summary` 파라미터/슬롯 추가 및 `PRINT_REPORT_CSS`에 `div:has(> pre)` 라이트 배경 재정의 추가.
+
+### [DEFECT-11] `usePhotoDetail` 단일 `AbortController` 공유로 다중 비평 자가 중단/오취소 + `CritiqueView` 삭제 캐시 미무효화 + `list_critiques([])` 필터 무시
+- **현재 상태**: 🟡 OPEN
+- **심각도**: 🟠 P1 High (`Concurrency Race / Cache Pollution / Seam Bug`)
+- **위치**: [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L53), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39), [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447)
+- **원인 및 실증**: 단일 `critiqueAbortControllerRef` 공유로 사진 A→B 비평 시 A 추적이 중단·타 사진 오취소되며, 실패 문구가 `critique` 본문을 오염시키고, `CritiqueView` 삭제 시 `['photoDetail', photoId]` 미무효화 및 `list_critiques(photo_ids=[])` 전체 반환(`1`건) 실증.
+- **수정 방향**: `Map<string, AbortController>`로 `photoId`별 격리, `critiqueError` 상태 분리, `['photoDetail', photoId]` 무효화 및 `if photo_ids is not None: if not photo_ids: return []` 교정.
 
 ---
 
