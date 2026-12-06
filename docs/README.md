@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-01 (by `deep-bug-hunter` — Full 5-Domain 3-Lens Adversarial Bug Hunt)
+> **최종 업데이트**: 2026-12-06 (by `systematic-debugger` — `00_core_foundation` `DEFECT-12` P0 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`00_core_foundation`](./features/00_core_foundation/README.md) & [`03_ai_critique`](./features/03_ai_critique/README.md) *(전 도메인 `DEFECT 22건` OPEN — P0 Critical 4건 우선 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (전 도메인 P0 Critical 4건 우선 해결)`
-- **직전 완료 작업**: 전체 5개 도메인 6-Lens 적대적 딥버그 헌팅 및 비파괴 실증 프로빙 완료 (`P0 4건` · `P1 17건` · `P2 1건` 총 `22건` 전 도메인 `verification.md` 등록)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(잔여 P0 Critical 3건 `DEFECT-04~06` 우선 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (잔여 P0 Critical 3건 DEFECT-04~06 우선 해결)`
+- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-12` (P0) 해결 완료 (`ai_factory.py` 락 분리, `SigLIP2Adapter` 지연 로드 및 `chat_service.py` `asyncio.to_thread` 격리; `GOTCHA-12` 등재, 전체 `pytest` `193 passed`, `TC-CF-13` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"00_core_foundation 도메인의 DEFECT-12 티켓 해결해줘"` *(또는 `03_ai_critique` `DEFECT-04~06` P0 3건 포함 최우선 P0 4건 순차 해결)*
+  > `"03_ai_critique 도메인의 DEFECT-04 티켓 해결해줘"` *(`GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 해결)*
 
 ---
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-06]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-12` (P0) 해결 완료 (`ai_factory.py` `_siglip_lock`/`_gemma_lock` 분리, `SigLIP2Adapter` `__init__` Eager 로드 제거·지연 `device` 프로퍼티·`_ensure_taxonomy_embeddings()` `GPU_LOCK -> self.lock` 단방향 보호·빈 입력 선가드 적용, `chat_service.py` `get_gemma_adapter()`/`get_unipercept_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 격리, `GOTCHA-12` 등재; `TC-CF-13` 포함 `test_concurrency_hardening.py`+`test_siglip_zero_shot.py` `25 passed`, 전체 `pytest` `193 passed`, `LAZY_INIT_OK`).
 
 - **`[2026-12-01]` `[deep-bug-hunter]` `[ALL]`**: 전체 5개 도메인 6-Lens 적대적 딥버그 헌팅 및 비파괴 실증 프로빙 완료 (총 `DEFECT 22건` 등록: `00_core_foundation` `DEFECT-12~14` [P0 1, P1 2], `01_indexing_storage` `DEFECT-18~24` [P1 6, P2 1], `02_search_curation` `DEFECT-13~14` [P1 2], `03_ai_critique` `DEFECT-04~11` [P0 3, P1 5], `04_studio_ui_analytics` `DEFECT-01~02` [P1 2]).
 

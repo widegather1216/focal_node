@@ -56,3 +56,8 @@
 - **트리거**: Tauri v2 프로덕션 빌드 시 WebView CSP `style-src`에 자동 `'nonce-...'`가 추가되면 `'unsafe-inline'`이 브라우저에서 무시되어 인라인 스타일·PDF 캔버스 렌더링이 깨짐.
 - **불변식 규칙**: [`src-tauri/tauri.conf.json`](../../../src-tauri/tauri.conf.json)에 엄격한 CSP와 함께 `"dangerousDisableAssetCspModification": ["style-src"]`를 반드시 병기한다.
 - **출처**: [`verification.md #DEFECT-11`](./verification.md#defect-11)
+
+### [GOTCHA-12] 공유 어댑터 팩토리 락 및 이벤트 루프 내 동기 팩토리 조회 금지
+- **트리거**: 모델별 팩토리 락을 공유하거나 `__init__()`에서 `GPU_LOCK`/모델 로드를 Eager 실행하고 `async def` 코루틴이 `get_gemma_adapter()`/`get_unipercept_adapter()`를 `asyncio.to_thread` 바깥에서 호출하면 FastAPI 이벤트 루프와 `/api/health`가 전면 동결됨.
+- **불변식 규칙**: [`ai_factory.py`](../../../backend/app/services/ai_factory.py)는 어댑터별 독립 락(`_siglip_lock`/`_gemma_lock`)을 사용하고, 어댑터 `__init__()`은 가중치/프레임워크 로드를 지연하며, 모든 `async def` 서비스는 팩토리 조회까지 `asyncio.to_thread` 내부에서 실행한다.
+- **출처**: [`verification.md #DEFECT-12`](./verification.md#defect-12)

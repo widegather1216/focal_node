@@ -12,7 +12,7 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `12/15 (80%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `13/15 (87%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md) | [`gotchas.md`](./gotchas.md) | [`glossary.md`](./glossary.md)
 
@@ -40,12 +40,12 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-01 / deep-bug-hunter / DEFECT-12~14 (P0 1, P1 2) 발견 및 등록`
-- **신규 발견 결함 (`DEFECT-12~14`, `🟡 OPEN`)**:
-  - `DEFECT-12` (`P0`): [`ai_factory.py`](../../../backend/app/services/ai_factory.py#L6-L30) 공유 `_factory_lock` + [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py#L19-L28) Eager 로드 + [`chat_service.py`](../../../backend/app/services/chat_service.py#L133-L195) 이벤트 루프 동기 호출로 인한 FastAPI 전면 동결.
-  - `DEFECT-13` (`P1`): [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L136) `reveal_in_finder` 옵션 인젝션(`open -R -aTerminal`)·경로 무검증·자식 프로세스 미회수.
-  - `DEFECT-14` (`P1`): [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L269) `ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크 `FileNotFoundError` 자가복구 교착.
-- **남은 핵심 결함**: `🚨 DEFECT: 3건 | 🧐 REFACTOR: 0건` (자세한 내역은 [`verification.md`](./verification.md) 참조)
-- **검증 명령어**: `cargo test --manifest-path src-tauri/Cargo.toml --lib`, `./venv/bin/pytest backend/tests/test_model_downloader.py backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py`, `npx tsc --noEmit && npm run build`
+- **직전 완료 작업**: `2026-12-06 / systematic-debugger / DEFECT-12 해결 (DEFECT-13~14 대기)`
+- **조치 요약 (`DEFECT-12` RESOLVED)**:
+  - [`ai_factory.py`](../../../backend/app/services/ai_factory.py): 공유 `_factory_lock`을 독립 `_siglip_lock`/`_gemma_lock`으로 분리(`_factory_lock` 하위 호환 별칭 유지).
+  - [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py): `__init__()`의 Eager `torch` 임포트·`_load_model()` 제거, 지연 `device` 프로퍼티 및 `_ensure_taxonomy_embeddings()`(`GPU_LOCK -> self.lock` 단방향·빈 입력 선가드) 도입.
+  - [`chat_service.py`](../../../backend/app/services/chat_service.py): `get_gemma_adapter()` 및 `get_unipercept_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 격리.
+- **남은 핵심 결함**: `🚨 DEFECT: 2건 | 🧐 REFACTOR: 0건` (`DEFECT-13` P1, `DEFECT-14` P1 — 상세 내역은 [`verification.md`](./verification.md) 참조)
+- **검증 명령어**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`193 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_concurrency_hardening.py backend/tests/test_siglip_zero_shot.py -v` (`25 passed`), `cargo test --manifest-path src-tauri/Cargo.toml --lib`, `npx tsc --noEmit && npm run build`
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 최우선 P0 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-12 티켓 해결해줘"` (`_siglip_lock`/`_gemma_lock` 분리 및 `SigLIP2Adapter` 지연 로드 전환).
+  - 다음 미해결 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-13 티켓 해결해줘"` (또는 타 도메인 P0 `03_ai_critique` `DEFECT-04~06` 우선 처리).

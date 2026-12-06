@@ -2,9 +2,9 @@
 
 # 🧪 [00_core_foundation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-12~14 OPEN — P0 1건 포함)`
-- **인수 조건 통과율**: `12 / 15 (80%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-13~14 OPEN)`
+- **인수 조건 통과율**: `13 / 15 (87%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -38,7 +38,7 @@
 | `TC-CF-10` | Negative | ChromaDB Self-Healing 복구 및 벡터 재동기화 (`chroma.sqlite3` 손상 시 초기화 및 누락 벡터 재임베딩) | `-` | `PASS` | Fixed in `DEFECT-09` |
 | `TC-CF-11` | Negative | `GemmaAdapter` 추론 예외 시 파이프라인 전파 (MLX OOM/`RuntimeError` 시 빈 메타데이터 커밋 차단) | `-` | `PASS` | Fixed in `DEFECT-10` |
 | `TC-CF-12` | Security | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 (허용 경로/확장자 외 차단 및 CSP 적용) | `-` | `PASS` | Fixed in `DEFECT-11` |
-| `TC-CF-13` | Boundary | 공유 `_factory_lock` 하 `SigLIP2Adapter` Eager 로드 및 이벤트 루프 `get_gemma_adapter()` 호출 시 FastAPI 이벤트 루프 무동결 | `AC-02` | `FAIL (DEFECT-12)` | P0 Critical |
+| `TC-CF-13` | Boundary | 공유 `_factory_lock` 하 `SigLIP2Adapter` Eager 로드 및 이벤트 루프 `get_gemma_adapter()` 호출 시 FastAPI 이벤트 루프 무동결 | `AC-02` | `PASS` | Fixed in `DEFECT-12` |
 | `TC-CF-14` | Security | Tauri IPC `reveal_in_finder` 경로 검증 및 `open -R --` 옵션 종결자 적용 (`-aTerminal` 옵션 인젝션 차단) | `-` | `FAIL (DEFECT-13)` | P1 High |
 | `TC-CF-15` | Negative | `ensure_nested_safetensors_linked` 끊긴 심볼릭 링크(`dangling symlink`) 복구 시 `FileNotFoundError` 크래시 차단 | `-` | `FAIL (DEFECT-14)` | P1 High |
 
@@ -84,11 +84,11 @@
 - **현재 상태**: 🟢 RESOLVED — `validate_export_save_path` 경로 검증 및 `tauri.conf.json` CSP/Nonce 예외 적용 완료 (`TC-CF-12`) | 회귀: PASS
 
 ### [DEFECT-12] 공유 `_factory_lock` + `SigLIP2Adapter.__init__` Eager 로드 + 이벤트 루프 `get_gemma_adapter()` 동기 호출로 인한 FastAPI 이벤트 루프 전면 동결
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🔴 P0 Critical (`Concurrency / Event Loop Blocking`)
-- **위치**: [`ai_factory.py`](../../../backend/app/services/ai_factory.py#L6-L30), [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py#L19-L28), [`chat_service.py`](../../../backend/app/services/chat_service.py#L133-L195), [`useBackendInit.ts`](../../../src/hooks/useBackendInit.ts#L54-L79)
-- **원인 및 실증**: 2-Lens 교차 실증(`EVENT_LOOP_BLOCKED_SECONDS=0.382s`, `event_loop_max_freeze_sec=0.655s`). 워커 스레드가 `_factory_lock`을 점유한 채 `SigLIP2Adapter.__init__()`→`_load_model()`→`GPU_LOCK` 대기를 수행할 때 `chat_service.py` 이벤트 루프가 `get_gemma_adapter()`를 동기 호출해 `/api/health`·`/cancel` 포함 전체 이벤트 루프가 동결되며 `useBackendInit` 3회 실패로 앱이 중단됨.
-- **수정 방향**: `_siglip_lock`/`_gemma_lock` 분리, `SigLIP2Adapter.__init__` Eager `_load_model()` 제거(`get_zero_shot_hints` 지연 로드 추가), `chat_service.py` `get_gemma_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 이동.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`ai_factory.py`](../../../backend/app/services/ai_factory.py#L4-L35), [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py#L19-L216), [`chat_service.py`](../../../backend/app/services/chat_service.py#L79-L218), [`chat_service.py`](../../../backend/app/services/chat_service.py#L390-L401), [`test_concurrency_hardening.py`](../../../backend/tests/test_concurrency_hardening.py#L53-L699)
+  - **원인 및 조치**: Devil's Advocate 검증 반례 4건을 반영해 ① `ai_factory.py`의 공유 `_factory_lock`을 독립된 `_siglip_lock`·`_gemma_lock`으로 분리(`_factory_lock` 하위 호환 별칭 유지), ② `SigLIP2Adapter.__init__()`에서 `torch` 지연 임포트 및 Eager `_load_model()` 호출을 제거하고 `getattr` 안전 `@property def device`·`_ensure_taxonomy_embeddings()`(`self.lock` 해제 후 `self._load_model()` 호출로 `GPU_LOCK -> self.lock` 단방향 준수)·`get_zero_shot_hints` 빈 입력 선가드를 적용해 `__new__` 스텁 및 Headless MPS 호환을 보존함, ③ `chat_service.py`에 `_generate_perceptual_critique_sync`·`_generate_deep_critique_sync`·`_format_critique_sync`·`_generate_critique_summary_sync`를 도입해 모듈 전역 `get_gemma_adapter()` 호출을 `asyncio.to_thread` 워커 내부로 격리하고 `_run_unipercept_stage`의 `get_unipercept_adapter` 역시 `try:` 직전 `asyncio.to_thread`로 이전함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_concurrency_hardening.py backend/tests/test_siglip_zero_shot.py -v` (`25 passed`, `TC-CF-13` Red ➔ Green 포함), `./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_service_save.py backend/tests/test_api_search.py -v` (`66 passed`), `./venv/bin/pytest backend/tests/ -q` (`193 passed`), Rule 2.5 `SigLIP2Adapter()` 냉기동 시 `torch` 미임포트 확인 (`LAZY_INIT_OK`)
 
 ### [DEFECT-13] Tauri IPC `reveal_in_finder` 옵션 인젝션(`open -R -aTerminal`) 및 경로 무검증·자식 프로세스 미회수
 - **현재 상태**: 🟡 OPEN
