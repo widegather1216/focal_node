@@ -50,9 +50,17 @@ def test_singleton_locks_reentrancy():
     """
     Verifies that singleton and tracker locks across services are reentrant.
     """
-    # 1. ai_factory_lock
+    # 1. ai_factory locks
+    from services import ai_factory
+
     with _factory_lock:
         with _factory_lock:
+            pass
+    with ai_factory._siglip_lock:
+        with ai_factory._siglip_lock:
+            pass
+    with ai_factory._gemma_lock:
+        with ai_factory._gemma_lock:
             pass
 
     # 2. unipercept_lock
@@ -524,6 +532,172 @@ def test_tc_cf_08_immediate_unload_when_active_requests_zero():
     assert uni.model is None
     assert uni.tokenizer is None
     assert uni.pending_unload is False
+
+
+def test_tc_cf_13_factory_locks_are_independent_and_siglip_init_is_lazy(monkeypatch):
+    """
+    TC-CF-13 (DEFECT-12):
+    Verifies independent SigLIP/Gemma factory locks, lazy SigLIP2Adapter.__init__,
+    skipping lazy load on empty hints input, and GPU_LOCK -> self.lock ordering on lazy load.
+    """
+    import numpy as np
+    import services.ai_factory as ai_factory
+    import services.siglip_adapter as siglip_module
+    from services.siglip_adapter import SigLIP2Adapter
+    from services.taxonomy import SIGLIP_VISUAL_TAXONOMY
+
+    assert hasattr(ai_factory, "_siglip_lock")
+    assert hasattr(ai_factory, "_gemma_lock")
+    assert ai_factory._siglip_lock is not ai_factory._gemma_lock
+    assert hasattr(ai_factory, "_factory_lock")
+
+    load_calls = 0
+
+    def fail_on_eager_load(self):
+        nonlocal load_calls
+        load_calls += 1
+        raise AssertionError("SigLIP2Adapter.__init__ must not eagerly call _load_model()")
+
+    monkeypatch.setattr(SigLIP2Adapter, "_load_model", fail_on_eager_load)
+    adapter = SigLIP2Adapter()
+    assert load_calls == 0
+    assert adapter.model is None
+    assert adapter.processor is None
+    assert adapter.cached_taxonomy_embeddings is None
+
+    # Empty inputs must return [] without triggering model load
+    assert adapter.get_zero_shot_hints(None) == []
+    assert adapter.get_zero_shot_hints([]) == []
+    assert adapter.get_zero_shot_hints("") == []
+    assert load_calls == 0
+
+    # Non-empty vector input triggers lazy _load_model() ONCE under GPU_LOCK -> self.lock
+    thread_state = threading.local()
+
+    class _OrderCheckingRLock:
+        def __init__(self, name: str):
+            self.name = name
+            self._inner = threading.RLock()
+
+        def __enter__(self):
+            held = getattr(thread_state, "held", None)
+            if held is None:
+                held = []
+                thread_state.held = held
+            if self.name == "GPU_LOCK" and "adapter.lock" in held:
+                raise AssertionError(f"Lock inversion detected: {held} -> GPU_LOCK")
+            self._inner.acquire()
+            held.append(self.name)
+            return self
+
+        def __exit__(self, exc_type, exc_val, exc_tb):
+            thread_state.held.pop()
+            self._inner.release()
+            return False
+
+    monkeypatch.setattr(siglip_module, "GPU_LOCK", _OrderCheckingRLock("GPU_LOCK"))
+    adapter.lock = _OrderCheckingRLock("adapter.lock")
+
+    def fake_lazy_load(self):
+        nonlocal load_calls
+        with siglip_module.GPU_LOCK:
+            with self._get_adapter_lock():
+                load_calls += 1
+                self.model = object()
+                self.processor = object()
+                taxonomy = np.zeros((len(SIGLIP_VISUAL_TAXONOMY), 768), dtype=np.float32)
+                taxonomy[0, 0] = 1.0
+                self.cached_taxonomy_embeddings = taxonomy
+
+    monkeypatch.setattr(SigLIP2Adapter, "_load_model", fake_lazy_load)
+    vec = [0.0] * 768
+    vec[0] = 1.0
+    hints = adapter.get_zero_shot_hints(vec, top_k=1)
+    assert load_calls == 1
+    assert hints == [SIGLIP_VISUAL_TAXONOMY[0]]
+
+
+@pytest.mark.asyncio
+async def test_tc_cf_13_chat_service_does_not_freeze_event_loop_when_locks_are_held(monkeypatch):
+    """
+    TC-CF-13 (DEFECT-12):
+    Verifies get_gemma_adapter() is unblocked by _siglip_lock and ChatService offloads
+    adapter initialization/calls onto worker threads so the asyncio event loop never stalls.
+    """
+    import time
+    import services.ai_factory as ai_factory
+    import services.chat_service as chat_service
+    from services.chat_service import ChatService, _execute_gemma_critique_pipeline
+
+    # 1. Holding _siglip_lock in another thread must NOT block get_gemma_adapter()
+    siglip_locked = threading.Event()
+    release_siglip = threading.Event()
+
+    def hold_siglip_lock():
+        with ai_factory._siglip_lock:
+            siglip_locked.set()
+            release_siglip.wait(timeout=2.0)
+
+    holder = threading.Thread(target=hold_siglip_lock)
+    holder.start()
+    assert siglip_locked.wait(timeout=2.0)
+
+    class _FastGemma:
+        def generate_critique_summary(self, _critiques):
+            return "summary ok"
+
+        def generate_deep_critique(self, _fp, _meta, _pid):
+            return "draft critique"
+
+        def format_and_structure_critique(self, text, _meta, _pid):
+            return f"structured: {text}"
+
+    try:
+        real_get_gemma = chat_service.get_gemma_adapter
+        monkeypatch.setattr(ai_factory, "_gemma_adapter", None)
+        monkeypatch.setattr("services.mlx_adapters.GemmaAdapter", _FastGemma)
+        start_t = time.perf_counter()
+        resolved = real_get_gemma()
+        elapsed = time.perf_counter() - start_t
+        assert isinstance(resolved, _FastGemma)
+        assert elapsed < 0.1
+    finally:
+        monkeypatch.setattr(ai_factory, "_gemma_adapter", None)
+        release_siglip.set()
+        holder.join(timeout=2.0)
+
+    # 2. Slow get_gemma_adapter() inside ChatService must NOT freeze concurrent event loop ticks
+    def slow_get_gemma_adapter():
+        time.sleep(0.25)
+        return _FastGemma()
+
+    monkeypatch.setattr(chat_service, "get_gemma_adapter", slow_get_gemma_adapter)
+    monkeypatch.setattr(chat_service, "_fetch_critiques_from_db", lambda _ids: [{"id": "p1"}])
+
+    max_tick_lag = 0.0
+    stop_heartbeat = False
+
+    async def heartbeat():
+        while not stop_heartbeat:
+            t0 = time.perf_counter()
+            await asyncio.sleep(0.02)
+            lag = time.perf_counter() - t0 - 0.02
+            nonlocal max_tick_lag
+            if lag > max_tick_lag:
+                max_tick_lag = lag
+
+    hb_task = asyncio.create_task(heartbeat())
+    try:
+        summary_res = await ChatService.generate_critique_summary()
+        assert summary_res["summary"] == "summary ok"
+        structured, _, _ = await _execute_gemma_critique_pipeline("/tmp/a.jpg", {}, "p1")
+        assert structured == "structured: draft critique"
+    finally:
+        stop_heartbeat = True
+        await hb_task
+
+    assert max_tick_lag < 0.1, f"Event loop frozen for {max_tick_lag:.3f}s during get_gemma_adapter()"
+
 
 
 

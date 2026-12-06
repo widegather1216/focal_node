@@ -89,11 +89,39 @@ def _build_scoreboard_header(scores_dict: dict) -> str:
     )
 
 
+def _generate_perceptual_critique_sync(
+    critique_image: Any,
+    perceptual_anchor: str,
+    scores_dict: Optional[dict],
+    metadata: dict,
+    photo_id: str,
+) -> str:
+    return get_gemma_adapter().generate_perceptual_critique(
+        image_path=critique_image,
+        perceptual_anchor=perceptual_anchor,
+        scores_dict=scores_dict,
+        metadata=metadata,
+        photo_id=photo_id,
+    )
+
+
+def _generate_deep_critique_sync(file_path: str, meta_data: dict, photo_id: str) -> str:
+    return get_gemma_adapter().generate_deep_critique(file_path, meta_data, photo_id)
+
+
+def _format_critique_sync(critique_text: str, meta_data: dict, photo_id: str) -> str:
+    return get_gemma_adapter().format_and_structure_critique(critique_text, meta_data, photo_id)
+
+
+def _generate_critique_summary_sync(critiques_list: List[Dict[str, Any]]) -> str:
+    return get_gemma_adapter().generate_critique_summary(critiques_list)
+
+
 async def _run_unipercept_stage(file_path: str, meta_data: dict, photo_id: str) -> dict[str, Any]:
     from services.critique_status import critique_status_manager
     from services.unipercept_adapter import get_unipercept_adapter
 
-    adapter = get_unipercept_adapter()
+    adapter = await asyncio.to_thread(get_unipercept_adapter)
     try:
         ensemble_output = await asyncio.to_thread(
             adapter.generate_full_ensemble_critique,
@@ -130,15 +158,14 @@ async def _run_gemma_perceptual_stage(
     raw_en, scores_dict = _normalize_scores_dict(ensemble_output)
     try:
         critique_status_manager.check_cancelled(photo_id)
-        gemma = get_gemma_adapter()
         critique_image = ensemble_output.get("pil_img") or file_path
         critique_text = await asyncio.to_thread(
-            gemma.generate_perceptual_critique,
-            image_path=critique_image,
-            perceptual_anchor=raw_en,
-            scores_dict=scores_dict,
-            metadata=meta_data,
-            photo_id=photo_id,
+            _generate_perceptual_critique_sync,
+            critique_image,
+            raw_en,
+            scores_dict,
+            meta_data,
+            photo_id,
         )
         critique_status_manager.check_cancelled(photo_id)
         if scores_dict and "앙상블 비평 스코어보드" not in critique_text:
@@ -181,14 +208,14 @@ async def _execute_gemma_critique_pipeline(
 
     print("[ChatService] Starting Gemma 4 VLM direct critique generation...", flush=True)
     critique_status_manager.update(photo_id, 2, 4, "비평 작성 중", 50)
-    critique_text = await asyncio.to_thread(get_gemma_adapter().generate_deep_critique, file_path, meta_data, photo_id)
+    critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, meta_data, photo_id)
     critique_status_manager.check_cancelled(photo_id)
 
     print("[ChatService] Starting Gemma document structuring pass...", flush=True)
     critique_status_manager.update(photo_id, 3, 4, "[Gemma] 리포트 문서 양식 다듬는 중...", 75)
     try:
         structured = await asyncio.to_thread(
-            get_gemma_adapter().format_and_structure_critique, critique_text, meta_data, photo_id
+            _format_critique_sync, critique_text, meta_data, photo_id
         )
         critique_status_manager.check_cancelled(photo_id)
         return structured, None, None
@@ -363,7 +390,7 @@ class ChatService:
             _fetch_critiques_from_db,
             payload.photo_ids if payload else None,
         )
-        summary_text = await asyncio.to_thread(get_gemma_adapter().generate_critique_summary, critiques_list)
+        summary_text = await asyncio.to_thread(_generate_critique_summary_sync, critiques_list)
         now_utc = models.utcnow()
         return {
             "summary": summary_text,

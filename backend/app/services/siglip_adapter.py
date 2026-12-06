@@ -3,7 +3,7 @@
 import contextlib
 import logging
 import threading
-from typing import Any
+from typing import Any, Optional
 
 from core.ports import ImageEmbeddingPort, TextEmbeddingPort
 from services.base_model import GPU_LOCK
@@ -17,15 +17,28 @@ class SigLIP2Adapter(ImageEmbeddingPort, TextEmbeddingPort):
     """Generates normalized 768-d image/text embeddings and zero-shot visual tags."""
 
     def __init__(self):
-        import torch
-
-        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self._device: Optional[str] = None
         self.model_id = "google/siglip2-base-patch16-224"
         self.model = None
         self.processor = None
         self.cached_taxonomy_embeddings = None
         self.lock = threading.RLock()
-        self._load_model()
+
+    @property
+    def device(self) -> str:
+        """Lazily resolves compute device (mps or cpu) per Rule 2.5."""
+        resolved = getattr(self, "_device", None)
+        if resolved is None:
+            import torch
+
+            mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+            resolved = "mps" if (mps_backend is not None and mps_backend.is_available()) else "cpu"
+            self._device = resolved
+        return resolved
+
+    @device.setter
+    def device(self, value: str) -> None:
+        self._device = value
 
     def _get_adapter_lock(self) -> Any:
         adapter_lock = getattr(self, "lock", None)
@@ -124,6 +137,19 @@ class SigLIP2Adapter(ImageEmbeddingPort, TextEmbeddingPort):
         with self._get_adapter_lock():
             return self.cached_taxonomy_embeddings
 
+    def _ensure_taxonomy_embeddings(self) -> Any:
+        """Reads cached taxonomy or lazily loads model outside self.lock to keep GPU_LOCK -> self.lock."""
+        with self._get_adapter_lock():
+            taxonomy_embeddings = getattr(self, "cached_taxonomy_embeddings", None)
+            has_model_id = getattr(self, "model_id", None) is not None
+            is_unloaded = getattr(self, "model", None) is None or getattr(self, "processor", None) is None
+        if taxonomy_embeddings is not None:
+            return taxonomy_embeddings
+        if has_model_id and is_unloaded:
+            self._load_model()
+            return self._get_taxonomy_embeddings_snapshot()
+        return None
+
     def get_image_embedding(self, image_path: str) -> list[float]:
         from utils.image import load_pil_image
 
@@ -174,12 +200,22 @@ class SigLIP2Adapter(ImageEmbeddingPort, TextEmbeddingPort):
             normalized = text_features / text_features.norm(p=2, dim=-1, keepdim=True)
             return normalized[0].tolist()
 
+    @staticmethod
+    def _is_empty_hint_input(image_input: Any) -> bool:
+        if image_input is None:
+            return True
+        if isinstance(image_input, str):
+            return not image_input
+        return len(image_input) == 0
+
     def get_zero_shot_hints(self, image_input: Any, top_k: int = 15, min_score: float = 0.22) -> list[str]:
         """Returns matching visual keyword strings exceeding min_score cosine similarity."""
         import numpy as np
         from services.taxonomy import SIGLIP_VISUAL_TAXONOMY
 
-        taxonomy_embeddings = self._get_taxonomy_embeddings_snapshot()
+        if self._is_empty_hint_input(image_input):
+            return []
+        taxonomy_embeddings = self._ensure_taxonomy_embeddings()
         if taxonomy_embeddings is None:
             return []
 
