@@ -26,32 +26,53 @@ const THEME_RULES: ReadonlyArray<{ type: SectionThemeType; keywords: string[] }>
   { type: 'camera', keywords: ['화질', '광학', 'iqa', 'exif', '장비', '카메라', '습관', '📷'] },
 ];
 
+const SCOREBOARD_BLOCK_REGEX =
+  /\[(?:📊[ \t]*)?6-Way[ \t]*앙상블[ \t]*비평[ \t]*스코어보드\][ \t]*(?:\r?\n[ \t]*(?:\r?\n(?=[ \t]*[-*•][ \t]*\*{0,2}(?:최종|미학|화질|구조|질감|IAA|IQA|ISTA)))?)?((?:[ \t]*[-*•][ \t]*[^\n]*(?:\r?\n|$))*)/i;
+const FALLBACK_BADGE_REGEX =
+  /\*{0,2}\[품질\/미학[ \t]*점수:[* \t]*([0-9]+(?:\.[0-9]+)?)[* \t]*점(?:[^\n\]]*\])?\*{0,2}/i;
+
+const METRIC_LINE_PATTERNS: ReadonlyArray<{ key: keyof ParsedScores; pattern: RegExp }> = [
+  { key: 'overall', pattern: /^[-*•][ \t]*\*{0,2}최종[ \t]*종합[ \t]*평점[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)/i },
+  { key: 'iaa', pattern: /^[-*•][ \t]*\*{0,2}(?:미학|IAA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)/i },
+  { key: 'iqa', pattern: /^[-*•][ \t]*\*{0,2}(?:화질|IQA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)/i },
+  { key: 'ista', pattern: /^[-*•][ \t]*\*{0,2}(?:구조|질감|ISTA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)/i },
+];
+
+function extractMetricFromLines(pattern: RegExp, lines: string[]): number | null {
+  for (const line of lines) {
+    const metricMatch = line.trim().match(pattern);
+    if (metricMatch) {
+      const parsed = parseFloat(metricMatch[1]);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
 export function extractScoreboard(text: string): { scores: ParsedScores | null; remainingText: string } {
-  const scoreboardRegex = /\[(?:📊\s*)?6-Way\s*앙상블\s*비평\s*스코어보드\]([\s\S]*?)(?=(?:\n\s*#{1,4}\s*|\n\s*\d+\.\s*\[|\n\s*>\s*|$))/i;
-  const match = text.match(scoreboardRegex);
+  const match = text.match(SCOREBOARD_BLOCK_REGEX);
 
   if (!match) {
-    const fallbackMatch = text.match(/\[품질\/미학\s*점수:\s*(\d+)점/i);
+    const fallbackMatch = text.match(FALLBACK_BADGE_REGEX);
     if (!fallbackMatch) return { scores: null, remainingText: text };
+    const overallScore = parseFloat(fallbackMatch[1]);
     return {
-      scores: { overall: parseInt(fallbackMatch[1], 10), iaa: null, iqa: null, ista: null },
+      scores: Number.isFinite(overallScore)
+        ? { overall: overallScore, iaa: null, iqa: null, ista: null }
+        : null,
       remainingText: text.replace(fallbackMatch[0], '').trim(),
     };
   }
 
-  const scoreBlock = match[1];
-  const parseMetric = (pattern: RegExp): number | null => {
-    const metricMatch = scoreBlock.match(pattern);
-    return metricMatch ? parseInt(metricMatch[1], 10) : null;
-  };
+  const bulletLines = match[1].split(/\r?\n/);
+  const scores: ParsedScores = { overall: null, iaa: null, iqa: null, ista: null };
+  for (const entry of METRIC_LINE_PATTERNS) {
+    scores[entry.key] = extractMetricFromLines(entry.pattern, bulletLines);
+  }
+  const hasAnyScore = Object.values(scores).some((value) => value !== null);
 
   return {
-    scores: {
-      overall: parseMetric(/최종\s*종합\s*평점:\s*(\d+)/i),
-      iaa: parseMetric(/(?:미학|IAA)[\s\S]*?:\s*(\d+)/i),
-      iqa: parseMetric(/(?:화질|IQA)[\s\S]*?:\s*(\d+)/i),
-      ista: parseMetric(/(?:구조|질감|ISTA)[\s\S]*?:\s*(\d+)/i),
-    },
+    scores: hasAnyScore ? scores : null,
     remainingText: text.replace(match[0], '').trim(),
   };
 }
@@ -80,7 +101,7 @@ function tryConsumeExecutiveSummary(lines: string[], startIndex: number): { summ
 
 function tryParseHeadingBlock(trimmed: string): Extract<MarkdownBlock, { type: 'section' }> | null {
   if (trimmed.startsWith('```')) return null;
-  const headingMatch = trimmed.match(/^(#{1,4})\s*(?:(\d+)\.\s*)?([^\n:]+):?$/) || trimmed.match(/^(\d+)\.\s*([^\n:]+):$/);
+  const headingMatch = trimmed.match(/^(#{1,4})[ \t]+(?:(\d+)\.[ \t]*)?([^\n]+?):?$/) || trimmed.match(/^(\d+)\.[ \t]+([^\n]+?):$/);
   if (!headingMatch) return null;
 
   const isHash = headingMatch[1].startsWith('#');

@@ -35,15 +35,42 @@ __all__ = [
 ]
 
 
-def _extract_float_score(pattern: str, text: str) -> float | None:
+_SCOREBOARD_BLOCK_RE = re.compile(
+    r"\[(?:📊[ \t]*)?6-Way[ \t]*앙상블[ \t]*비평[ \t]*스코어보드\][ \t]*"
+    r"(?:\r?\n[ \t]*(?:\r?\n(?=[ \t]*[-*•][ \t]*\*{0,2}(?:최종|미학|화질|구조|질감|IAA|IQA|ISTA)))?)?"
+    r"((?:[ \t]*[-*•][ \t]*[^\n]*(?:\r?\n|$))*)",
+    re.IGNORECASE,
+)
+_FALLBACK_BADGE_RE = re.compile(
+    r"\[품질/미학[ \t]*점수:[* \t]*([0-9]+(?:\.[0-9]+)?)[* \t]*점",
+    re.IGNORECASE,
+)
+_METRIC_LINE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("overall", re.compile(r"^[-*•][ \t]*\*{0,2}최종[ \t]*종합[ \t]*평점[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)")),
+    ("iaa", re.compile(r"^[-*•][ \t]*\*{0,2}(?:미학|IAA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)),
+    ("iqa", re.compile(r"^[-*•][ \t]*\*{0,2}(?:화질|IQA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)),
+    ("ista", re.compile(r"^[-*•][ \t]*\*{0,2}(?:구조|질감|ISTA)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)),
+)
+
+
+def _extract_float_score(pattern: str | re.Pattern[str], text: str) -> float | None:
     """Extracts a floating point score matching the given regex pattern."""
-    match = re.search(pattern, text)
+    match = pattern.search(text) if isinstance(pattern, re.Pattern) else re.search(pattern, text, re.IGNORECASE)
     if not match:
         return None
     try:
         return float(match.group(1))
     except (ValueError, TypeError):
         return None
+
+
+def _extract_metric_from_lines(pattern: re.Pattern[str], lines: list[str]) -> float | None:
+    """Finds the first scoreboard bullet line matching pattern and extracts its score."""
+    for line in lines:
+        score = _extract_float_score(pattern, line.strip())
+        if score is not None:
+            return score
+    return None
 
 
 def parse_scoreboard_scores(text: str | None) -> dict[str, float | None]:
@@ -57,23 +84,17 @@ def parse_scoreboard_scores(text: str | None) -> dict[str, float | None]:
     if not text or not isinstance(text, str):
         return empty_scores
 
-    scoreboard_match = re.search(
-        r"\[(?:📊\s*)?6-Way\s*앙상블\s*비평\s*스코어보드\]([\s\S]*?)(?=(?:\n\s*#{1,4}\s*|\n\s*\d+\.\s*\[|\n\s*>\s*|$))",
-        text,
-        re.IGNORECASE,
-    )
+    scoreboard_match = _SCOREBOARD_BLOCK_RE.search(text)
     if not scoreboard_match:
-        fallback_score = _extract_float_score(r"\[품질/미학 점수:\s*([0-9]+(?:\.[0-9]+)?)점", text)
+        fallback_score = _extract_float_score(_FALLBACK_BADGE_RE, text)
         if fallback_score is not None:
             empty_scores["overall"] = fallback_score
         return empty_scores
 
-    block = scoreboard_match.group(1)
+    bullet_lines = scoreboard_match.group(1).splitlines()
     return {
-        "overall": _extract_float_score(r"최종\s*종합\s*평점:\s*([0-9]+(?:\.[0-9]+)?)", block),
-        "iaa": _extract_float_score(r"(?:미학\s*(?:및\s*구도)?|IAA)[\s\S]*?:\s*([0-9]+(?:\.[0-9]+)?)", block),
-        "iqa": _extract_float_score(r"(?:화질\s*(?:및\s*선명도|및\s*광학\s*기술)?|IQA)[\s\S]*?:\s*([0-9]+(?:\.[0-9]+)?)", block),
-        "ista": _extract_float_score(r"(?:구조\s*(?:및\s*질감)?|ISTA)[\s\S]*?:\s*([0-9]+(?:\.[0-9]+)?)", block),
+        metric_key: _extract_metric_from_lines(pattern, bullet_lines)
+        for metric_key, pattern in _METRIC_LINE_PATTERNS
     }
 
 

@@ -56,10 +56,14 @@ function parseCritiqueOverview(
     : extractedScores;
 
   const blocks = parseMarkdownToBlocks(remainingText);
-  const summaryBlock = blocks.find((b) => b.type === 'executive_summary');
+  const summaryBlock = blocks.find((block) => block.type === 'executive_summary');
   const summary = summaryBlock && 'summary' in summaryBlock ? summaryBlock.summary : null;
-  const sectionCount = blocks.filter((b) => b.type === 'section').length;
-  return { scores, summary, sectionCount, remainingText };
+  const sectionCount = blocks.filter((block) => block.type === 'section').length;
+  const hasFallbackBody =
+    sectionCount === 0 &&
+    remainingText.trim().length > 0 &&
+    blocks.some((block) => block.type !== 'executive_summary');
+  return { scores, summary, sectionCount, remainingText, hasFallbackBody };
 }
 
 export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
@@ -208,11 +212,13 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
                 </div>
               )}
             </div>
-          ) : !parsedCritique?.scores && !parsedCritique?.summary ? (
+          ) : parsedCritique && (parsedCritique.hasFallbackBody || Boolean(critiqueEn)) ? (
             <div style={{ marginTop: '4px' }}>
               <CritiqueContentRenderer
                 content={critique}
                 mode="compact"
+                hideScoreboard={Boolean(parsedCritique.scores)}
+                hideExecutiveSummary={Boolean(parsedCritique.summary)}
                 overallScore={overallScore}
                 iaaScore={iaaScore}
                 iqaScore={iqaScore}

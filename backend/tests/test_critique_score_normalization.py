@@ -61,6 +61,84 @@ def test_parse_scoreboard_scores_empty_or_invalid():
     assert parse_scoreboard_scores("일반 캡션 텍스트입니다.") == {"overall": None, "iaa": None, "iqa": None, "ista": None}
 
 
+def test_parse_scoreboard_scores_no_cross_line_theft():
+    sample_text = (
+        "[6-Way 앙상블 비평 스코어보드]\n"
+        "- 최종 종합 평점: 88점 / 100점\n"
+        "- 미학 및 구도 (IAA): N/A\n"
+        "- 화질 및 선명도 (IQA): 90.0점\n"
+        "- 구조 및 질감 (ISTA): 84.5점\n\n"
+        "> **한 줄 총평**: 구도와 선명도가 우수합니다.\n"
+    )
+    scores = parse_scoreboard_scores(sample_text)
+    assert scores["overall"] == 88.0
+    assert scores["iaa"] is None
+    assert scores["iqa"] == 90.0
+    assert scores["ista"] == 84.5
+
+
+def test_parse_scoreboard_scores_bold_and_decimals():
+    sample_text = (
+        "[6-Way 앙상블 비평 스코어보드]\n"
+        "- **최종 종합 평점**: **86**점 / 100점\n"
+        "- **미학 및 구도 (IAA):** **88.9**점\n"
+        "- **화질 및 선명도 (IQA)**: **82점**\n"
+        "- **구조 및 질감 (ISTA)**: 85.4점\n\n"
+        "도입 문단입니다.\n"
+    )
+    scores = parse_scoreboard_scores(sample_text)
+    assert scores["overall"] == 86.0
+    assert scores["iaa"] == 88.9
+    assert scores["iqa"] == 82.0
+    assert scores["ista"] == 85.4
+
+
+def test_parse_scoreboard_scores_fallback_badge_decimal_and_bold():
+    decimal_badge = "[품질/미학 점수: 85.5점 / 100점]\n\n평문 폴백 본문입니다."
+    bold_badge = "[품질/미학 점수: **85.5**점]\n\n평문 폴백 본문입니다."
+    assert parse_scoreboard_scores(decimal_badge) == {
+        "overall": 85.5,
+        "iaa": None,
+        "iqa": None,
+        "ista": None,
+    }
+    assert parse_scoreboard_scores(bold_badge) == {
+        "overall": 85.5,
+        "iaa": None,
+        "iqa": None,
+        "ista": None,
+    }
+
+
+def test_parse_scoreboard_scores_ignores_following_prose_outside_block():
+    sample_text = (
+        "[6-Way 앙상블 비평 스코어보드]\n"
+        "- 최종 종합 평점: 80점 / 100점\n"
+        "- 미학 및 구도 (IAA): N/A\n\n"
+        "본문 설명에서 화질 평가: 99점 수준으로 언급되었습니다.\n"
+    )
+    scores = parse_scoreboard_scores(sample_text)
+    assert scores["overall"] == 80.0
+    assert scores["iaa"] is None
+    assert scores["iqa"] is None
+    assert scores["ista"] is None
+
+
+def test_parse_scoreboard_scores_handles_header_blank_line_and_keyword_isolation():
+    blank_line_header = (
+        "[6-Way 앙상블 비평 스코어보드]\n\n"
+        "- 최종 종합 평점 (미학/화질/구조 통합): 85.0점 / 100점\n"
+        "- 미학 및 구도 (IAA): 89.5점\n"
+    )
+    scores = parse_scoreboard_scores(blank_line_header)
+    assert scores == {
+        "overall": 85.0,
+        "iaa": 89.5,
+        "iqa": None,
+        "ista": None,
+    }
+
+
 def test_database_migration_columns_and_indices():
     fresh_engine = create_engine(
         "sqlite:///:memory:",
