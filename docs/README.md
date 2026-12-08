@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `00_core_foundation` `DEFECT-13` P1 Resolved)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `00_core_foundation` `DEFECT-14` P1 Resolved & Sign-Off)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`00_core_foundation`](./features/00_core_foundation/README.md) ([Arch](./features/00_core_foundation/architecture.md) · [Spec](./features/00_core_foundation/spec.md) · [QA](./features/00_core_foundation/verification.md) · [ADR](./features/00_core_foundation/decisions.md) · [Gotchas](./features/00_core_foundation/gotchas.md)) *(P1 High `DEFECT-14` dangling symlink 복구 크래시 우선 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (00_core_foundation DEFECT-13 해결 ➔ DEFECT-14 해결)`
-- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-13` (P1) 해결 완료 (`src-tauri/src/lib.rs` `validate_absolute_raw_path`·`validate_reveal_path`·`build_reveal_command_spec`·`spawn_and_reap_command` 도입으로 빈값/NUL/상대경로/트래버설/미존재 경로 차단, macOS `open -R -- <canonical_path>` 옵션 종결자·Windows `/select,<path>`·Linux `xdg-open <parent_dir>` 적용 및 백그라운드 리퍼 스레드 `child.wait()` 회수; `TC-CF-14` 3종 포함 `cargo test --manifest-path src-tauri/Cargo.toml --lib` `9 passed`, `cargo check --all-targets`·`npx tsc --noEmit` PASS)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-07` 비평 취소 `CancelledError` ASGI 탈출 및 토스트/폴링 오류 전파 결함 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (00_core_foundation Sign-Off 완료 ➔ 03_ai_critique DEFECT-07 해결)`
+- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-14` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`model_downloader.py` `_is_dangling_symlink`·`_is_stale_generated_safetensor_link`·`_cleanup_stale_generated_links`·`_link_nested_safetensor` 도입으로 끊긴 소스 스킵, 끊긴 대상 `os.unlink`, `os.path.lexists` 가드 및 `os.path.relpath` 상대 경로 심볼릭 링크를 적용하고 `mlx_adapters.py` 중복 링크 헬퍼를 통합해 자가복구 크래시 차단; `TC-CF-15` 포함 `test_model_downloader.py` `14 passed`, 전체 `pytest` `212 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"00_core_foundation 도메인의 DEFECT-14 티켓 해결해줘"` *(`ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크 자가복구 크래시 교정)*
+  > `"03_ai_critique 도메인의 DEFECT-07 티켓 해결해줘"` *(비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출·`GlobalCritiqueToast` 거짓 완료 표시·`pollAndRecoverCritique` 52초 무한 폴링 교정)*
 
 ---
 
@@ -21,7 +21,7 @@
 <!-- AUTO:PROGRESS_TABLE:START -->
 | 도메인 | 상태 | 구현 | QA | 티켓 (`🚨D/🧐R`) | 빠른 이동 | 최근 작업 요약 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| [`00_core_foundation`](./features/00_core_foundation/README.md) | 🩹 Debugging | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
+| [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `18/23 (78%)` | `5 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-06 (P0) 해결 완료 (extra... |
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-14` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`model_downloader.py`에 `_is_dangling_symlink`·`_is_stale_generated_safetensor_link`·`_cleanup_stale_generated_links`·`_link_nested_safetensor`를 도입해 `ensure_nested_safetensors_linked()`가 끊긴 소스를 스킵·잔여 끊긴 생성 링크 정리 후 후속 복구 단계에 재다운로드를 위임하고, 끊긴 대상 `os.unlink`·`os.path.lexists` 가드 및 `os.path.relpath` 상대 경로 심볼릭 링크를 적용했으며, `mlx_adapters.py` `_link_single_safetensor`·`_link_subfolder_safetensors`를 동일 헬퍼로 통합함; `TC-CF-15` 포함 `test_model_downloader.py` `14 passed`, 전체 `pytest` `212 passed`, `00_core_foundation` `15/15` PASS).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-13` (P1) 해결 완료 (`src-tauri/src/lib.rs`에 `validate_absolute_raw_path`·`validate_reveal_path`·`build_reveal_command_spec`·`spawn_and_reap_command`를 도입해 `reveal_in_finder`의 빈값/공백/NUL(`\0`)/상대경로/`..`·`.` 트래버설/미존재 경로·끊긴 심볼릭 링크를 `fs::canonicalize`로 차단하고(`validate_export_raw_input`도 공통 헬퍼로 통합), macOS `open -R -- <canonical_path>` 옵션 종결자·Windows `explorer /select,<path>`·Linux `xdg-open <parent_dir>` 안전 인자 구성 및 `reveal-in-finder-reaper` 백그라운드 스레드 `child.wait()` 회수를 적용함; `TC-CF-14` 3종 포함 `cargo test --manifest-path src-tauri/Cargo.toml --lib` `9 passed`, `cargo check --all-targets`·`npx tsc --noEmit` PASS).
 

@@ -1,7 +1,7 @@
 ---
 domain: 00_core_foundation
 title: Core Foundation & System Architecture
-status: debugging
+status: sign-off
 depends_on: []
 exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliveModel, AIFactory, ModelDownloader]
 ---
@@ -10,9 +10,9 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 # 🏛️ [00_core_foundation] Core Foundation & System Architecture
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `14/15 (93%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `15/15 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md) | [`gotchas.md`](./gotchas.md) | [`glossary.md`](./glossary.md)
 
@@ -40,10 +40,10 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-13 해결 (DEFECT-14 대기)`
-- **조치 요약 (`DEFECT-13` RESOLVED)**:
-  - [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L204): `validate_absolute_raw_path`·`validate_reveal_path`로 빈값/공백/NUL(`\0`)/비절대경로/트래버설 차단 및 `fs::canonicalize` 존재 검증 적용, `build_reveal_command_spec`으로 macOS `open -R -- <canonical_path>`·Windows `/select,<path>`·Linux `xdg-open <parent_dir>` 안전 인자 구성, `spawn_and_reap_command` 백그라운드 리퍼 스레드(`child.wait()`)로 좀비 프로세스 방지 및 `TC-CF-14` 단위 테스트 3종 추가.
-- **남은 핵심 결함**: `🚨 DEFECT: 1건 | 🧐 REFACTOR: 0건` (`DEFECT-14` P1 — 상세 내역은 [`verification.md`](./verification.md) 참조)
-- **검증 명령어**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`9 passed`), `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (`PASS`), `npx tsc --noEmit` (`PASS`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q`
+- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-14 해결 (00_core_foundation Sign-Off 달성)`
+- **조치 요약 (`DEFECT-14` RESOLVED)**:
+  - [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L309) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L42-L58): `ensure_nested_safetensors_linked()` 및 `GemmaAdapter` 링크 헬퍼를 `_link_nested_safetensor`로 통합하고, 끊긴 소스(`not os.path.exists(src_path)`) 스킵·잔여 끊긴 생성 링크 정리·끊긴 대상(`os.path.islink(dst) and not os.path.exists(dst)`) `os.unlink`·`os.path.lexists` 검사 및 `os.path.relpath` 상대 경로 심볼릭 링크 생성을 적용해 모델 자가복구 크래시를 차단하고 `TC-CF-15` 회귀 테스트([`test_model_downloader.py`](../../../backend/tests/test_model_downloader.py#L540-L640))를 추가함.
+- **남은 핵심 결함**: `🚨 DEFECT: 0건 | 🧐 REFACTOR: 0건` (전체 인수 조건 `15/15` `100% PASS` — Sign-Off 완료)
+- **검증 명령어**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_model_downloader.py -v` (`14 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`212 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 다음 미해결 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-14 티켓 해결해줘"` (`ensure_nested_safetensors_linked()` dangling symlink 복구 크래시 교정).
+  - `00_core_foundation` 도메인 Sign-Off 완료. 다음 우선순위 도메인 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-07 티켓 해결해줘"`

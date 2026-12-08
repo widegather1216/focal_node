@@ -2,9 +2,9 @@
 
 # 🧪 [00_core_foundation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-14 OPEN)`
-- **인수 조건 통과율**: `14 / 15 (93%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🟢 Sign-Off (전체 인수 조건 100% PASS & 미해결 티켓 0건)`
+- **인수 조건 통과율**: `15 / 15 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -40,7 +40,7 @@
 | `TC-CF-12` | Security | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 (허용 경로/확장자 외 차단 및 CSP 적용) | `-` | `PASS` | Fixed in `DEFECT-11` |
 | `TC-CF-13` | Boundary | 공유 `_factory_lock` 하 `SigLIP2Adapter` Eager 로드 및 이벤트 루프 `get_gemma_adapter()` 호출 시 FastAPI 이벤트 루프 무동결 | `AC-02` | `PASS` | Fixed in `DEFECT-12` |
 | `TC-CF-14` | Security | Tauri IPC `reveal_in_finder` 경로 검증 및 `open -R --` 옵션 종결자 적용 (`-aTerminal` 옵션 인젝션 차단) | `-` | `PASS (Fixed in DEFECT-13)` | Fixed in `DEFECT-13` |
-| `TC-CF-15` | Negative | `ensure_nested_safetensors_linked` 끊긴 심볼릭 링크(`dangling symlink`) 복구 시 `FileNotFoundError` 크래시 차단 | `-` | `FAIL (DEFECT-14)` | P1 High |
+| `TC-CF-15` | Negative | `ensure_nested_safetensors_linked` 끊긴 심볼릭 링크(`dangling symlink`) 복구 시 `FileNotFoundError` 크래시 차단 | `-` | `PASS (Fixed in DEFECT-14)` | [`test_model_downloader.py`](../../../backend/tests/test_model_downloader.py#L540-L640) |
 
 ---
 
@@ -98,11 +98,11 @@
   - **회귀 테스트 결과**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`9 passed`, `TC-CF-14` Red ➔ Green 3종 포함), `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (`PASS`), `npx tsc --noEmit` (`PASS`)
 
 ### [DEFECT-14] `ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크(`dangling symlink`) 미처리로 인한 모델 자가복구 영구 크래시
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Crash / Self-Healing Deadlock`)
-- **위치**: [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L269), [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L415-L444)
-- **원인 및 실증**: 중첩 safetensors 블롭 유실 또는 `dst` 끊긴 링크 상태에서 `os.path.exists(dst) == False` → `os.symlink` `FileExistsError` → `shutil.copy2` 미처리 `FileNotFoundError` 실증. 복구 로직보다 선행 호출되어 3회 재시도 전량 실패.
-- **수정 방향**: 끊긴 소스 skip, 끊긴 `dst` 링크 `os.unlink`, `os.path.lexists` 및 상대 경로 심볼릭 링크 사용.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`model_downloader.py`](../../../backend/app/services/model_downloader.py#L250-L309), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L42-L58), [`test_model_downloader.py`](../../../backend/tests/test_model_downloader.py#L540-L640)
+  - **원인 및 조치**: `ensure_nested_safetensors_linked()`가 `os.path.exists(src_path)` 검사 없이 끊긴 블롭 심볼릭 링크를 대상으로 삼아 `os.symlink`에 절대 경로로 링크하고, 기존 끊긴 `dst` 심볼릭 링크(`os.path.exists(dst) == False`지만 `os.path.lexists(dst) == True`)에서 `FileExistsError` ➔ `shutil.copy2` `FileNotFoundError`로 자가복구 이전 3회 재시도가 전량 크래시하던 결함을 교정함. `_is_dangling_symlink`, `_is_stale_generated_safetensor_link`, `_cleanup_stale_generated_links`, `_link_nested_safetensor`를 도입해 ① `not os.path.exists(src_path)` 시 생성된 끊긴 `.safetensors` 링크만 정리하고 건너뛰어 후속 `_repair_sharded_files`/`_find_undersized_weight_files`가 원본만 재다운로드하도록 위임하고, ② 유효한 소스에 대해서는 끊긴 `dst` 링크를 `os.unlink` 후 `os.path.lexists(dst)` 가드 및 `os.path.relpath(src_path, os.path.dirname(dst_path))` 상대 경로 심볼릭 링크를 생성하도록 개선했으며, ③ `mlx_adapters.py`의 중복 링크 헬퍼(`_link_single_safetensor`, `_link_subfolder_safetensors`)도 동일 공유 헬퍼로 통합함(`TC-CF-15`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_model_downloader.py -v` (`14 passed`, `TC-CF-15` Red ➔ Green 포함), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`212 passed`)
 
 ---
 
