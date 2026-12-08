@@ -53,14 +53,16 @@ flowchart TD
   - `[기존]` [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts): XSS 이스케이프 HTML 인쇄 템플릿(총평·코드 블록 라이트 스타일 포함) 및 Markdown 내보내기 직렬화 (346줄)
   - `[기존]` [`critiqueExportHelpers.ts`](../../../src/utils/critiqueExportHelpers.ts): Tauri 저장 다이얼로그/IPC, 이미지 디코딩 대기 및 A4 캔버스 PDF 슬라이싱 (162줄)
   - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션 (232줄 경량화)
-  - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석(`resolveCritiqueToastViewState`), 복구 폴링(`pollAndRecoverCritiqueWith`) 및 중단 복구(`recoverInterruptedCritique`) 순수 헬퍼
+  - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석(`resolveCritiqueToastViewState`), 복구 폴링(`pollAndRecoverCritiqueWith`), 중단 복구(`recoverInterruptedCritique`) 및 절전 복귀 동기화(`syncCritiquesOnWakeUp`) 순수 헬퍼 (243줄)
+  - `[기존]` [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts): `photoId`별 `AbortController`/타이머 격리, 비평 요청/취소/삭제 오케스트레이션, 에러 맵 및 `photoDetail` 삭제 캐시 패치(`clearPhotoDetailCritiqueCache`) 순수 헬퍼 (299줄)
   - `[기존]` [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts): 단일 타이머 체인·`inFlight`/`visibility` 가드 통합 비평 상태 Polling & 복구 훅
   - `[기존]` [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts): 문서 뷰어 모달 상태·단축키·내보내기/팝아웃 오케스트레이션 훅 (300줄)
-  - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 상태, 비평 요청/취소/삭제 및 재분석 제어 훅 (285줄 경량화)
+  - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 상태, 비평 요청/취소/삭제 및 재분석 제어 훅 (300줄)
   - `[기존]` [`usePhotoDetailQuery.ts`](../../../src/hooks/usePhotoDetailQuery.ts): 단일 사진 상세 정보 TanStack Query 훅 (순환 참조 해소)
   - `[기존]` [`useModalZoomPan.ts`](../../../src/hooks/useModalZoomPan.ts): 모달 캔버스 휠 확대/축소 및 드래그 패닝 제어 훅
-  - `[기존]` [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx): 전체 비평 아카이브 대시보드 탭 (헤더 분리 후 223줄 경량화)
-  - `[기존]` [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx): 우측 패널 내 비평 요청/취소 뷰 (`ScoreHudStrip` 분리, 288줄)
+  - `[기존]` [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx): 전체 비평 아카이브 대시보드 탭 (229줄)
+  - `[기존]` [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx): 상세 패널 비평 요청 오류 전용 인라인 경고 배너 (`role="alert"`, 56줄)
+  - `[기존]` [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx): 우측 패널 내 비평 요청/취소 뷰 (`ScoreHudStrip`·`CritiqueErrorBanner` 분리, 285줄)
   - `[기존]` [`PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx): AI 캡션 및 태그 수동 편집 폼
   - `[기존]` [`CritiqueCardHeader.tsx`](../../../src/components/critique/CritiqueCardHeader.tsx): 비평 카드 상단 썸네일, 평점 배지 및 EXIF 메타데이터 헤더 (150줄)
   - `[기존]` [`CritiqueCard.tsx`](../../../src/components/critique/CritiqueCard.tsx): 개별 비평 요약 카드 본문 및 액션 푸터 (188줄 경량화)

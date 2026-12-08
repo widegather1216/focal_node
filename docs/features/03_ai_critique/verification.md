@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-11 OPEN — P1 1건)`
-- **인수 조건 통과율**: `22 / 23 (96%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🟢 Sign-Off (모든 인수 조건 및 결함/리팩토링 티켓 해결 완료)`
+- **인수 조건 통과율**: `23 / 23 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -76,7 +76,7 @@
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `PASS (Fixed in DEFECT-08)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L652-L878) · [`test_ensemble_math.py`](../../../backend/tests/test_ensemble_math.py#L116-L132) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L330-L394) |
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `PASS (Fixed in DEFECT-09)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L881-L1035) |
 | `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `PASS (Fixed in DEFECT-10)` | [`critiqueExportTemplate.test.mjs`](../../../tests/frontend/critiqueExportTemplate.test.mjs) |
-| `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `FAIL (DEFECT-11)` | P1 High |
+| `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `PASS (Fixed in DEFECT-11)` | [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L478-L505) |
 
 ---
 
@@ -141,11 +141,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/critiqueExportTemplate.test.mjs` (`4 passed`), `node --test tests/frontend/*.test.mjs` (`55 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-11] `usePhotoDetail` 단일 `AbortController` 공유로 다중 비평 자가 중단/오취소 + `CritiqueView` 삭제 캐시 미무효화 + `list_critiques([])` 필터 무시
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Concurrency Race / Cache Pollution / Seam Bug`)
-- **위치**: [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L53), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39), [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447)
-- **원인 및 실증**: 단일 `critiqueAbortControllerRef` 공유로 사진 A→B 비평 시 A 추적이 중단·타 사진 오취소되며, 실패 문구가 `critique` 본문을 오염시키고, `CritiqueView` 삭제 시 `['photoDetail', photoId]` 미무효화 및 `list_critiques(photo_ids=[])` 전체 반환(`1`건) 실증.
-- **수정 방향**: `Map<string, AbortController>`로 `photoId`별 격리, `critiqueError` 상태 분리, `['photoDetail', photoId]` 무효화 및 `if photo_ids is not None: if not photo_ids: return []` 교정.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts), [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts#L20-L243), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L45-L290), [`useAppStore.ts`](../../../src/store/useAppStore.ts#L258-L273), [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx), [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L25-L160), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx#L25-L240), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L35-L42), [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447-L457), [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs), [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L478-L505)
+  - **원인 및 조치**: Devil's Advocate 교차 검증 반례를 반영해 ① `critiqueRequestHelpers.ts`를 신설하고 공유 `activeCritiqueAbortControllers`(`Map<string, AbortController>`)·`timersByPhoto` Map·`controllersByPhoto.get(photoId) === abortController` 세대 소유권 가드·`useAppStore.getState().generatingCritiquePhotoIds` 동기 가드를 적용해 사진 A→B 비평 요청 시 자가 중단/오취소 및 `GlobalCritiqueToast` 취소 직후 재시도 상태 파괴를 원천 차단함, ② `critiqueErrors: Record<string, string>`와 `CritiqueErrorBanner.tsx`를 분리해 실패 문구의 `critique` 본문 오염을 제거하고 시작/성공/취소/삭제/절전 복귀 시 해당 `photoId` 에러를 정리함(`usePhotoDetail.ts` 300줄·`PhotoCritiqueView.tsx` 285줄 유지), ③ `clearPhotoDetailCritiqueCache`로 `CritiqueView`·`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 캐시를 즉시 `null` 패치 후 `['critiques']`·`['photoDetail', photoId]`·`['photos']`를 무효화하고, ④ `PhotoRepository.list_critiques`에서 `photo_ids is not None` 및 공백 제거 후 빈 목록 조기 `return []`를 적용해 빈 필터 시 전체 반환 결함을 교정함(`TC-CRT-23`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py -v` (`13 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`225 passed`), `node --test tests/frontend/*.test.mjs` (`60 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ---
 

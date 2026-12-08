@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-10` P1 Resolved)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-11` P1 Resolved & Sign-Off)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-11` `usePhotoDetail` 단일 `AbortController` 공유로 다중 비평 자가 중단/오취소 + `CritiqueView` 삭제 캐시 미무효화 + `list_critiques([])` 필터 무시 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-10 해결 완료 ➔ DEFECT-11 해결)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-10` (P1) 해결 완료 (`critiquePrintTemplate.ts` `generatePrintHtml`에 `summary?: string | null` 및 `escapeHtml` 기반 `.executive-summary` 매스트헤드 총평 블록 신설, `useCritiqueDocumentModal.ts` `mastheadSummary.summary` 전달 및 `critiqueExporter.ts` `extractExecutiveSummary` 폴백 연동, `CritiqueBlockItem.tsx` `critique-code-block` 클래스 부여 및 `PRINT_REPORT_CSS`/`CritiqueDocumentModal` `@media print` 라이트 배경 `#f3f4f6 !important`·테두리 `#e5e7eb !important`·다크 잉크 `#111827 !important` 교정; `TC-CRT-22` 4종 포함 `node --test tests/frontend/*.test.mjs` `55 passed`, `npx tsc --noEmit && npm run build` `PASS`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-18` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용 해결)*
+- **현재 단계 (Stage)**: `🟢 03_ai_critique Sign-Off ➔ 🩹 Debugging (01_indexing_storage DEFECT-18)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-11` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`critiqueRequestHelpers.ts` 신설로 `photoId`별 `AbortController`/타이머 격리·세대 소유권 가드·`useAppStore.cancelActiveCritique` 연동, `critiqueErrors`+`CritiqueErrorBanner.tsx` 분리로 오류 문구 본문 오염 차단, `clearPhotoDetailCritiqueCache`로 `CritiqueView`/`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 즉시 패치·무효화, `PhotoRepository.list_critiques` 빈/공백 `photo_ids` 조기 `return []` 교정; `TC-CRT-23` 포함 `pytest` `225 passed`, `node --test tests/frontend/*.test.mjs` `60 passed`, `npx tsc --noEmit && npm run build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-11 티켓 해결해줘"` *(다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 캐시 무효화 및 `list_critiques([])` 빈 결과 반환 교정)*
+  > `"01_indexing_storage 도메인의 DEFECT-18 티켓 해결해줘"` *(`indexing.py`·`indexing_state.py` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용 해결)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `22/23 (96%)` | `1 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-10 (P1) 해결 완료 (criti... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-11` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`critiqueRequestHelpers.ts` 신설로 `activeCritiqueAbortControllers` `photoId`별 격리·`timersByPhoto` 분리·요청 세대 소유권 가드·`useAppStore.cancelActiveCritique` 연동을 적용해 다중 비평 자가 중단/오취소 및 토스트 취소 후 재시도 상태 파괴를 차단하고, `critiqueErrors`+`CritiqueErrorBanner.tsx` 분리 및 `syncCritiquesOnWakeUp` 절전 복귀 동기화로 실패 문구의 `critique` 본문 오염을 제거함. 또한 `clearPhotoDetailCritiqueCache`로 `CritiqueView`·`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 캐시를 즉시 `null` 패치 후 `['critiques']`·`['photoDetail', photoId]`·`['photos']`를 무효화하고, `PhotoRepository.list_critiques`에서 `photo_ids is not None` 및 공백 제거 후 빈 목록 조기 `return []`를 적용함; `TC-CRT-23` 5종·백엔드 테스트 포함 `pytest` `225 passed`, `node --test tests/frontend/*.test.mjs` `60 passed`, `tsc && vite build` `PASS`).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-10` (P1) 해결 완료 (`critiquePrintTemplate.ts` `generatePrintHtml`에 `summary?: string | null` 파라미터와 `escapeHtml` 기반 `.executive-summary` 매스트헤드 총평 블록을 신설하고, `useCritiqueDocumentModal.ts` `mastheadSummary.summary` 전달 및 `critiqueExporter.ts` `extractExecutiveSummary` 폴백 추출을 연동해 `hideExecutiveSummary`로 인한 PDF 총평 누락과 DOM XSS를 차단함. 또한 `CritiqueBlockItem.tsx` `code_block` 래퍼에 명시적 `critique-code-block` 클래스를 부여해 `html2canvas` `:has()` 미지원 위험을 제거하고, `PRINT_REPORT_CSS` 및 `CritiqueDocumentModal.tsx` `@media print`에 `#f3f4f6 !important` 배경·`#e5e7eb !important` 테두리·`#111827 !important` 텍스트 규칙을 추가해 흑백 역전을 교정함; `TC-CRT-22` 4종 포함 `node --test tests/frontend/*.test.mjs` `55 passed`, `npx tsc --noEmit && npm run build` `PASS`).
 

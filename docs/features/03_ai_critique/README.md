@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: debugging
+status: sign-off
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `22/23 (96%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `23/23 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,13 +46,12 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-10 (P1) 해결 완료` (`critiquePrintTemplate.ts` `generatePrintHtml`에 `summary?: string | null` 및 `escapeHtml` 기반 `.executive-summary` 매스트헤드 총평 블록 신설, `useCritiqueDocumentModal.ts` `mastheadSummary.summary` 전달 및 `critiqueExporter.ts` `extractExecutiveSummary` 폴백 연동, `CritiqueBlockItem.tsx` `critique-code-block` 클래스 부여 및 `PRINT_REPORT_CSS`/`CritiqueDocumentModal` `@media print` 라이트 배경 `#f3f4f6 !important`·테두리 `#e5e7eb !important`·다크 잉크 `#111827 !important` 교정; `TC-CRT-22` 4종 포함 `node --test tests/frontend/*.test.mjs` `55 passed`, `npx tsc --noEmit && npm run build` `PASS`)
-- **잔여 미해결 결함 (`DEFECT-11`, `🟡 OPEN`)**:
-  - `DEFECT-11` (`P1`): [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258)·[`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39)·[`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447) 다중 비평 자가 중단/오취소, `photoDetail` 캐시 미무효화 및 `list_critiques([])` 필터 무시.
+- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 Sign-Off 달성` (`critiqueRequestHelpers.ts` 신설로 `photoId`별 `AbortController`/타이머 격리·세대 소유권 가드·`useAppStore.cancelActiveCritique` 연동, `critiqueErrors`+`CritiqueErrorBanner.tsx` 분리로 오류 문구 본문 오염 차단, `clearPhotoDetailCritiqueCache`로 `CritiqueView`/`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 즉시 패치·무효화, `PhotoRepository.list_critiques` 빈/공백 `photo_ids` 조기 `return []` 교정; `TC-CRT-23` 포함 `pytest` `225 passed`, `node --test tests/frontend/*.test.mjs` `60 passed`, `npx tsc --noEmit && npm run build` `PASS`)
 - **검증 완료된 테스트 실행 명령어**:
-  - `node --test tests/frontend/critiqueExportTemplate.test.mjs` (`4 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`55 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py -v` (`13 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`225 passed`)
+  - `node --test tests/frontend/critiqueDetailLifecycle.test.mjs` (`5 passed`)
+  - `node --test tests/frontend/*.test.mjs` (`60 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`224 passed`, 직전 `DEFECT-09` 검증)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - P1 티켓 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-11 티켓 해결해줘"` (해결 내역은 [`verification.md`](./verification.md) 참조).
+  - `03_ai_critique` 전수 `23/23 (100%)` PASS 및 `🟢 Sign-Off` 완료! 다음 우선순위 도메인 디버깅 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-18 티켓 해결해줘"` (전체 내역은 [`verification.md`](./verification.md) 참조).
