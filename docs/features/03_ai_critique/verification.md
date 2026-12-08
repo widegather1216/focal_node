@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-06~11 OPEN — P0 1건 포함)`
-- **인수 조건 통과율**: `17 / 23 (74%)`
-- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-07~11 OPEN — P1 5건)`
+- **인수 조건 통과율**: `18 / 23 (78%)`
+- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -71,7 +71,7 @@
 | `TC-CRT-15` | Happy | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 (`createPortal`/`Escape` 격리) | `AC-04` | `PASS` | Fixed in `REFACTOR-08` |
 | `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `PASS (Fixed in DEFECT-04)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L378-L642) |
 | `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `PASS (Fixed in DEFECT-05)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L646-L1082) |
-| `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `FAIL (DEFECT-06)` | P0 Critical |
+| `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `PASS (Fixed in DEFECT-06)` | [`critiqueMarkdownParser.test.mjs`](../../../tests/frontend/critiqueMarkdownParser.test.mjs) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L64-L127) |
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `FAIL (DEFECT-07)` | P1 High |
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `FAIL (DEFECT-08)` | P1 High |
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `FAIL (DEFECT-09)` | P1 High |
@@ -106,11 +106,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`25 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`206 passed`)
 
 ### [DEFECT-06] `extractScoreboard` 탐욕 매칭으로 폴백 비평·도입 문단 증발, `parse_scoreboard_scores` 개행 교차 점수 탈취·볼드/소수점·콜론 헤딩 파싱 실패
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🔴 P0 Critical (`Data Loss / Silent Degradation`)
-- **위치**: [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L29-L94), [`ai_parser.py`](../../../backend/app/services/ai_parser.py#L60-L77), [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L178-L223)
-- **원인 및 실증**: 2-Lens 교차 실증. `extractScoreboard` 종료 경계가 평문 폴백/도입 문단(`remainingText: ""`)을 삭제하고 `PhotoCritiqueView`가 본문을 `null`로 숨김. 또한 `[\s\S]` 정규식이 개행 교차로 IAA에 IQA 점수를 탈취(`iaa: 90.0`), 볼드 수치(`**86**`) 전멸, 소수점 절삭, 콜론(`:`) 포함 헤딩(`## 1. 빛: 분석`) 섹션 붕괴를 유발함을 실증.
-- **수정 방향**: 스코어보드 경계를 불릿/빈 줄로 제한하고 동일 줄(`[^\n:]*?`) 매칭·볼드/소수점(`parseFloat`)·콜론 헤딩 허용 및 `PhotoCritiqueView` 폴백 분기 교정.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L29-L115), [`ai_parser.py`](../../../backend/app/services/ai_parser.py#L38-L98), [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L58-L67), [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L215-L229), [`critiqueMarkdownParser.test.mjs`](../../../tests/frontend/critiqueMarkdownParser.test.mjs), [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L64-L127)
+  - **원인 및 조치**: Devil's Advocate 교차 검증 반례를 반영해 ① `extractScoreboard`와 `parse_scoreboard_scores`의 스코어보드 경계를 헤더 + 연속 불릿 라인(`[-*•]`, 헤더 직후 빈 줄은 스코어 불릿 선행 시에만 허용)으로 제한해 평문 폴백 비평·도입 문단 증발을 차단하고 전 지표 `null` 시 JS `scores: null` 반환 및 볼드 래핑 폴백 배지(`**[품질/미학 점수: ...]**`) 완전 제거를 적용함, ② 라인 단위 매칭(`^[-*•][ \t]*\*{0,2}(지표)[^\n:]*?:[* \t]*([0-9]+(?:\.[0-9]+)?)`)과 JS `parseFloat`로 개행 교차 탈취·라인 내 키워드 오탐·볼드/소수점(`**86**점`, `85.9점`) 누락을 해소함, ③ `tryParseHeadingBlock`에서 `#{1,4}[ \t]+` 제목 내 콜론(`:`)을 허용하면서 `#해시태그`/`2024.12.08:` 오탐을 차단하고, ④ `PhotoCritiqueView`에서 `sectionCount === 0`이어도 `hasFallbackBody`(`remainingText.trim().length > 0` + 비-총평 블록) 또는 `critiqueEn` 존재 시 `hideScoreboard`/`hideExecutiveSummary` 가드와 함께 폴백 본문을 정상 렌더링함(`TC-CRT-18`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_score_normalization.py -v` (`13 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`211 passed`), `node --test tests/frontend/*.test.mjs` (`47 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-07] 비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출 + `GlobalCritiqueToast` 거짓 완료 표시 + `pollAndRecoverCritique` 52초 무한 폴링
 - **현재 상태**: 🟡 OPEN
