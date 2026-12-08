@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-07~11 OPEN — P1 5건)`
-- **인수 조건 통과율**: `18 / 23 (78%)`
-- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-08~11 OPEN — P1 4건)`
+- **인수 조건 통과율**: `19 / 23 (83%)`
+- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -72,7 +72,7 @@
 | `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `PASS (Fixed in DEFECT-04)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L378-L642) |
 | `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `PASS (Fixed in DEFECT-05)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L646-L1082) |
 | `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `PASS (Fixed in DEFECT-06)` | [`critiqueMarkdownParser.test.mjs`](../../../tests/frontend/critiqueMarkdownParser.test.mjs) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L64-L127) |
-| `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `FAIL (DEFECT-07)` | P1 High |
+| `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `PASS (Fixed in DEFECT-07)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1078-L1251) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) |
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `FAIL (DEFECT-08)` | P1 High |
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `FAIL (DEFECT-09)` | P1 High |
 | `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `FAIL (DEFECT-10)` | P1 High |
@@ -113,11 +113,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_score_normalization.py -v` (`13 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`211 passed`), `node --test tests/frontend/*.test.mjs` (`47 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-07] 비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출 + `GlobalCritiqueToast` 거짓 완료 표시 + `pollAndRecoverCritique` 52초 무한 폴링
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Crash / Fake Success / Silent Failure`)
-- **위치**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L278-L285), [`chat_service.py`](../../../backend/app/services/chat_service.py#L348-L357), [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L67-L69), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L10-L17), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L127-L139)
-- **원인 및 실증**: 2-Lens 교차 실증. 취소 시 `CancelledError`가 ASGI로 탈출해 연결이 강제 종료되고, 토스트는 `isTerminalCritiqueStatus`로 `error`/`cancelled`를 `'비평 생성 완료'`로 표시하며, `pollAndRecoverCritique`가 `"오류 발생: ..."` 메시지를 삼켜 52.5초 폴링 후 에러 문구로 본문을 덮어씀을 실증.
-- **수정 방향**: `chat_service`에서 취소 `CancelledError`를 정상 취소 응답(`200 OK`)으로 변환하고, 토스트 상태별 UI 분기 및 `pollAndRecoverCritique` 에러 즉시 전파.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L358-L497), [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts), [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L65-L166), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L210-L226), [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L770-L1251), [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs)
+  - **원인 및 조치**: Devil's Advocate 교차 반례 검증을 반영해 ① `chat_service.py` `_run_critique_pipeline`의 `except asyncio.CancelledError:` 및 `generate_photo_critique`의 `task.cancelled() and is_cancelled(photo_id, run_id=run_id)` 가드에서 사용자 취소 시 `_handle_pipeline_cancellation` (`force=False`로 동시 재시도 `pending_unload` 오염 방지 및 재취소 가드) 후 `_build_cancelled_response(engine_used)`(`200 OK status="cancelled"`)를 반환하고 루프 종료·클라이언트 슬립 단절(`caller_task.cancel()`)은 `CancelledError`를 그대로 전파하도록 분리함, ② `critiqueStatusHelpers.ts`에 `resolveCritiqueToastViewState`(`error`→`cancelled`→`completed`→`processing` 우선순위, 에러 시 `status.message`·`#ef4444`·`0%`, 취소 시 중단 안내·`0%`, `GlobalCritiqueToast` `isTerminal` 기반 닫기/중단 분리)를 도입해 거짓 완료 토스트를 차단함, ③ `pollAndRecoverCritiqueWith`에서 `api.getCritiqueStatus` 네트워크 조회만 `try/catch`로 격리해 `status === 'error'`(`CritiqueRecoveryError`) 및 빈 `completed` 결과를 즉시 재전파하고 연속 `idle` 3회 시 조기 종료하며, `recoverInterruptedCritique`로 `cancelled`/`aborted` 시 기존 비평 본문 보존 및 오류 문구 오표시를 차단함(`TC-CRT-19`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_critique_service_save.py -v` (`40 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`215 passed`), `node --test tests/frontend/*.test.mjs` (`51 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-08] `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 가짜 `70.0` 반환으로 Gemma 폴백 무력화 및 `NaN`/`Inf` 500 크래시
 - **현재 상태**: 🟡 OPEN

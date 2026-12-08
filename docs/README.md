@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `00_core_foundation` `DEFECT-14` P1 Resolved & Sign-Off)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-07` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-07` 비평 취소 `CancelledError` ASGI 탈출 및 토스트/폴링 오류 전파 결함 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (00_core_foundation Sign-Off 완료 ➔ 03_ai_critique DEFECT-07 해결)`
-- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-14` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`model_downloader.py` `_is_dangling_symlink`·`_is_stale_generated_safetensor_link`·`_cleanup_stale_generated_links`·`_link_nested_safetensor` 도입으로 끊긴 소스 스킵, 끊긴 대상 `os.unlink`, `os.path.lexists` 가드 및 `os.path.relpath` 상대 경로 심볼릭 링크를 적용하고 `mlx_adapters.py` 중복 링크 헬퍼를 통합해 자가복구 크래시 차단; `TC-CF-15` 포함 `test_model_downloader.py` `14 passed`, 전체 `pytest` `212 passed`)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-08` `UniPerceptAdapter` VR 실패 가짜 `70.0` 반환·`NaN`/`Inf` 500 크래시 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-07 해결 완료 ➔ DEFECT-08 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-07` (P1) 해결 완료 (`chat_service.py` 사용자 취소 `CancelledError` → `200 OK status="cancelled"` 변환 및 루프 종료·슬립 단절 전파 분리, `critiqueStatusHelpers.ts`·`GlobalCritiqueToast.tsx` `error`/`cancelled`/`completed` UI·닫기 분리, `useCritiqueStatusPolling.ts`·`usePhotoDetail.ts` `CritiqueRecoveryError` 즉시 전파 및 취소 시 기존 비평 보존 교정; `TC-CRT-19` 포함 `pytest` `215 passed`, `node --test` `51 passed`, `tsc && vite build` PASS)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-07 티켓 해결해줘"` *(비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출·`GlobalCritiqueToast` 거짓 완료 표시·`pollAndRecoverCritique` 52초 무한 폴링 교정)*
+  > `"03_ai_critique 도메인의 DEFECT-08 티켓 해결해줘"` *(VR 전면 실패·Tokenizer 누락 시 가짜 `70.0` 반환으로 Gemma 폴백 무력화 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 교정)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `18/23 (78%)` | `5 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-06 (P0) 해결 완료 (extra... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `19/23 (83%)` | `4 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-07 (P1) 해결 완료 (chat_... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-07` (P1) 해결 완료 (`chat_service.py` `_run_critique_pipeline`·`generate_photo_critique`에서 사용자 취소 컨텍스트의 `asyncio.CancelledError`만 `_handle_pipeline_cancellation`(`force=False`) 후 `_build_cancelled_response`(`200 OK status="cancelled"`)로 변환하고 루프 종료·클라이언트 슬립 단절은 `CancelledError` 전파를 보존함. `critiqueStatusHelpers.ts`를 신설해 `resolveCritiqueToastViewState`(`error`→`cancelled`→`completed`→`processing` 우선순위·`0%`/에러 메시지 UI·`isTerminal` 닫기 분기), `pollAndRecoverCritiqueWith`(네트워크 조회만 `try/catch`로 격리해 `CritiqueRecoveryError` 및 빈 `completed` 즉시 재전파, 연속 `idle` 3회 조기 종료) 및 `recoverInterruptedCritique`(취소/중단 시 기존 비평 본문 보존)를 `GlobalCritiqueToast.tsx`·`useCritiqueStatusPolling.ts`·`usePhotoDetail.ts`에 연동함; `TC-CRT-19` 포함 `pytest` `215 passed`, `node --test` `51 passed`, `tsc && vite build` PASS).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-14` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`model_downloader.py`에 `_is_dangling_symlink`·`_is_stale_generated_safetensor_link`·`_cleanup_stale_generated_links`·`_link_nested_safetensor`를 도입해 `ensure_nested_safetensors_linked()`가 끊긴 소스를 스킵·잔여 끊긴 생성 링크 정리 후 후속 복구 단계에 재다운로드를 위임하고, 끊긴 대상 `os.unlink`·`os.path.lexists` 가드 및 `os.path.relpath` 상대 경로 심볼릭 링크를 적용했으며, `mlx_adapters.py` `_link_single_safetensor`·`_link_subfolder_safetensors`를 동일 헬퍼로 통합함; `TC-CF-15` 포함 `test_model_downloader.py` `14 passed`, 전체 `pytest` `212 passed`, `00_core_foundation` `15/15` PASS).
 

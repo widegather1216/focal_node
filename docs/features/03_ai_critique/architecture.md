@@ -53,6 +53,7 @@ flowchart TD
   - `[기존]` [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts): XSS 이스케이프 HTML 인쇄 템플릿 및 Markdown 내보내기 직렬화 (296줄)
   - `[기존]` [`critiqueExportHelpers.ts`](../../../src/utils/critiqueExportHelpers.ts): Tauri 저장 다이얼로그/IPC, 이미지 디코딩 대기 및 A4 캔버스 PDF 슬라이싱 (162줄)
   - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션 (222줄 경량화)
+  - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석(`resolveCritiqueToastViewState`), 복구 폴링(`pollAndRecoverCritiqueWith`) 및 중단 복구(`recoverInterruptedCritique`) 순수 헬퍼
   - `[기존]` [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts): 단일 타이머 체인·`inFlight`/`visibility` 가드 통합 비평 상태 Polling & 복구 훅
   - `[기존]` [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts): 문서 뷰어 모달 상태·단축키·내보내기/팝아웃 오케스트레이션 훅 (298줄)
   - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 상태, 비평 요청/취소/삭제 및 재분석 제어 훅 (285줄 경량화)
