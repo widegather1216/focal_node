@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-10~11 OPEN — P1 2건)`
-- **인수 조건 통과율**: `21 / 23 (91%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-11 OPEN — P1 1건)`
+- **인수 조건 통과율**: `22 / 23 (96%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -75,7 +75,7 @@
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `PASS (Fixed in DEFECT-07)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1078-L1251) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) |
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `PASS (Fixed in DEFECT-08)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L652-L878) · [`test_ensemble_math.py`](../../../backend/tests/test_ensemble_math.py#L116-L132) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L330-L394) |
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `PASS (Fixed in DEFECT-09)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L881-L1035) |
-| `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `FAIL (DEFECT-10)` | P1 High |
+| `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `PASS (Fixed in DEFECT-10)` | [`critiqueExportTemplate.test.mjs`](../../../tests/frontend/critiqueExportTemplate.test.mjs) |
 | `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `FAIL (DEFECT-11)` | P1 High |
 
 ---
@@ -134,11 +134,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_refactor_06_hygiene.py -v` (`27 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`224 passed`)
 
 ### [DEFECT-10] A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전(`#111827` on `#09090b`)
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Data Loss / Print Style Inversion`)
-- **위치**: [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx#L62-L73), [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts#L149-L155), [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L136-L143), [`CritiqueBlockItem.tsx`](../../../src/components/critique/CritiqueBlockItem.tsx#L194-L199)
-- **원인 및 실증**: `hideExecutiveSummary`로 `#critique-rendered-body`에서 총평을 제거하나 `generatePrintHtml`에 `summary` 슬롯이 없어 PDF에서 총평이 누락되고, `code_block` 부모 `div`의 `#09090b` 배경 위 `#111827` 글자색이 강제되어 흑백 역전됨을 실증.
-- **수정 방향**: `generatePrintHtml`에 `summary` 파라미터/슬롯 추가 및 `PRINT_REPORT_CSS`에 `div:has(> pre)` 라이트 배경 재정의 추가.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L113-L296), [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts#L117-L166), [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L237-L243), [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts#L205-L214), [`CritiqueBlockItem.tsx`](../../../src/components/critique/CritiqueBlockItem.tsx#L194-L203), [`CritiqueDocumentModal.tsx`](../../../src/components/critique/CritiqueDocumentModal.tsx#L27-L38), [`critiqueExportTemplate.test.mjs`](../../../tests/frontend/critiqueExportTemplate.test.mjs)
+  - **원인 및 조치**: `CritiqueDocumentArticle`가 `hideExecutiveSummary`로 `#critique-rendered-body`에서 총평을 제거한 뒤 `generatePrintHtml`에 총평 슬롯이 없어 PDF에서 누락되던 결함에 대해, `generatePrintHtml`에 `summary?: string | null` 파라미터와 `escapeHtml(trimmedSummary)` 기반 `.executive-summary` 매스트헤드 블록(`buildExecutiveSummaryHtml`)을 신설하고 `useCritiqueDocumentModal`의 `mastheadSummary.summary` 전달 및 `exportCritiqueToPdf` 미전달 시 `extractExecutiveSummary(critiqueText)` 폴백 추출을 연동해 DOM XSS 차단과 함께 총평 출력을 복원함. 또한 `CritiqueBlockItem`의 `code_block` 래퍼에 명시적 `critique-code-block` 클래스를 부여해 `html2canvas` 환경의 `:has()` 미지원 위험을 제거하고, `PRINT_REPORT_CSS` 및 `CritiqueDocumentModal` `@media print`에 `.critique-code-block`(`#f3f4f6 !important` 배경·`#e5e7eb !important` 테두리·`#111827 !important` 텍스트) 및 `pre` 다크 잉크 규칙을 분리 적용해 흑백 역전을 차단함(`TC-CRT-22`).
+  - **회귀 테스트 결과**: `node --test tests/frontend/critiqueExportTemplate.test.mjs` (`4 passed`), `node --test tests/frontend/*.test.mjs` (`55 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-11] `usePhotoDetail` 단일 `AbortController` 공유로 다중 비평 자가 중단/오취소 + `CritiqueView` 삭제 캐시 미무효화 + `list_critiques([])` 필터 무시
 - **현재 상태**: 🟡 OPEN

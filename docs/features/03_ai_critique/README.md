@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `21/23 (91%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `22/23 (96%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,14 +46,13 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-09 (P1) 해결 완료` (`unipercept_runtime.py` `_has_cached_model_snapshot` 신설로 전역 `~/.cache/huggingface/hub` 검사 제거 및 `try_to_load_from_cache(model_id, "config.json")` 기반 모델별 스냅샷 실존·`_CACHED_NO_EXIST` 배제 검증, `_load_components_with_kwargs` 분리 및 불완전 캐시 시 원격 `repo_id` 자동 재시도 적용; `TC-CRT-21` 포함 `pytest` `27 passed`, 전체 `224 passed`)
-- **잔여 미해결 결함 (`DEFECT-10~11`, `🟡 OPEN`)**:
-  - `DEFECT-10` (`P1`): [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx#L62-L73)·[`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L136-L143) PDF 한 줄 총평 영구 누락 및 코드 블록 흑백 역전.
+- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-10 (P1) 해결 완료` (`critiquePrintTemplate.ts` `generatePrintHtml`에 `summary?: string | null` 및 `escapeHtml` 기반 `.executive-summary` 매스트헤드 총평 블록 신설, `useCritiqueDocumentModal.ts` `mastheadSummary.summary` 전달 및 `critiqueExporter.ts` `extractExecutiveSummary` 폴백 연동, `CritiqueBlockItem.tsx` `critique-code-block` 클래스 부여 및 `PRINT_REPORT_CSS`/`CritiqueDocumentModal` `@media print` 라이트 배경 `#f3f4f6 !important`·테두리 `#e5e7eb !important`·다크 잉크 `#111827 !important` 교정; `TC-CRT-22` 4종 포함 `node --test tests/frontend/*.test.mjs` `55 passed`, `npx tsc --noEmit && npm run build` `PASS`)
+- **잔여 미해결 결함 (`DEFECT-11`, `🟡 OPEN`)**:
   - `DEFECT-11` (`P1`): [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258)·[`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39)·[`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447) 다중 비평 자가 중단/오취소, `photoDetail` 캐시 미무효화 및 `list_critiques([])` 필터 무시.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_refactor_06_hygiene.py -v` (`27 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`224 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`51 passed`)
+  - `node --test tests/frontend/critiqueExportTemplate.test.mjs` (`4 passed`)
+  - `node --test tests/frontend/*.test.mjs` (`55 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`224 passed`, 직전 `DEFECT-09` 검증)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - P1 티켓 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-10 티켓 해결해줘"` (해결 내역은 [`verification.md`](./verification.md) 참조).
+  - P1 티켓 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-11 티켓 해결해줘"` (해결 내역은 [`verification.md`](./verification.md) 참조).

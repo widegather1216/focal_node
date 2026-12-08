@@ -48,14 +48,14 @@ flowchart TD
 - **Frontend / Client (`src/`)**:
   - `[기존]` [`critique.ts`](../../../src/types/critique.ts): `CritiqueItem`(4종 점수, `critique_en`), `CritiqueResponse`/`Cancel`/`Delete` 응답 타입
   - `[기존]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성 탭(비평 `['critiques']` prefix / 갤러리) 기반 사진 목록 캐시 추출 유틸
-  - `[기존]` [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts): 마크다운 AST 블록 파서, 6-Way 스코어보드 추출 및 텍스트 정제 유틸 (214줄)
+  - `[기존]` [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts): 마크다운 AST 블록 파서, 6-Way 스코어보드/한 줄 총평 추출 및 텍스트 정제 유틸 (243줄)
   - `[기존]` [`critiqueParser.tsx`](../../../src/utils/critiqueParser.tsx): 인라인 마크다운 강조 렌더러 및 AST 파서 재노출 모듈 (65줄 경량화)
-  - `[기존]` [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts): XSS 이스케이프 HTML 인쇄 템플릿 및 Markdown 내보내기 직렬화 (296줄)
+  - `[기존]` [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts): XSS 이스케이프 HTML 인쇄 템플릿(총평·코드 블록 라이트 스타일 포함) 및 Markdown 내보내기 직렬화 (346줄)
   - `[기존]` [`critiqueExportHelpers.ts`](../../../src/utils/critiqueExportHelpers.ts): Tauri 저장 다이얼로그/IPC, 이미지 디코딩 대기 및 A4 캔버스 PDF 슬라이싱 (162줄)
-  - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션 (222줄 경량화)
+  - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션 (232줄 경량화)
   - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석(`resolveCritiqueToastViewState`), 복구 폴링(`pollAndRecoverCritiqueWith`) 및 중단 복구(`recoverInterruptedCritique`) 순수 헬퍼
   - `[기존]` [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts): 단일 타이머 체인·`inFlight`/`visibility` 가드 통합 비평 상태 Polling & 복구 훅
-  - `[기존]` [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts): 문서 뷰어 모달 상태·단축키·내보내기/팝아웃 오케스트레이션 훅 (298줄)
+  - `[기존]` [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts): 문서 뷰어 모달 상태·단축키·내보내기/팝아웃 오케스트레이션 훅 (300줄)
   - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 상태, 비평 요청/취소/삭제 및 재분석 제어 훅 (285줄 경량화)
   - `[기존]` [`usePhotoDetailQuery.ts`](../../../src/hooks/usePhotoDetailQuery.ts): 단일 사진 상세 정보 TanStack Query 훅 (순환 참조 해소)
   - `[기존]` [`useModalZoomPan.ts`](../../../src/hooks/useModalZoomPan.ts): 모달 캔버스 휠 확대/축소 및 드래그 패닝 제어 훅
