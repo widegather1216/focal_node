@@ -325,3 +325,70 @@ def test_critique_status_manager_normalized_fields():
     assert status["iqa_score"] == 86.0
     assert status["ista_score"] == 88.5
     assert status["critique_en"] == "English critique"
+
+
+def test_defect_08_non_finite_scores_sanitized_for_db_and_json_response(db_session):
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    NaN/Inf/'nan'/'inf'/bool and 400-digit overflow scores must coerce to None
+    instead of polluting SQLite or crashing Starlette JSONResponse with 500.
+    """
+    from fastapi.testclient import TestClient
+    import models
+    from main import app
+    from database import get_db
+    from services.ai_parser import parse_scoreboard_scores
+    from services.critique_db_helpers import extract_score_floats, save_critique_with_session
+
+    extracted = extract_score_floats(
+        {"overall": float("nan"), "iaa": float("inf"), "iqa": "-inf", "ista": True},
+        None,
+    )
+    assert extracted == (None, None, None, None)
+
+    huge_digits = "9" * 400
+    parsed = parse_scoreboard_scores(
+        f"[6-Way 앙상블 비평 스코어보드]\n- 최종 종합 평점: {huge_digits}점\n- 미학 및 구도 (IAA): 85점\n"
+    )
+    assert parsed["overall"] is None
+    assert parsed["iaa"] == 85.0
+
+    photo_id = "test_defect_08_json_photo"
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/test",
+            file_name="json_safe.jpg",
+            file_path="/test/json_safe.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.commit()
+
+    save_critique_with_session(
+        lambda: db_session,
+        photo_id,
+        "비유한 점수 방어 테스트 본문",
+        "2026-12-08T12:00:00+00:00",
+        scores_dict={"overall": float("nan"), "iaa": float("inf"), "iqa": float("-inf"), "ista": 84.0},
+        raw_en=None,
+    )
+
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    try:
+        with TestClient(app) as client:
+            resp = client.get("/api/chat/critiques")
+            assert resp.status_code == 200
+            items = [item for item in resp.json() if item["photo_id"] == photo_id]
+            assert len(items) == 1
+            assert items[0]["overall_score"] is None
+            assert items[0]["iaa_score"] is None
+            assert items[0]["iqa_score"] is None
+            assert items[0]["ista_score"] == 84.0
+    finally:
+        app.dependency_overrides.clear()

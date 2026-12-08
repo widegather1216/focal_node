@@ -1,6 +1,7 @@
 """Parsers for structured critique scoreboards and Gemma JSON outputs."""
 
 import json
+import math
 import re
 
 from services.critique_prompts import (
@@ -59,9 +60,10 @@ def _extract_float_score(pattern: str | re.Pattern[str], text: str) -> float | N
     if not match:
         return None
     try:
-        return float(match.group(1))
+        parsed_score = float(match.group(1))
     except (ValueError, TypeError):
         return None
+    return parsed_score if math.isfinite(parsed_score) else None
 
 
 def _extract_metric_from_lines(pattern: re.Pattern[str], lines: list[str]) -> float | None:

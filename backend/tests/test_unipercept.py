@@ -649,6 +649,236 @@ def test_defect_03_load_model_locked_calls_eval(monkeypatch):
     adapter.unload_model()
 
 
+def test_defect_08_load_unipercept_components_raises_when_tokenizer_missing(monkeypatch):
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    Missing or failing AutoTokenizer must raise RuntimeError immediately without
+    silently returning tokenizer=None or allocating the 28GB AutoModel.
+    """
+    import transformers
+    from services.unipercept_runtime import load_unipercept_components
+
+    model_load_calls = []
+    monkeypatch.setattr(
+        transformers.AutoTokenizer,
+        "from_pretrained",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("Missing tokenizer.json")),
+    )
+    monkeypatch.setattr(
+        transformers.AutoProcessor,
+        "from_pretrained",
+        lambda *a, **kw: None,
+    )
+    class DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    monkeypatch.setattr(
+        transformers.AutoModel,
+        "from_pretrained",
+        lambda *a, **kw: model_load_calls.append(1) or DummyModel(),
+    )
+
+    with pytest.raises(RuntimeError, match="tokenizer"):
+        load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+
+    assert model_load_calls == [], "AutoModel must not be allocated when AutoTokenizer fails"
+
+
+def test_defect_08_compute_official_vr_score_raises_when_model_or_tokenizer_missing():
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    compute_official_vr_score must raise RuntimeError instead of returning fake 70.0
+    when model or tokenizer is missing.
+    """
+    adapter = UniPerceptAdapter()
+    adapter.model = None
+    adapter.tokenizer = None
+
+    with pytest.raises(RuntimeError):
+        adapter.compute_official_vr_score(None, "aesthetics")
+
+    adapter.model = object()
+    adapter.tokenizer = None
+
+    with pytest.raises(RuntimeError):
+        adapter.compute_official_vr_score(None, "aesthetics")
+
+
+def test_defect_08_vr_domain_failure_thresholds_and_partial_fallback(monkeypatch):
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    - 2/3 or 3/3 VR domain failures must raise RuntimeError (aborting immediately on 2nd failure).
+    - 1/3 single-domain exception may still fall back to 70.0 while preserving the 2 real scores.
+    """
+    import os
+
+    test_img = os.path.abspath("backend/tests/fixtures/test_scenic.jpg")
+    adapter = UniPerceptAdapter()
+    adapter.model = type("DummyModel", (), {"chat": lambda *a, **kw: "ok"})()
+    adapter.tokenizer = object()
+    monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda pil_img, **kw: None)
+
+    # Case 1: 3/3 failure (e.g. tokenizer broken / model error) -> fails fast at 2nd domain
+    calls_all_fail = []
+
+    def fail_all(pv, desc, **kw):
+        calls_all_fail.append(desc)
+        raise RuntimeError(f"VR failure in {desc}")
+
+    monkeypatch.setattr(adapter, "compute_official_vr_score", fail_all)
+    with pytest.raises(RuntimeError, match="VR scoring failed"):
+        adapter.generate_vr_scores(test_img)
+    assert len(calls_all_fail) == 2
+
+    # Case 2: 2/3 failure -> raises RuntimeError
+    def fail_two(pv, desc, **kw):
+        if desc in ("aesthetics", "quality"):
+            raise RuntimeError(f"VR failure in {desc}")
+        return 84.0
+
+    monkeypatch.setattr(adapter, "compute_official_vr_score", fail_two)
+    with pytest.raises(RuntimeError, match="VR scoring failed"):
+        adapter.generate_vr_scores(test_img)
+
+    # Case 3: 1/3 partial failure -> preserves 2 real scores with 70.0 for the failed domain
+    def fail_one(pv, desc, **kw):
+        if desc == "quality":
+            raise RuntimeError("Transient IQA failure")
+        return 90.0 if desc == "aesthetics" else 80.0
+
+    monkeypatch.setattr(adapter, "compute_official_vr_score", fail_one)
+    partial_res = adapter.generate_vr_scores(test_img)
+    assert partial_res["iaa"] == 90.0
+    assert partial_res["iqa"] == 70.0
+    assert partial_res["ista"] == 80.0
+
+
+def test_defect_08_non_finite_vr_scores_rejected_without_nan_crash(monkeypatch):
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    NaN, Inf, -Inf, or bool/None VR scores must raise RuntimeError (NonFiniteScoreError,
+    never ValueError that ChatService maps to 404) instead of crashing with
+    'cannot convert float NaN to integer' or falling back to 70.0.
+    """
+    import os
+    import torch
+
+    test_img = os.path.abspath("backend/tests/fixtures/test_scenic.jpg")
+    adapter = UniPerceptAdapter()
+    adapter.model = type("DummyModel", (), {"chat": lambda *a, **kw: "ok"})()
+    adapter.tokenizer = object()
+    monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda pil_img, **kw: None)
+
+    for bad_val in (float("nan"), float("inf"), float("-inf"), True, None):
+        monkeypatch.setattr(
+            adapter,
+            "compute_official_vr_score",
+            lambda pv, desc, val=bad_val, **kw: val if desc == "aesthetics" else 85.0,
+        )
+        with pytest.raises(RuntimeError) as exc_info:
+            adapter.generate_vr_scores(test_img)
+        assert not isinstance(exc_info.value, ValueError)
+
+    # Also verify real compute_official_vr_score clears MPS cache when _compute_expected_vr_score produces NaN
+    real_adapter = UniPerceptAdapter()
+    clear_calls = []
+    monkeypatch.setattr("services.unipercept_adapter.clear_mps_cache", lambda synchronize=False: clear_calls.append(synchronize))
+    monkeypatch.setattr(real_adapter, "_resolve_conversation_template", lambda model: None)
+    monkeypatch.setattr(real_adapter, "_build_vr_score_query", lambda desc, tpl, model, np: "q")
+    monkeypatch.setattr(real_adapter, "_inject_visual_embeddings", lambda ids, pv: torch.zeros((1, 2, 4)))
+    monkeypatch.setattr(real_adapter, "_compute_expected_vr_score", lambda logits: float("nan"))
+    real_adapter.device = "cpu"
+    real_adapter.tokenizer = type(
+        "MockTok",
+        (),
+        {"__call__": lambda self, q, return_tensors="pt": {"input_ids": torch.ones((1, 2), dtype=torch.long), "attention_mask": torch.ones((1, 2), dtype=torch.long)}},
+    )()
+    real_adapter.model = type(
+        "MockLMWrapper",
+        (),
+        {"language_model": lambda self=None, **kw: type("Out", (), {"logits": torch.zeros((1, 2, 10))})()},
+    )()
+
+    with pytest.raises(RuntimeError) as exc_info:
+        real_adapter.compute_official_vr_score(torch.zeros((1, 3, 448, 448)), "aesthetics")
+    assert not isinstance(exc_info.value, ValueError)
+    assert len(clear_calls) >= 1
+
+
+@pytest.mark.asyncio
+async def test_defect_08_missing_tokenizer_triggers_gemma_fallback_and_blocks_fake_70(monkeypatch, db_session):
+    """
+    DEFECT-08 / TC-CRT-20 (Red/Green):
+    When UniPercept runs with tokenizer=None, VR scoring must raise RuntimeError so
+    ChatService autonomously falls back to Gemma 4 instead of storing fake 70/70/70/70.
+    """
+    import os
+    from contextlib import contextmanager
+    import models
+    import schemas
+    from services.chat_service import ChatService
+
+    photo_id = "test_defect_08_fallback_img"
+    test_img_path = os.path.abspath("backend/tests/fixtures/test_scenic.jpg")
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir=os.path.dirname(test_img_path),
+            file_path=test_img_path,
+            file_name="test_scenic.jpg",
+            file_size=1000,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.commit()
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    adapter = UniPerceptAdapter()
+    adapter.model = type("BrokenUniModel", (), {"chat": lambda *a, **kw: "Dummy VQA anchor"})()
+    adapter.tokenizer = None
+    monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda pil_img, **kw: None)
+
+    class FallbackGemma:
+        def generate_perceptual_critique(self, *args, **kwargs):
+            return "Fake 70 perceptual critique should NOT be called"
+
+        def generate_deep_critique(self, *args, **kwargs):
+            return "Gemma 4 자율 폴백 비평"
+
+        def format_and_structure_critique(self, text, *args, **kwargs):
+            return (
+                "> **한 줄 총평**: VR 실패에 따른 Gemma 4 자율 폴백 비평입니다.\n\n"
+                "## 1. [시각적 미학 및 EXIF 광학 진단]\n- 안정적인 구도입니다."
+            )
+
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: adapter)
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: FallbackGemma())
+
+    result = await ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_id, engine="unipercept"))
+    assert result["status"] == "completed"
+    assert "Gemma 4 자율 폴백" in result["critique"]
+    assert result["overall_score"] is None
+    assert result["iaa_score"] is None
+    assert result["iqa_score"] is None
+    assert result["ista_score"] is None
+
+    ai = db_session.query(models.AIAnalysis).filter(models.AIAnalysis.image_id == photo_id).first()
+    assert ai is not None
+    assert ai.overall_score is None
+    assert ai.iaa_score is None
+
+
+
 
 
 

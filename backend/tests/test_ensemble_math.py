@@ -112,3 +112,21 @@ class TestEnsembleMath:
         # Extreme lower bound clamping
         score_lower = calculate_overall_vr_score(-20.0, -10.0, 0.0, f_number=1.4, iso=100)
         assert score_lower == 0
+
+    def test_non_finite_scores_raise_and_non_finite_exif_falls_back_to_mode_d(self):
+        for bad_val in (float("nan"), float("inf"), float("-inf"), True):
+            with pytest.raises(ValueError):
+                calculate_overall_vr_score(bad_val, 80.0, 80.0)
+            with pytest.raises(ValueError):
+                calculate_overall_vr_score(80.0, bad_val, 80.0)
+            with pytest.raises(ValueError):
+                calculate_overall_vr_score(80.0, 80.0, bad_val)
+            with pytest.raises(ValueError):
+                calculate_aesthetic_bonus(bad_val, 70.0)
+            with pytest.raises(ValueError):
+                calculate_aesthetic_bonus(80.0, bad_val)
+
+        # Non-finite EXIF optics must safely fall back to Mode D without misclassifying as Mode B/C
+        assert resolve_perceptual_weights(f_number=float("inf"), iso=float("nan")) == (0.55, 0.30, 0.15)
+        assert resolve_perceptual_weights(f_number=float("nan"), iso=float("inf")) == (0.55, 0.30, 0.15)
+        assert resolve_perceptual_weights(f_number=True, iso=False) == (0.55, 0.30, 0.15)

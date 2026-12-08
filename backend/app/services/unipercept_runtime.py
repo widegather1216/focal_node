@@ -36,15 +36,17 @@ def resolve_unipercept_model_source() -> tuple[str, bool]:
 def _load_optional_aux_components(
     model_id: str,
     extra_kwargs: Dict[str, Any],
-) -> tuple[Optional[Any], Optional[Any]]:
+) -> tuple[Any, Optional[Any]]:
     from transformers import AutoProcessor, AutoTokenizer
 
-    tokenizer = None
-    processor = None
     try:
         tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
     except Exception as tok_err:
-        print(f"[UniPerceptAdapter] AutoTokenizer load warning: {tok_err}", flush=True)
+        raise RuntimeError(f"UniPercept tokenizer failed to load for '{model_id}': {tok_err}") from tok_err
+    if tokenizer is None:
+        raise RuntimeError(f"UniPercept tokenizer returned None for '{model_id}'.")
+
+    processor = None
     try:
         processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
     except Exception as proc_err:
@@ -52,34 +54,42 @@ def _load_optional_aux_components(
     return tokenizer, processor
 
 
-def _load_fallback_unipercept(model_id: str, device: str, extra_kwargs: Dict[str, Any]) -> tuple[Any, Optional[Any], Optional[Any], Any]:
+def _load_fallback_unipercept(model_id: str, device: str, extra_kwargs: Dict[str, Any]) -> tuple[Any, Any, Optional[Any], Any]:
     import torch
     from transformers import AutoModel, AutoTokenizer
+
+    # Load required tokenizer before allocating model weights so missing tokenizers fail fast.
+    try:
+        tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
+    except Exception as tok_err:
+        raise RuntimeError(f"UniPercept fallback tokenizer failed to load for '{model_id}': {tok_err}") from tok_err
+    if tokenizer is None:
+        raise RuntimeError(f"UniPercept fallback tokenizer returned None for '{model_id}'.")
 
     loaded_model = AutoModel.from_pretrained(model_id, torch_dtype=torch.float32, trust_remote_code=True, **extra_kwargs).to(device)
     if hasattr(loaded_model, "eval"):
         loaded_model.eval()
-    tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
     print("[UniPerceptAdapter] UniPercept Fallback Model loaded successfully.", flush=True)
     return loaded_model, tokenizer, None, torch.float32
 
 
 def load_unipercept_components(
     model_id: str, device: str, preferred_dtype: Any, is_local_path: bool,
-) -> tuple[Any, Optional[Any], Optional[Any], Any]:
+) -> tuple[Any, Any, Optional[Any], Any]:
     """Loads UniPercept model/tokenizer/processor in eval mode with float32 fallback."""
     from transformers import AutoModel
 
     patch_transformers_tied_weights()
     has_hf_cache = os.path.exists(os.path.expanduser("~/.cache/huggingface/hub"))
     extra_kwargs: Dict[str, Any] = {"local_files_only": True} if (is_local_path or has_hf_cache) else {}
+    # Validate required tokenizer before allocating 28GB model weights.
+    tokenizer, processor = _load_optional_aux_components(model_id, extra_kwargs)
     try:
         loaded_model = AutoModel.from_pretrained(
             model_id, torch_dtype=preferred_dtype, trust_remote_code=True, low_cpu_mem_usage=True, **extra_kwargs,
         ).to(device)
         if hasattr(loaded_model, "eval"):
             loaded_model.eval()
-        tokenizer, processor = _load_optional_aux_components(model_id, extra_kwargs)
         print("[UniPerceptAdapter] UniPercept Model loaded successfully.", flush=True)
         return loaded_model, tokenizer, processor, preferred_dtype
     except Exception as primary_err:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import os
 import threading
 import time
@@ -29,6 +30,7 @@ from services.base_model import (
 )
 from services.critique_status import invoke_with_optional_kwargs
 from services.scoring import (
+    _coerce_finite_optic,
     calculate_aesthetic_bonus,
     calculate_overall_vr_score,
     resolve_perceptual_weights,
@@ -54,13 +56,25 @@ def _get_loaded_gemma_peer() -> Optional[BaseKeepAliveModel]:
     return getattr(ai_factory_mod, "_gemma_adapter", None) if ai_factory_mod is not None else None
 
 
+class NonFiniteScoreError(RuntimeError):
+    """Raised when VR logit expectation yields NaN, Inf, or non-numeric output."""
+
+
 def _coerce_optional_float(value: Any) -> Optional[float]:
-    if value is None:
-        return None
+    return _coerce_finite_optic(value)
+
+
+def _validate_vr_domain_score(raw_score: Any, label: str) -> float:
+    """Validates a domain VR score is a finite real number and rounds to 2 decimals."""
+    if raw_score is None or isinstance(raw_score, bool):
+        raise NonFiniteScoreError(f"Invalid non-numeric VR score for {label}: {raw_score!r}")
     try:
-        return float(value)
-    except (ValueError, TypeError):
-        return None
+        numeric_score = float(raw_score)
+    except (TypeError, ValueError) as err:
+        raise NonFiniteScoreError(f"Invalid VR score for {label}: {raw_score!r}") from err
+    if not math.isfinite(numeric_score):
+        raise NonFiniteScoreError(f"Non-finite VR score for {label}: {raw_score!r}")
+    return round(numeric_score, 2)
 
 
 class UniPerceptAdapter(BaseKeepAliveModel):
@@ -225,7 +239,32 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         if needs_weight_refresh:
             self._cached_weight_tensor = torch.tensor(list(range(101))).to(device=self.device, dtype=output_logits.dtype)
         score = torch.softmax(output_logits, -1) @ self._cached_weight_tensor
-        return float(score.item())
+        final_score = float(score.item())
+        if not math.isfinite(final_score):
+            raise NonFiniteScoreError(f"Non-finite expected VR score from logits: {final_score!r}")
+        return final_score
+
+    def _run_vr_forward_pass(self, desc: str, pixel_values: Any) -> float:
+        import torch
+
+        num_patches = pixel_values.shape[0] if pixel_values is not None else 1
+        template = self._resolve_conversation_template(self.model)
+        query = self._build_vr_score_query(desc, template, self.model, num_patches)
+        model_inputs = self.tokenizer(query, return_tensors="pt")
+        input_ids = model_inputs["input_ids"].to(self.device)
+        attention_mask = model_inputs["attention_mask"].to(self.device)
+        input_embeds = None
+        outputs = None
+        try:
+            with torch.inference_mode():
+                input_embeds = self._inject_visual_embeddings(input_ids, pixel_values)
+                outputs = self.model.language_model(
+                    inputs_embeds=input_embeds, attention_mask=attention_mask, return_dict=True
+                )
+                return self._compute_expected_vr_score(outputs.logits)
+        finally:
+            del model_inputs, input_ids, attention_mask, input_embeds, outputs
+            clear_mps_cache(synchronize=False)
 
     def compute_official_vr_score(
         self,
@@ -235,29 +274,16 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         run_id: Optional[int] = None,
     ) -> float:
         """Computes continuous score (0-100) via softmax expected value over AESTHETICS_TOKEN_LIST."""
-        import torch
         from services.critique_status import critique_status_manager
 
         with GPU_LOCK:
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=run_id)
             if self.model is None or self.tokenizer is None:
-                return 70.0
-
-            num_patches = pixel_values.shape[0] if pixel_values is not None else 1
-            template = self._resolve_conversation_template(self.model)
-            query = self._build_vr_score_query(desc, template, self.model, num_patches)
-            model_inputs = self.tokenizer(query, return_tensors="pt")
-            input_ids = model_inputs["input_ids"].to(self.device)
-            attention_mask = model_inputs["attention_mask"].to(self.device)
-
-            with torch.inference_mode():
-                input_embeds = self._inject_visual_embeddings(input_ids, pixel_values)
-                outputs = self.model.language_model(inputs_embeds=input_embeds, attention_mask=attention_mask, return_dict=True)
-                final_score = self._compute_expected_vr_score(outputs.logits)
-
-            del model_inputs, input_ids, attention_mask, input_embeds, outputs
-            clear_mps_cache(synchronize=False)
+                raise RuntimeError("UniPercept model/tokenizer is not loaded for VR scoring.")
+            final_score = self._run_vr_forward_pass(desc, pixel_values)
+            if not math.isfinite(final_score):
+                raise NonFiniteScoreError(f"Non-finite VR score for '{desc}': {final_score!r}")
             return final_score
 
     @staticmethod
@@ -326,49 +352,49 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     ) -> int:
         return calculate_overall_vr_score(iaa=iaa, iqa=iqa, ista=ista, f_number=f_number, iso=iso)
 
+    @staticmethod
+    def _report_vr_domain_progress(
+        photo_id: Optional[str], run_id: Optional[int], step_idx: int, label: str, progress_pct: int,
+    ) -> None:
+        if not photo_id:
+            return
+        from services.critique_status import critique_status_manager
+
+        critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        critique_status_manager.update(
+            photo_id, 1, 4, f"[{step_idx}/3] {label} 계산 중...", progress_pct, run_id=run_id
+        )
+
     def _compute_single_vr_domain_score(
-        self,
-        pixel_values: Any,
-        desc: str,
-        label: str,
-        step_idx: int,
-        progress_pct: int,
-        photo_id: Optional[str],
-        run_id: Optional[int] = None,
-    ) -> tuple[float, float]:
-        from services.critique_status import CritiqueCancelledException, critique_status_manager
+        self, pixel_values: Any, desc: str, label: str, step_idx: int, progress_pct: int,
+        photo_id: Optional[str], run_id: Optional[int] = None,
+    ) -> tuple[float, float, Optional[str]]:
+        from services.critique_status import CritiqueCancelledException
 
-        if photo_id:
-            critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-            critique_status_manager.update(
-                photo_id, 1, 4, f"[{step_idx}/3] {label} 계산 중...", progress_pct, run_id=run_id
-            )
-
+        self._report_vr_domain_progress(photo_id, run_id, step_idx, label, progress_pct)
         print(f"[UniPercept] ⏱️ [VR Step {step_idx}/3] {label} 계산 시작...", flush=True)
         started_at = time.time()
+        failed_reason: Optional[str] = None
         try:
             raw_score = invoke_with_optional_kwargs(
-                self.compute_official_vr_score,
-                pixel_values,
-                desc,
+                self.compute_official_vr_score, pixel_values, desc,
                 optional_kwargs={"photo_id": photo_id, "run_id": run_id},
             )
-            score_val = round(raw_score, 2)
-        except CritiqueCancelledException:
+        except (CritiqueCancelledException, NonFiniteScoreError):
             raise
         except Exception as vr_err:
-            print(f"[UniPercept] ⚠️ [VR Step {step_idx}/3] {label} 오류 ({vr_err}), 70.0 폴백", flush=True)
+            failed_reason = str(vr_err)
+            print(f"[UniPercept] ⚠️ [VR Step {step_idx}/3] {label} 오류 ({vr_err}), 70.0 부분 폴백", flush=True)
             score_val = 70.0
+        else:
+            score_val = _validate_vr_domain_score(raw_score, label)
 
         elapsed = time.time() - started_at
         print(f"[UniPercept] ✅ [VR Step {step_idx}/3] {label} 완료 ➔ {score_val}점 (소요시간: {elapsed:.2f}초)", flush=True)
-        return score_val, elapsed
+        return score_val, elapsed, failed_reason
 
     def _run_vr_domains(
-        self,
-        pixel_values: Any,
-        photo_id: Optional[str],
-        run_id: Optional[int] = None,
+        self, pixel_values: Any, photo_id: Optional[str], run_id: Optional[int] = None,
     ) -> tuple[dict[str, float], dict[str, float]]:
         domains = (
             ("iaa", "aesthetics", "미학 점수 (IAA)", 1, 12),
@@ -377,12 +403,20 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         )
         scores: dict[str, float] = {}
         timings: dict[str, float] = {}
+        failed_domains: list[str] = []
         for key, desc, label, step_idx, progress_pct in domains:
-            score_val, elapsed = self._compute_single_vr_domain_score(
+            score_val, elapsed, failed_reason = self._compute_single_vr_domain_score(
                 pixel_values, desc, label, step_idx, progress_pct, photo_id, run_id=run_id
             )
             scores[key] = score_val
             timings[key] = elapsed
+            if failed_reason is None:
+                continue
+            failed_domains.append(f"{key}: {failed_reason}")
+            if len(failed_domains) >= 2:
+                raise RuntimeError(
+                    f"UniPercept VR scoring failed for {len(failed_domains)}/3 domains ({'; '.join(failed_domains)})"
+                )
         return scores, timings
 
     def _assemble_vr_result(
@@ -391,9 +425,12 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     ) -> Dict[str, Any]:
         eff_f = _coerce_optional_float(f_number if f_number is not None else (metadata or {}).get("f_number"))
         eff_iso = _coerce_optional_float(iso if iso is not None else (metadata or {}).get("iso"))
-        overall_val = self._calculate_overall_vr_score(
-            scores.get("iaa", 70.0), scores.get("iqa", 70.0), scores.get("ista", 70.0), f_number=eff_f, iso=eff_iso,
-        )
+        try:
+            overall_val = self._calculate_overall_vr_score(
+                scores["iaa"], scores["iqa"], scores["ista"], f_number=eff_f, iso=eff_iso,
+            )
+        except ValueError as score_err:
+            raise NonFiniteScoreError(f"Failed to compute overall VR score: {score_err}") from score_err
         total_elapsed = time.time() - started_at
         raw_vr = f"IAA: {scores['iaa']}, IQA: {scores['iqa']}, ISTA: {scores['ista']} -> Overall: {overall_val}"
         print(f"[UniPercept] 📊 [VR 모드 종료] {raw_vr} ({total_elapsed:.2f}초)", flush=True)
@@ -401,6 +438,12 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             "overall": overall_val, "iaa": scores["iaa"], "iqa": scores["iqa"], "ista": scores["ista"],
             "raw_vr_text": raw_vr, "timings": timings, "total_elapsed": total_elapsed,
         }
+
+    def _validate_vr_inputs(self, image_path: str, pil_img: Any) -> None:
+        if self.model is None:
+            raise RuntimeError("UniPercept model is not loaded for VR scoring.")
+        if pil_img is None and not os.path.exists(image_path) and not hasattr(self.model, "chat"):
+            raise FileNotFoundError(f"Image not found at path: {image_path}")
 
     def generate_vr_scores(
         self, image_path: str, metadata: Optional[Dict[str, Any]] = None, photo_id: Optional[str] = None,
@@ -415,8 +458,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         self._acquire_model_for_request(photo_id, run_id=effective_run_id)
         should_release_pixels = False
         try:
-            if (pil_img is None and not os.path.exists(image_path) and not hasattr(self.model, "chat")) or self.model is None:
-                return {"overall": 70, "iaa": 70, "iqa": 70, "ista": 70, "raw_vr_text": ""}
+            self._validate_vr_inputs(image_path, pil_img)
             started_at = time.time()
             print("[UniPercept] 🚀 [VR 모드 시작] 3단계 정밀 지각 점수 산출 파이프라인 가동...", flush=True)
             pil_img = pil_img if pil_img is not None else self._safe_load_pil_image(image_path)

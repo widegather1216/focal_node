@@ -1,18 +1,20 @@
 """Database lookup, score normalization, and persistence helpers for critique service."""
 
 import datetime
+import math
 from typing import Any, Callable, Dict, List, Optional
 
 from repositories.photo_repository import PhotoRepository
 
 
 def _coerce_score_float(score_val: Any) -> Optional[float]:
-    if score_val is None or score_val == "":
+    if score_val is None or score_val == "" or isinstance(score_val, bool):
         return None
     try:
-        return float(score_val)
+        numeric = float(score_val)
     except (ValueError, TypeError):
         return None
+    return numeric if math.isfinite(numeric) else None
 
 
 def extract_score_floats(
