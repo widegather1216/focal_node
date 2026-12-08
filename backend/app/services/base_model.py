@@ -88,13 +88,21 @@ class BaseKeepAliveModel:
             self.timer_thread = threading.Thread(target=self._keep_alive_loop, daemon=True)
             self.timer_thread.start()
 
+    def _has_loaded_components_locked(self) -> bool:
+        """Returns True if any model, processor, or tokenizer component remains in memory."""
+        return (
+            self.model is not None
+            or self.processor is not None
+            or self.tokenizer is not None
+        )
+
     def _keep_alive_loop(self):
         while True:
             time.sleep(5)
             with self.lock:
                 if self.active_requests > 0:
                     continue
-                if self.model is None:
+                if not self._has_loaded_components_locked():
                     self.timer_active = False
                     break
                 elapsed = time.time() - self.last_used_time
@@ -103,13 +111,13 @@ class BaseKeepAliveModel:
 
             with GPU_LOCK:
                 with self.lock:
-                    if self.active_requests == 0 and self.model is not None:
+                    if self.active_requests == 0 and self._has_loaded_components_locked():
                         elapsed = time.time() - self.last_used_time
                         if elapsed >= self.keep_alive_timeout:
                             print(f"[{self.model_name}] Keep-alive timeout reached ({self.keep_alive_timeout}s). Unloading model...", flush=True)
                             self._unload_model_locked()
                             break
-                    elif self.model is None:
+                    elif not self._has_loaded_components_locked():
                         self.timer_active = False
                         break
 
@@ -135,7 +143,7 @@ class BaseKeepAliveModel:
 
     def _defer_or_skip_unload_locked(self) -> bool:
         """Marks unload pending if requests are active; returns True if immediate unload must skip."""
-        if self.model is None:
+        if not self._has_loaded_components_locked():
             self.pending_unload = False
             return True
         if self.active_requests > 0:

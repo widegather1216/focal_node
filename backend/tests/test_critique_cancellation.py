@@ -375,5 +375,274 @@ def test_defect_02_full_ensemble_worker_thread_unloads_in_finally(monkeypatch):
     assert adapter._cached_preferential_ids is None
 
 
+def test_defect_04_cancelled_while_waiting_gpu_lock_prevents_12gb_load():
+    """
+    DEFECT-04 / TC-CRT-16 (Case 1):
+    If photo_id is cancelled while waiting on GPU_LOCK before _acquire_model_request
+    enters _load_model_locked(), GemmaAdapter must NOT load the 12GB model and must
+    raise CritiqueCancelledException immediately.
+    """
+    import threading
+    from services.base_model import GPU_LOCK
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect04_gpu_lock_wait"
+    critique_status_manager.reset(photo_id)
+
+    adapter = GemmaAdapter()
+    load_calls = []
+
+    def forbidden_load():
+        load_calls.append(1)
+        adapter.model = MagicMock(name="Gemma12GBModel")
+        adapter.processor = MagicMock(name="GemmaProcessor")
+
+    adapter._load_model_locked = forbidden_load
+
+    gpu_locked = threading.Event()
+    release_gpu = threading.Event()
+    worker_errors = []
+
+    def hold_gpu_then_cancel():
+        with GPU_LOCK:
+            gpu_locked.set()
+            release_gpu.wait(timeout=2.0)
+            critique_status_manager.request_cancel(photo_id)
+
+    def run_gemma():
+        try:
+            adapter.generate_perceptual_critique(
+                image_path="/fake/img.jpg",
+                perceptual_anchor="Balanced light.",
+                photo_id=photo_id,
+            )
+        except Exception as err:
+            worker_errors.append(err)
+
+    holder = threading.Thread(target=hold_gpu_then_cancel)
+    holder.start()
+    assert gpu_locked.wait(timeout=2.0)
+
+    worker = threading.Thread(target=run_gemma)
+    worker.start()
+
+    # Give worker a moment to pass initial check_cancelled and block on GPU_LOCK
+    import time
+    time.sleep(0.05)
+    release_gpu.set()
+
+    holder.join(timeout=2.0)
+    worker.join(timeout=2.0)
+
+    assert len(worker_errors) == 1
+    assert isinstance(worker_errors[0], CritiqueCancelledException)
+    assert len(load_calls) == 0, f"12GB Gemma loaded after cancel! load_calls={len(load_calls)}"
+    assert adapter.model is None
+    assert adapter.active_requests == 0
+
+
+def test_defect_04_cancelled_during_load_immediately_unloads_12gb():
+    """
+    DEFECT-04 / TC-CRT-16 (Case 2):
+    If user cancels while _load_model_locked() is loading the 12GB model,
+    GemmaAdapter must immediately unload self.model and self.processor before
+    raising CritiqueCancelledException so 12GB is never stranded in RAM.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect04_cancel_during_load"
+    critique_status_manager.reset(photo_id)
+
+    adapter = GemmaAdapter()
+
+    def slow_load_with_cancel():
+        critique_status_manager.request_cancel(photo_id)
+        adapter.model = MagicMock(name="Gemma12GBModel")
+        adapter.processor = MagicMock(name="GemmaProcessor")
+
+    adapter._load_model_locked = slow_load_with_cancel
+
+    with pytest.raises(CritiqueCancelledException):
+        adapter.generate_deep_critique("/fake/img.jpg", photo_id=photo_id)
+
+    assert adapter.model is None, "12GB Gemma model leaked in RAM after cancel during load!"
+    assert adapter.processor is None
+    assert adapter.active_requests == 0
+
+
+def test_defect_04_release_model_request_unloads_when_cancelled_without_pending_flag(monkeypatch):
+    """
+    DEFECT-04 / TC-CRT-16 (Case 3):
+    If photo_id is cancelled during inference without pending_unload having been set
+    (e.g., request_cancel arrived before unload_model or unload_model raced),
+    _release_model_request(photo_id) must still unload Gemma immediately instead of
+    retaining 12GB for the 60s keep-alive window.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect04_release_unloads"
+    critique_status_manager.reset(photo_id)
+
+    adapter = GemmaAdapter()
+    adapter.model = MagicMock(name="Gemma12GBModel")
+    mock_processor = MagicMock(name="GemmaProcessor")
+    mock_processor.tokenizer.apply_chat_template.return_value = "<prompt>"
+    adapter.processor = mock_processor
+    monkeypatch.setattr(adapter, "_load_model_locked", lambda: None)
+
+    def cancel_inside_generate(*args, **kwargs):
+        critique_status_manager.request_cancel(photo_id)
+        critique_status_manager.check_cancelled(photo_id)
+        return MagicMock(text="unreachable")
+
+    with patch("mlx_vlm.generate", side_effect=cancel_inside_generate):
+        with pytest.raises(CritiqueCancelledException):
+            adapter.generate_perceptual_critique(
+                image_path="/fake/img.jpg",
+                perceptual_anchor="Sharp detail.",
+                photo_id=photo_id,
+            )
+
+    assert adapter.model is None, "Gemma 12GB model remained in RAM after cancelled release!"
+    assert adapter.processor is None
+    assert adapter.active_requests == 0
+    assert adapter.pending_unload is False
+
+
+def test_defect_04_format_and_structure_cancelled_does_not_load_or_leak():
+    """
+    DEFECT-04 / TC-CRT-16 (Case 4):
+    Calling format_and_structure_critique for an already-cancelled photo_id must raise
+    CritiqueCancelledException without loading 12GB Gemma or leaving it in RAM.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect04_format_cancelled"
+    critique_status_manager.reset(photo_id)
+    critique_status_manager.request_cancel(photo_id)
+
+    adapter = GemmaAdapter()
+    load_calls = []
+
+    def forbidden_load():
+        load_calls.append(1)
+        adapter.model = MagicMock(name="Gemma12GBModel")
+        adapter.processor = MagicMock(name="GemmaProcessor")
+
+    adapter._load_model_locked = forbidden_load
+
+    with pytest.raises(CritiqueCancelledException):
+        adapter.format_and_structure_critique("Draft critique text longer than twenty chars.", photo_id=photo_id)
+
+    assert len(load_calls) == 0
+    assert adapter.model is None
+    assert adapter.active_requests == 0
+
+
+def test_defect_04_format_short_draft_still_honors_cancellation():
+    """
+    DEFECT-04 / TC-CRT-16 (Case 5 - Devil's Advocate):
+    Even when critique_draft is shorter than 20 chars, a cancelled photo_id must raise
+    CritiqueCancelledException rather than silently returning the draft early.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect04_short_draft_cancelled"
+    critique_status_manager.reset(photo_id)
+    critique_status_manager.request_cancel(photo_id)
+
+    adapter = GemmaAdapter()
+    with pytest.raises(CritiqueCancelledException):
+        adapter.format_and_structure_critique("short", photo_id=photo_id)
+
+
+def test_defect_04_cancelled_acquire_protects_concurrent_active_request_and_defers_unload():
+    """
+    DEFECT-04 / TC-CRT-16 (Case 6 - Devil's Advocate):
+    If Request A is active (active_requests == 1) and Request B is cancelled during
+    _load_model_locked(), GemmaAdapter must NOT destroy Request A's model immediately;
+    it must set pending_unload=True, raise CritiqueCancelledException for B, and unload
+    when Request A releases.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    active_photo = "test_defect04_active_a"
+    cancelled_photo = "test_defect04_cancelled_b"
+    critique_status_manager.reset(active_photo)
+    critique_status_manager.reset(cancelled_photo)
+
+    adapter = GemmaAdapter()
+    mock_model = MagicMock(name="Gemma12GBActive")
+    mock_processor = MagicMock(name="GemmaProcessorActive")
+
+    def normal_load():
+        adapter.model = mock_model
+        adapter.processor = mock_processor
+
+    adapter._load_model_locked = normal_load
+    adapter._acquire_model_request(active_photo)
+    assert adapter.active_requests == 1
+
+    def cancel_b_during_load():
+        critique_status_manager.request_cancel(cancelled_photo)
+
+    adapter._load_model_locked = cancel_b_during_load
+    with pytest.raises(CritiqueCancelledException):
+        adapter._acquire_model_request(cancelled_photo)
+
+    assert adapter.model is mock_model
+    assert adapter.processor is mock_processor
+    assert adapter.active_requests == 1
+    assert adapter.pending_unload is True
+
+    adapter._release_model_request(active_photo)
+    assert adapter.active_requests == 0
+    assert adapter.model is None
+    assert adapter.processor is None
+    assert adapter.pending_unload is False
+
+
+def test_defect_04_base_model_unloads_partial_components_and_preserves_deferred_unload(monkeypatch):
+    """
+    DEFECT-04 / TC-CRT-16 (Case 7 - Devil's Advocate):
+    1. BaseKeepAliveModel.unload_model() must clear leftover processor/tokenizer even if self.model is None.
+    2. Concurrent _acquire_model_request(None) while active_requests > 0 must preserve pending_unload=True.
+    """
+    from services.mlx_adapters import GemmaAdapter
+
+    adapter = GemmaAdapter()
+    adapter.model = None
+    adapter.processor = MagicMock(name="LeftoverProcessor")
+    adapter.tokenizer = MagicMock(name="LeftoverTokenizer")
+    adapter.unload_model()
+    assert adapter.processor is None
+    assert adapter.tokenizer is None
+
+    mock_model = MagicMock(name="Gemma12GB")
+    mock_processor = MagicMock(name="GemmaProcessor")
+    monkeypatch.setattr(
+        adapter,
+        "_load_model_locked",
+        lambda: setattr(adapter, "model", mock_model) or setattr(adapter, "processor", mock_processor),
+    )
+
+    adapter._acquire_model_request()
+    adapter.unload_model()
+    assert adapter.pending_unload is True
+
+    adapter._acquire_model_request()
+    assert adapter.active_requests == 2
+    assert adapter.pending_unload is True
+
+    adapter._release_model_request()
+    assert adapter.model is mock_model
+    adapter._release_model_request()
+    assert adapter.model is None
+    assert adapter.processor is None
+    assert adapter.pending_unload is False
+
+
+
+
 
 
