@@ -1,13 +1,11 @@
 import React, { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Loader2, Sparkles, X, ChevronRight } from 'lucide-react';
+import { AlertCircle, ChevronRight, Loader2, Sparkles, X, XCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../../store/useAppStore';
 import { CritiqueStatus } from '../../types/critique';
-import {
-  isTerminalCritiqueStatus,
-  useCritiqueStatusPolling,
-} from '../../hooks/useCritiqueStatusPolling';
+import { useCritiqueStatusPolling } from '../../hooks/useCritiqueStatusPolling';
+import { resolveCritiqueToastViewState } from '../../utils/critiqueStatusHelpers';
 
 export const GlobalCritiqueToast: React.FC = () => {
   const queryClient = useQueryClient();
@@ -64,14 +62,12 @@ export const GlobalCritiqueToast: React.FC = () => {
 
   if (!activeCritiqueJob) return null;
 
-  const currentMessage = status?.message || '비평 생성 진행 중';
-  const progress = status?.progress && status.progress > 0 ? status.progress : 5;
-  const isCompleted = status ? isTerminalCritiqueStatus(status) : false;
+  const toastView = resolveCritiqueToastViewState(status);
 
   const handleCloseOrCancel = async (e: React.MouseEvent) => {
     e.stopPropagation();
     clearDismissTimer();
-    if (!isCompleted && activeCritiqueJob?.photoId) {
+    if (!toastView.isTerminal && activeCritiqueJob?.photoId) {
       await cancelActiveCritique(activeCritiqueJob.photoId);
     } else {
       setActiveCritiqueJob(null);
@@ -120,35 +116,42 @@ export const GlobalCritiqueToast: React.FC = () => {
                 justifyContent: 'center',
                 flexShrink: 0
               }}>
-                {isCompleted ? (
+                {toastView.phase === 'completed' ? (
                   <Sparkles size={13} color="var(--accent-focal)" />
+                ) : toastView.phase === 'error' ? (
+                  <AlertCircle size={13} color="#ef4444" />
+                ) : toastView.phase === 'cancelled' ? (
+                  <XCircle size={13} color="var(--text-muted)" />
                 ) : (
                   <Loader2 size={13} color="var(--accent-focal)" className="spin" />
                 )}
               </div>
-              <span style={{
-                fontSize: '12px',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                flex: 1
-              }}>
-                {isCompleted ? '비평 생성 완료' : currentMessage}
+              <span
+                title={toastView.title}
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: toastView.phase === 'error' ? '#fca5a5' : 'var(--text-primary)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  flex: 1
+                }}
+              >
+                {toastView.title}
               </span>
             </div>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-              <span className="font-mono" style={{ fontSize: '11px', color: 'var(--accent-focal)', fontWeight: 700, whiteSpace: 'nowrap' }}>
-                {progress}%
+              <span className="font-mono" style={{ fontSize: '11px', color: toastView.accentColor, fontWeight: 700, whiteSpace: 'nowrap' }}>
+                {toastView.progress}%
               </span>
               <button
                 onClick={handleCloseOrCancel}
                 style={{
                   background: 'none',
                   border: 'none',
-                  color: isCompleted ? 'var(--text-muted)' : '#f87171',
+                  color: toastView.isTerminal ? 'var(--text-muted)' : '#f87171',
                   cursor: 'pointer',
                   padding: '2px',
                   display: 'flex',
@@ -156,7 +159,7 @@ export const GlobalCritiqueToast: React.FC = () => {
                   borderRadius: '4px',
                   flexShrink: 0
                 }}
-                title={isCompleted ? "닫기" : "비평 중단"}
+                title={toastView.closeButtonTitle}
               >
                 <X size={14} />
               </button>
@@ -196,11 +199,11 @@ export const GlobalCritiqueToast: React.FC = () => {
           }}>
             <motion.div
               initial={{ width: '0%' }}
-              animate={{ width: `${progress}%` }}
+              animate={{ width: `${toastView.progress}%` }}
               transition={{ duration: 0.4, ease: 'easeOut' }}
               style={{
                 height: '100%',
-                backgroundColor: 'var(--accent-focal)',
+                backgroundColor: toastView.accentColor,
                 borderRadius: '2px'
               }}
             />

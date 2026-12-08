@@ -6,6 +6,7 @@ import { api } from '../services/api';
 import { PhotoDetail } from '../types/photo';
 import { getActivePhotoList } from '../utils/activePhotoList';
 import { pollAndRecoverCritique } from './useCritiqueStatusPolling';
+import { recoverInterruptedCritique } from '../utils/critiqueStatusHelpers';
 import { usePhotoDetailQuery, useUpdatePhotoMetadataMutation } from './usePhotoDetailQuery';
 import { useToggleFavoriteMutation } from './usePhotosQuery';
 import {
@@ -207,27 +208,21 @@ export function usePhotoDetail() {
       queryClient.invalidateQueries({ queryKey: ['critiques'] });
       queryClient.invalidateQueries({ queryKey: ['photoDetail', currentId] });
     } catch (error: unknown) {
-      if ((error instanceof Error && error.name === 'AbortError') || abortController.signal.aborted) {
-        return;
-      }
-      try {
-        const recoveredCritique = await pollAndRecoverCritique(currentId, abortController.signal);
-        if (abortController.signal.aborted) return;
-        if (recoveredCritique) {
-          if (useAppStore.getState().selectedPhotoId === currentId) {
-            setCritique(recoveredCritique);
-          }
-          queryClient.invalidateQueries({ queryKey: ['critiques'] });
-          queryClient.invalidateQueries({ queryKey: ['photoDetail', currentId] });
-          return;
-        }
-      } catch (recoverError: unknown) {
-        console.warn("Critique recovery attempt error:", recoverError);
-      }
-      if (useAppStore.getState().selectedPhotoId === currentId) {
-        console.error("Failed to generate critique:", error);
-        setCritique("비평을 생성하는 도중 오류가 발생했습니다.");
-      }
+      await recoverInterruptedCritique(
+        {
+          photoId: currentId,
+          signal: abortController.signal,
+          recoverCritique: pollAndRecoverCritique,
+          getSelectedPhotoId: () => useAppStore.getState().selectedPhotoId,
+          onRecoveredCritique: (recoveredCritique) => setCritique(recoveredCritique),
+          onRecoveryFailed: () => setCritique("비평을 생성하는 도중 오류가 발생했습니다."),
+          invalidateCritiqueQueries: (targetId) => {
+            queryClient.invalidateQueries({ queryKey: ['critiques'] });
+            queryClient.invalidateQueries({ queryKey: ['photoDetail', targetId] });
+          },
+        },
+        error
+      );
     } finally {
       removeGeneratingCritiquePhotoId(currentId);
       if (critiqueAbortControllerRef.current === abortController) {

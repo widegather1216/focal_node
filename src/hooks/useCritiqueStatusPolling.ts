@@ -1,19 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { CritiqueStatus } from '../types/critique';
+import {
+  CritiqueRecoveryError,
+  CritiqueRecoveryResult,
+  isTerminalCritiqueStatus,
+  pollAndRecoverCritiqueWith,
+} from '../utils/critiqueStatusHelpers';
+
+export { CritiqueRecoveryError, isTerminalCritiqueStatus };
+export type { CritiqueRecoveryResult };
 
 export interface UseCritiqueStatusPollingOptions {
   intervalMs?: number;
   onTerminal?: (terminalStatus: CritiqueStatus) => void;
-}
-
-export function isTerminalCritiqueStatus(critiqueStatus: CritiqueStatus): boolean {
-  return (
-    critiqueStatus.status === 'completed' ||
-    critiqueStatus.status === 'error' ||
-    critiqueStatus.status === 'cancelled' ||
-    critiqueStatus.progress === 100
-  );
 }
 
 /**
@@ -111,32 +111,6 @@ export function useCritiqueStatusPolling(
 export async function pollAndRecoverCritique(
   photoId: string,
   signal: AbortSignal
-): Promise<string | null> {
-  const maxAttempts = 35; // Poll up to ~50 seconds to allow MLX pipeline completion after sleep
-  const intervalMs = 1500;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    if (signal.aborted) {
-      return null;
-    }
-    try {
-      const critiqueStatus = await api.getCritiqueStatus(photoId);
-      if (critiqueStatus.status === 'completed' && critiqueStatus.critique) {
-        return critiqueStatus.critique;
-      }
-      if (critiqueStatus.status === 'cancelled') {
-        return null;
-      }
-      if (critiqueStatus.status === 'error') {
-        throw new Error(critiqueStatus.message || "비평 생성 오류");
-      }
-    } catch (error: unknown) {
-      if (error instanceof Error && error.message.includes("비평 생성 오류")) {
-        throw error;
-      }
-      console.debug("[useCritiqueStatusPolling] Transient critique recovery poll error:", error);
-    }
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
-  }
-  return null;
+): Promise<CritiqueRecoveryResult> {
+  return pollAndRecoverCritiqueWith(photoId, signal, (targetId) => api.getCritiqueStatus(targetId));
 }

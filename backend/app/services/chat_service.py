@@ -366,7 +366,11 @@ async def _handle_pipeline_cancellation(
         photo_id, 0, 4, "비평 생성이 사용자에 의해 중단되었습니다.", 0, status="cancelled", run_id=run_id
     )
     if critique_status_manager.is_active_run(photo_id, run_id):
-        await asyncio.to_thread(_unload_critique_models, force=True)
+        try:
+            await asyncio.to_thread(_unload_critique_models, force=False)
+        except asyncio.CancelledError:
+            if not critique_status_manager.is_cancelled(photo_id, run_id=run_id):
+                raise
 
 
 async def _run_critique_pipeline(
@@ -377,13 +381,9 @@ async def _run_critique_pipeline(
 
     effective_run_id = run_id if run_id is not None else critique_status_manager.reset(payload.photo_id)
     context_token = critique_status_manager.set_run_context(payload.photo_id, effective_run_id)
+    engine_used = payload.engine or "unipercept"
     try:
-        try:
-            file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, payload.photo_id)
-        except asyncio.CancelledError:
-            await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
-            raise
-
+        file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, payload.photo_id)
         critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
         critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
         print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
@@ -397,10 +397,12 @@ async def _run_critique_pipeline(
         )
     except CritiqueCancelledException:
         await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
-        return _build_cancelled_response(payload.engine)
+        return _build_cancelled_response(engine_used)
     except asyncio.CancelledError:
+        if not critique_status_manager.is_cancelled(payload.photo_id, run_id=effective_run_id):
+            raise
         await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
-        raise
+        return _build_cancelled_response(engine_used)
     except ValueError:
         raise
     except Exception as err:
@@ -465,6 +467,7 @@ class ChatService:
 
             run_id = critique_status_manager.reset(photo_id)
             task = asyncio.create_task(_run_critique_pipeline(payload, run_id=run_id))
+            setattr(task, "_critique_run_id", run_id)
             _critique_tasks[photo_id] = task
 
             def _cleanup_task(finished_task: asyncio.Task) -> None:
@@ -479,10 +482,18 @@ class ChatService:
     @staticmethod
     async def generate_photo_critique(payload: schemas.CritiqueRequest) -> Dict[str, Any]:
         """Generates deep photo critique shielded against client sleep/disconnect."""
+        from services.critique_status import critique_status_manager
+
         photo_id = payload.photo_id
         task = ChatService._get_or_create_critique_task(payload)
+        run_id = getattr(task, "_critique_run_id", None)
         try:
             return await asyncio.shield(task)
+        except asyncio.CancelledError:
+            if task.cancelled() and critique_status_manager.is_cancelled(photo_id, run_id=run_id):
+                await _handle_pipeline_cancellation(photo_id, run_id)
+                return _build_cancelled_response(payload.engine or "unipercept")
+            raise
         finally:
             with _critique_tasks_lock:
                 if _critique_tasks.get(photo_id) is task and task.done():

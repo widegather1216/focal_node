@@ -768,8 +768,8 @@ async def test_defect_05_zombie_worker_after_cancel_retry_cannot_reload_28gb_or_
 
     # Cancel Run 1
     ChatService.cancel_critique(photo_id)
-    with pytest.raises((asyncio.CancelledError, CritiqueCancelledException)):
-        await task1
+    res1 = await task1
+    assert res1["status"] == "cancelled"
 
     # Immediately retry Run 2 BEFORE Worker 1 wakes up
     # Note: replace spy_vr_score behavior for Run 2 so Run 2 completes cleanly
@@ -938,9 +938,9 @@ async def test_defect_05_immediate_retry_before_cancelled_task_unwinds_and_gemma
         ChatService.cancel_critique(photo_id)
         task2 = asyncio.create_task(ChatService.generate_photo_critique(req))
 
-        # Let Task 1 unwind CancelledError while Task 2 runs
-        with pytest.raises((asyncio.CancelledError, CritiqueCancelledException)):
-            await task1
+        # Let Task 1 unwind cancellation cleanly while Task 2 runs
+        res1 = await task1
+        assert res1["status"] == "cancelled"
 
         # Unblock Worker 1 (Zombie) so it reaches format_and_structure_critique / _release_model_request
         release_worker1.set()
@@ -1073,6 +1073,183 @@ def test_defect_05_eviction_and_active_cancelled_update_isolation():
     assert mgr.is_cancelled("target_photo", run_id=run_1)
     with pytest.raises(CritiqueCancelledException):
         mgr.check_cancelled("target_photo", run_id=run_1)
+
+
+@pytest.mark.asyncio
+async def test_defect_07_cancel_critique_returns_cancelled_response_over_http(db_session, monkeypatch):
+    """
+    DEFECT-07 / TC-CRT-19 (Backend Case 1 - Red/Green):
+    When POST /api/chat/critique is awaiting asyncio.to_thread and user cancels via
+    ChatService.cancel_critique(photo_id) (which triggers task.cancel() -> asyncio.CancelledError),
+    the pipeline must NOT let CancelledError escape to ASGI; it must return HTTP 200
+    with status='cancelled'.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    import httpx
+    from main import app
+
+    photo_id = "test_defect07_http_cancel"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/fake",
+            file_name="defect07.jpg",
+            file_path="/fake/defect07.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+            is_favorite=False,
+        )
+    )
+    db_session.commit()
+
+    worker_started = threading.Event()
+    release_worker = threading.Event()
+
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+
+    def blocking_generate(*args, **kwargs):
+        worker_started.set()
+        release_worker.wait(timeout=3.0)
+        return "Should not complete"
+
+    mock_gemma.generate_deep_critique.side_effect = blocking_generate
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    transport = httpx.ASGITransport(app=app)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+            critique_task = asyncio.create_task(
+                async_client.post("/api/chat/critique", json={"photo_id": photo_id, "engine": "gemma"})
+            )
+            for _ in range(100):
+                if worker_started.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert worker_started.is_set(), "Worker did not enter blocking_generate"
+
+            cancel_resp = await async_client.post(f"/api/chat/critique/cancel/{photo_id}")
+            assert cancel_resp.status_code == 200
+            assert cancel_resp.json()["status"] == "cancelled"
+
+            critique_resp = await critique_task
+            assert critique_resp.status_code == 200
+            body = critique_resp.json()
+            assert body["status"] == "cancelled"
+            assert body["critique"] == ""
+            assert critique_status_manager.get(photo_id)["status"] == "cancelled"
+    finally:
+        release_worker.set()
+
+
+@pytest.mark.asyncio
+async def test_defect_07_early_task_cancel_before_pipeline_body_returns_cancelled(db_session, monkeypatch):
+    """
+    DEFECT-07 / TC-CRT-19 (Backend Case 2 - Devil's Advocate):
+    If cancel_critique() cancels the background task immediately after create_task()
+    before _run_critique_pipeline enters its try block (task.cancelled() == True),
+    generate_photo_critique must still return normalized status='cancelled' instead of raising.
+    """
+    import asyncio
+    from contextlib import contextmanager
+
+    photo_id = "test_defect07_early_cancel"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    with patch("services.chat_service._unload_critique_models"):
+        caller = asyncio.create_task(
+            ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_id, engine="gemma"))
+        )
+        # Step caller onto await asyncio.shield(task) before inner task runs its body
+        await asyncio.sleep(0)
+        ChatService.cancel_critique(photo_id)
+        result = await caller
+
+    assert result["status"] == "cancelled"
+    assert result["critique"] == ""
+    assert critique_status_manager.get(photo_id)["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_defect_07_external_shutdown_and_sleep_disconnect_still_propagate_cancelled_error(db_session, monkeypatch):
+    """
+    DEFECT-07 / TC-CRT-19 (Backend Case 3 - Devil's Advocate):
+    1. If the inner pipeline task is cancelled externally without user cancellation
+       (e.g., server shutdown), _run_critique_pipeline must re-raise CancelledError.
+    2. If Run 1 completes normally and Run 2 calls reset(photo_id), a delayed caller_task
+       cancellation (client sleep/disconnect) must still raise asyncio.CancelledError.
+    """
+    import asyncio
+    import services.chat_service as cs
+    from contextlib import contextmanager
+
+    photo_id = "test_defect07_shutdown_and_sleep"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: ("/fake/img.jpg", {}),
+    )
+
+    pipeline_started = asyncio.Event()
+
+    async def slow_pipeline(*args, **kwargs):
+        pipeline_started.set()
+        await asyncio.sleep(5)
+        return "Completed critique"
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", slow_pipeline)
+
+    # 1. External task.cancel() without request_cancel (server shutdown) -> must propagate CancelledError
+    req = schemas.CritiqueRequest(photo_id=photo_id, engine="gemma")
+    caller_task = asyncio.create_task(ChatService.generate_photo_critique(req))
+    await pipeline_started.wait()
+    with cs._critique_tasks_lock:
+        inner_task = cs._critique_tasks[photo_id]
+    inner_task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller_task
+
+    # 2. Client sleep/disconnect on caller_task even after Run 2 reset -> must propagate CancelledError
+    pipeline_started.clear()
+    run1_ready = asyncio.Event()
+
+    async def fast_then_wait(*args, **kwargs):
+        run1_ready.set()
+        await asyncio.sleep(0.05)
+        return "Completed critique"
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", fast_then_wait)
+    caller_sleep = asyncio.create_task(ChatService.generate_photo_critique(req))
+    await run1_ready.wait()
+    caller_sleep.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller_sleep
+    # Wait for shielded inner task to finish cleanly
+    await asyncio.sleep(0.08)
+    assert critique_status_manager.get(photo_id)["status"] == "completed"
+
 
 
 
