@@ -4,11 +4,20 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 import { PhotoDetail } from '../types/photo';
-import { getActivePhotoList } from '../utils/activePhotoList';
+import { resolveAdjacentPhotoId } from '../utils/activePhotoList';
 import { pollAndRecoverCritique } from './useCritiqueStatusPolling';
-import { recoverInterruptedCritique } from '../utils/critiqueStatusHelpers';
+import { recoverInterruptedCritique, syncCritiquesOnWakeUp } from '../utils/critiqueStatusHelpers';
 import { usePhotoDetailQuery, useUpdatePhotoMetadataMutation } from './usePhotoDetailQuery';
 import { useToggleFavoriteMutation } from './usePhotosQuery';
+import {
+  activeCritiqueAbortControllers,
+  clearAllPhotoJobCleanupTimers,
+  clearCritiqueError,
+  executeCritiqueCancellation,
+  executeCritiqueDeletion,
+  executeCritiqueRequest,
+  setCritiqueError,
+} from '../utils/critiqueRequestHelpers';
 import {
   addReindexingPhotoId,
   clearPhotoReindexError,
@@ -39,7 +48,9 @@ export function usePhotoDetail() {
   const [captionEdit, setCaptionEdit] = useState('');
   const [tagsEdit, setTagsEdit] = useState<string[]>([]);
   const [critique, setCritique] = useState<string | null>(null);
+  const [critiqueErrors, setCritiqueErrors] = useState<Record<string, string>>({});
   const loadingCritique = Boolean(selectedPhotoId && generatingCritiquePhotoIds.has(selectedPhotoId));
+  const critiqueError = selectedPhotoId ? (critiqueErrors[selectedPhotoId] ?? null) : null;
   const [reindexingPhotoIds, setReindexingPhotoIds] = useState<Set<string>>(() => new Set());
   const [reindexingErrors, setReindexingErrors] = useState<Record<string, string>>({});
   const reindexing = Boolean(selectedPhotoId && reindexingPhotoIds.has(selectedPhotoId));
@@ -51,22 +62,16 @@ export function usePhotoDetail() {
   const lastSyncedPhotoIdRef = useRef<string | null>(null);
   const editingRef = useRef(editing);
   editingRef.current = editing;
-  const critiqueAbortControllerRef = useRef<AbortController | null>(null);
-  const clearJobTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearJobCleanupTimer = () => {
-    if (clearJobTimerRef.current !== null) {
-      clearTimeout(clearJobTimerRef.current);
-      clearJobTimerRef.current = null;
-    }
-  };
+  const critiqueAbortControllersRef = useRef<Map<string, AbortController>>(activeCritiqueAbortControllers);
+  const clearJobTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   useEffect(() => {
     // Re-arm on mount because React.StrictMode invokes cleanup once between initial checks.
     isMountedRef.current = true;
+    const timersMap = clearJobTimersRef.current;
     return () => {
       isMountedRef.current = false;
-      clearJobCleanupTimer();
+      clearAllPhotoJobCleanupTimers(timersMap);
     };
   }, []);
 
@@ -116,41 +121,44 @@ export function usePhotoDetail() {
       }
 
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      const activePhotos = getActivePhotoList(queryClient);
-      if (activePhotos.length === 0) return;
-
-      const currentIndex = activePhotos.findIndex((item) => item.id === selectedPhotoId);
-      if (event.key === 'ArrowLeft' && currentIndex > 0) {
-        setSelectedPhotoId(activePhotos[currentIndex - 1].id);
-      } else if (event.key === 'ArrowRight' && currentIndex !== -1 && currentIndex < activePhotos.length - 1) {
-        setSelectedPhotoId(activePhotos[currentIndex + 1].id);
-      }
+      const nextPhotoId = resolveAdjacentPhotoId(queryClient, selectedPhotoId, event.key);
+      if (nextPhotoId) setSelectedPhotoId(nextPhotoId);
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedPhotoId, setSelectedPhotoId, editing, queryClient]);
 
+  const getSelectedId = () => useAppStore.getState().selectedPhotoId;
+  const isHookMounted = () => isMountedRef.current;
+  const invalidateCritiqueQueries = (targetId: string) => {
+    queryClient.invalidateQueries({ queryKey: ['critiques'] });
+    queryClient.invalidateQueries({ queryKey: ['photoDetail', targetId] });
+  };
+  const setErrorForPhoto = (targetId: string, errorMessage: string) =>
+    setCritiqueErrors((prev) => setCritiqueError(prev, targetId, errorMessage));
+  const clearErrorForPhoto = (targetId: string) =>
+    setCritiqueErrors((prev) => clearCritiqueError(prev, targetId));
+
   // Re-sync on sleep wake-up (visibility change, window focus, network online)
   useEffect(() => {
-    const handleWakeOrFocus = async () => {
+    const handleWakeOrFocus = () => {
       if (document.visibilityState === 'hidden') return;
-      const { activeCritiqueJob, selectedPhotoId: currentSelectedId } = useAppStore.getState();
-      const targetId = activeCritiqueJob?.photoId || currentSelectedId;
-      if (!targetId) return;
-
-      try {
-        const critiqueStatus = await api.getCritiqueStatus(targetId);
-        if (critiqueStatus.status === 'completed' && critiqueStatus.critique) {
-          if (useAppStore.getState().selectedPhotoId === targetId) {
-            setCritique(critiqueStatus.critique);
-          }
-          queryClient.invalidateQueries({ queryKey: ['critiques'] });
-          queryClient.invalidateQueries({ queryKey: ['photoDetail', targetId] });
-        }
-      } catch (error: unknown) {
-        console.debug("[usePhotoDetail] Wake-up critique status sync skipped:", error);
-      }
+      const { activeCritiqueJob, generatingCritiquePhotoIds: activeIds, selectedPhotoId: currentSelectedId } =
+        useAppStore.getState();
+      void syncCritiquesOnWakeUp({
+        activeJobPhotoId: activeCritiqueJob?.photoId ?? null,
+        generatingPhotoIds: activeIds,
+        selectedPhotoId: currentSelectedId,
+        getCritiqueStatus: (targetId) => api.getCritiqueStatus(targetId),
+        isMounted: isHookMounted,
+        getSelectedPhotoId: getSelectedId,
+        onCompleted: (targetId, critiqueText, isSelected) => {
+          clearErrorForPhoto(targetId);
+          if (isSelected) setCritique(critiqueText);
+        },
+        invalidateCritiqueQueries,
+      });
     };
 
     window.addEventListener('focus', handleWakeOrFocus);
@@ -166,11 +174,7 @@ export function usePhotoDetail() {
   const handleSave = async () => {
     if (!selectedPhotoId) return;
     try {
-      await updateMetadataMutation.mutateAsync({
-        photoId: selectedPhotoId,
-        caption: captionEdit,
-        tags: tagsEdit,
-      });
+      await updateMetadataMutation.mutateAsync({ photoId: selectedPhotoId, caption: captionEdit, tags: tagsEdit });
       setEditing(false);
     } catch (error: unknown) {
       console.error("Failed to save metadata:", error);
@@ -186,115 +190,72 @@ export function usePhotoDetail() {
     }
   };
 
-  const handleRequestCritique = async () => {
-    const currentId = selectedPhotoId;
-    if (!currentId || generatingCritiquePhotoIds.has(currentId)) return;
+  const handleRequestCritique = () =>
+    executeCritiqueRequest({
+      photoId: getSelectedId(),
+      fileName: photo?.file_name,
+      controllersByPhoto: critiqueAbortControllersRef.current,
+      timersByPhoto: clearJobTimersRef.current,
+      isGenerating: (targetId) => useAppStore.getState().generatingCritiquePhotoIds.has(targetId),
+      isMounted: isHookMounted,
+      getSelectedPhotoId: getSelectedId,
+      requestCritique: (targetId, signal) => api.getPhotoCritique(targetId, signal),
+      recoverCritique: pollAndRecoverCritique,
+      recoverInterruptedCritique,
+      addGeneratingPhotoId: addGeneratingCritiquePhotoId,
+      removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
+      setActiveCritiqueJob: (job) => useAppStore.getState().setActiveCritiqueJob(job),
+      getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
+      onSetActiveCritiqueText: setCritique,
+      onSetError: setErrorForPhoto,
+      onClearError: clearErrorForPhoto,
+      invalidateCritiqueQueries,
+    });
 
-    clearJobCleanupTimer();
-    if (critiqueAbortControllerRef.current) {
-      critiqueAbortControllerRef.current.abort();
-    }
-    const abortController = new AbortController();
-    critiqueAbortControllerRef.current = abortController;
+  const handleCancelCritique = () =>
+    executeCritiqueCancellation({
+      photoId: getSelectedId(),
+      controllersByPhoto: critiqueAbortControllersRef.current,
+      timersByPhoto: clearJobTimersRef.current,
+      isMounted: isHookMounted,
+      cancelCritique: (targetId) => api.cancelCritique(targetId),
+      removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
+      getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
+      clearActiveCritiqueJob: () => useAppStore.getState().setActiveCritiqueJob(null),
+      onClearError: clearErrorForPhoto,
+      invalidateCritiqueQueries,
+    });
 
-    addGeneratingCritiquePhotoId(currentId);
-    useAppStore.getState().setActiveCritiqueJob({ photoId: currentId, fileName: photo?.file_name });
-    try {
-      const critiqueResult = await api.getPhotoCritique(currentId, abortController.signal);
-      if (critiqueResult.status === 'cancelled') return;
-      if (useAppStore.getState().selectedPhotoId === currentId) {
-        setCritique(critiqueResult.critique);
-      }
-      queryClient.invalidateQueries({ queryKey: ['critiques'] });
-      queryClient.invalidateQueries({ queryKey: ['photoDetail', currentId] });
-    } catch (error: unknown) {
-      await recoverInterruptedCritique(
-        {
-          photoId: currentId,
-          signal: abortController.signal,
-          recoverCritique: pollAndRecoverCritique,
-          getSelectedPhotoId: () => useAppStore.getState().selectedPhotoId,
-          onRecoveredCritique: (recoveredCritique) => setCritique(recoveredCritique),
-          onRecoveryFailed: () => setCritique("비평을 생성하는 도중 오류가 발생했습니다."),
-          invalidateCritiqueQueries: (targetId) => {
-            queryClient.invalidateQueries({ queryKey: ['critiques'] });
-            queryClient.invalidateQueries({ queryKey: ['photoDetail', targetId] });
-          },
-        },
-        error
-      );
-    } finally {
-      removeGeneratingCritiquePhotoId(currentId);
-      if (critiqueAbortControllerRef.current === abortController) {
-        critiqueAbortControllerRef.current = null;
-      }
-      clearJobCleanupTimer();
-      clearJobTimerRef.current = setTimeout(() => {
-        const latestState = useAppStore.getState();
-        if (
-          latestState.activeCritiqueJob?.photoId === currentId &&
-          !latestState.generatingCritiquePhotoIds.has(currentId)
-        ) {
-          latestState.setActiveCritiqueJob(null);
-        }
-      }, 3500);
-    }
-  };
+  const handleDeleteCritique = () =>
+    executeCritiqueDeletion({
+      photoId: getSelectedId(),
+      queryClient,
+      isMounted: isHookMounted,
+      getSelectedPhotoId: getSelectedId,
+      deleteCritique: (targetId) => api.deleteCritique(targetId),
+      onClearError: clearErrorForPhoto,
+      onClearActiveCritiqueText: () => setCritique(null),
+    });
 
-  const handleCancelCritique = async () => {
-    const currentId = selectedPhotoId;
-    if (!currentId) return;
-
-    clearJobCleanupTimer();
-    if (critiqueAbortControllerRef.current) {
-      critiqueAbortControllerRef.current.abort();
-      critiqueAbortControllerRef.current = null;
-    }
-
-    try {
-      await api.cancelCritique(currentId);
-    } catch (error: unknown) {
-      console.warn("Backend cancel critique error:", error);
-    } finally {
-      removeGeneratingCritiquePhotoId(currentId);
-      if (useAppStore.getState().activeCritiqueJob?.photoId === currentId) {
-        useAppStore.getState().setActiveCritiqueJob(null);
-      }
-      queryClient.invalidateQueries({ queryKey: ['critiques'] });
-      queryClient.invalidateQueries({ queryKey: ['photoDetail', currentId] });
-    }
-  };
-
-  const handleDeleteCritique = async () => {
-    const currentId = selectedPhotoId;
-    if (!currentId) return;
-    try {
-      await api.deleteCritique(currentId);
-      if (useAppStore.getState().selectedPhotoId === currentId) {
-        setCritique(null);
-      }
-      queryClient.invalidateQueries({ queryKey: ['critiques'] });
-      queryClient.invalidateQueries({ queryKey: ['photoDetail', currentId] });
-    } catch (error: unknown) {
-      console.error("Failed to delete critique:", error);
-    }
+  const dismissCritiqueError = () => {
+    const activeId = getSelectedId();
+    if (activeId) clearErrorForPhoto(activeId);
   };
 
   const dismissReindexError = () => {
-    const activeId = useAppStore.getState().selectedPhotoId;
-    if (!activeId) return;
-    setReindexingErrors((prev) => clearPhotoReindexError(prev, activeId));
+    const activeId = getSelectedId();
+    if (activeId) setReindexingErrors((prev) => clearPhotoReindexError(prev, activeId));
   };
 
-  const handleReindex = async () => {
-    await executePhotoReindex({
-      targetId: useAppStore.getState().selectedPhotoId,
+  const handleReindex = () =>
+    executePhotoReindex({
+      targetId: getSelectedId(),
       inFlightIds: inFlightReindexIdsRef.current,
       requestSeqByPhoto: reindexRequestSeqRef.current,
       reindexPhoto: (photoId) => api.reindexPhoto(photoId),
       queryClient,
-      getSelectedPhotoId: () => useAppStore.getState().selectedPhotoId,
-      isMounted: () => isMountedRef.current,
+      getSelectedPhotoId: getSelectedId,
+      isMounted: isHookMounted,
       onStart: (targetId) => {
         setReindexingPhotoIds((prev) => addReindexingPhotoId(prev, targetId));
         setReindexingErrors((prev) => clearPhotoReindexError(prev, targetId));
@@ -306,14 +267,9 @@ export function usePhotoDetail() {
         setTagsEdit(updatedPhoto.ai_analysis?.tags ? [...updatedPhoto.ai_analysis.tags] : []);
         setCritique(updatedPhoto.ai_analysis?.critique || null);
       },
-      onError: (targetId, errorMessage) => {
-        setReindexingErrors((prev) => setPhotoReindexError(prev, targetId, errorMessage));
-      },
-      onFinish: (targetId) => {
-        setReindexingPhotoIds((prev) => removeReindexingPhotoId(prev, targetId));
-      },
+      onError: (targetId, errorMessage) => setReindexingErrors((prev) => setPhotoReindexError(prev, targetId, errorMessage)),
+      onFinish: (targetId) => setReindexingPhotoIds((prev) => removeReindexingPhotoId(prev, targetId)),
     });
-  };
 
   const handleToggleFavorite = async () => {
     if (!photo) return;
@@ -336,8 +292,9 @@ export function usePhotoDetail() {
     captionEdit, setCaptionEdit,
     tagsEdit, setTagsEdit,
     saving: updateMetadataMutation.isPending,
-    critique, loadingCritique, reindexing, reindexingError,
+    critique, critiqueError, loadingCritique, reindexing, reindexingError,
     handleSave, handleReveal, handleRequestCritique, handleCancelCritique,
-    handleDeleteCritique, handleReindex, dismissReindexError, handleToggleFavorite, handleTagClick
+    handleDeleteCritique, dismissCritiqueError, handleReindex, dismissReindexError,
+    handleToggleFavorite, handleTagClick
   };
 }

@@ -3,6 +3,10 @@ import { api, ApiHttpError } from '../services/api';
 import { SearchFilters } from '../types/photo';
 import { IndexingLifecycleState } from '../types/system';
 import { sanitizeSearchFilters } from '../utils/searchFilters';
+import {
+  abortCritiqueControllerForPhoto,
+  activeCritiqueAbortControllers,
+} from '../utils/critiqueRequestHelpers';
 
 export type { SearchFilters };
 
@@ -252,6 +256,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   activeCritiqueJob: null,
   setActiveCritiqueJob: (activeCritiqueJob) => set({ activeCritiqueJob }),
   cancelActiveCritique: async (photoId: string) => {
+    abortCritiqueControllerForPhoto(activeCritiqueAbortControllers, photoId);
     const port = get().apiPort;
     if (port) {
       try {

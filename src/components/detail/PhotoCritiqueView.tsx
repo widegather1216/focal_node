@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useCritiqueStatusPolling } from '../../hooks/useCritiqueStatusPolling';
 import { CritiqueProgressWidget } from '../critique/CritiqueProgressWidget';
+import { CritiqueErrorBanner } from '../critique/CritiqueErrorBanner';
 import {
   CritiqueContentRenderer,
   extractScoreboard,
@@ -23,10 +24,12 @@ import { useAppStore } from '../../store/useAppStore';
 interface PhotoCritiqueViewProps {
   photoId?: string;
   critique: string | null;
+  critiqueError?: string | null;
   loadingCritique: boolean;
   onRequestCritique: () => void;
   onCancelCritique?: () => void;
   onDeleteCritique?: () => void;
+  onDismissCritiqueError?: () => void;
   overallScore?: number | null;
   iaaScore?: number | null;
   iqaScore?: number | null;
@@ -69,10 +72,12 @@ function parseCritiqueOverview(
 export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
   photoId,
   critique,
+  critiqueError = null,
   loadingCritique,
   onRequestCritique,
   onCancelCritique,
   onDeleteCritique,
+  onDismissCritiqueError,
   overallScore,
   iaaScore,
   iqaScore,
@@ -147,6 +152,10 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
 
       {loadingCritique && (
         <CritiqueProgressWidget status={status} photoId={photoId || ''} onCancel={onCancelCritique} />
+      )}
+
+      {!loadingCritique && critiqueError && (
+        <CritiqueErrorBanner message={critiqueError} onDismiss={onDismissCritiqueError} />
       )}
 
       {!loadingCritique && critique && (
@@ -240,46 +249,28 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
 };
 
 const styles: Record<string, React.CSSProperties> = {
-  container: {
-    marginTop: '20px', background: 'var(--bg-card)', padding: '16px',
-    borderRadius: '8px', border: '1px solid var(--border-subtle)',
-  },
+  container: { marginTop: '20px', background: 'var(--bg-card)', padding: '16px', borderRadius: '8px', border: '1px solid var(--border-subtle)' },
   headerBar: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
-  heading: {
-    margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)',
-    letterSpacing: '0.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px',
-  },
+  heading: { margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' },
   actionGroup: { display: 'flex', alignItems: 'center', gap: '8px' },
   cancelBtn: {
     background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.35)',
     color: '#ef4444', cursor: 'pointer', fontSize: '11px', fontWeight: 600,
-    padding: '3px 8px', borderRadius: '5px', display: 'flex', alignItems: 'center', gap: '4px',
-    transition: 'all 0.15s ease',
+    padding: '3px 8px', borderRadius: '5px', display: 'flex', alignItems: 'center', gap: '4px', transition: 'all 0.15s ease',
   },
   reanalyzeBtn: {
     background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer',
-    fontSize: '11.5px', display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px',
-    transition: 'color 0.15s ease',
+    fontSize: '11.5px', display: 'flex', alignItems: 'center', gap: '4px', padding: '2px 4px', transition: 'color 0.15s ease',
   },
-  deleteBtn: {
-    background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer',
-    padding: '2px', display: 'flex', alignItems: 'center', transition: 'color 0.15s ease',
-  },
-  generateBtn: {
-    background: 'none', border: 'none', color: 'var(--accent-focal)', cursor: 'pointer',
-    fontSize: '12px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px', padding: 0,
-  },
+  deleteBtn: { background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center', transition: 'color 0.15s ease' },
+  generateBtn: { background: 'none', border: 'none', color: 'var(--accent-focal)', cursor: 'pointer', fontSize: '12px', fontWeight: 500, display: 'flex', alignItems: 'center', gap: '4px', padding: 0 },
   contentColumn: { display: 'flex', flexDirection: 'column', gap: '12px' },
   summaryWrapper: { borderLeft: '2px solid var(--accent-focal)', paddingLeft: '10px', margin: '2px 0' },
-  summaryText: {
-    margin: 0, fontSize: '12.5px', lineHeight: '1.6', color: 'var(--text-primary)',
-    fontStyle: 'italic', letterSpacing: '-0.01em',
-  },
+  summaryText: { margin: 0, fontSize: '12.5px', lineHeight: '1.6', color: 'var(--text-primary)', fontStyle: 'italic', letterSpacing: '-0.01em' },
   openDocumentBtn: {
     width: '100%', background: 'rgba(225, 29, 72, 0.08)', border: '1px solid rgba(225, 29, 72, 0.25)',
     borderRadius: '7px', padding: '9px 12px', display: 'flex', alignItems: 'center',
-    justifyContent: 'space-between', cursor: 'pointer', color: 'var(--text-primary)',
-    transition: 'all 0.15s ease',
+    justifyContent: 'space-between', cursor: 'pointer', color: 'var(--text-primary)', transition: 'all 0.15s ease',
   },
   openDocLabel: { display: 'flex', alignItems: 'center', gap: '8px' },
   accordionWrapper: { borderTop: '1px solid var(--border-subtle)', paddingTop: '6px' },

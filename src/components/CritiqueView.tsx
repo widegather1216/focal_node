@@ -9,6 +9,7 @@ import { CritiqueSummaryCard } from './critique/CritiqueSummaryCard';
 import { CritiqueCard } from './critique/CritiqueCard';
 import { CritiqueHeader, CritiqueSortBy } from './critique/CritiqueHeader';
 import { LoadingSpinner } from './common/LoadingSpinner';
+import { clearPhotoDetailCritiqueCache } from '../utils/critiqueRequestHelpers';
 
 export const CritiqueView: React.FC = () => {
   const queryClient = useQueryClient();
@@ -33,8 +34,9 @@ export const CritiqueView: React.FC = () => {
 
   const deleteMutation = useMutation({
     mutationFn: (photoId: string) => api.deleteCritique(photoId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['critiques'] });
+    onSuccess: (_data, photoId) => {
+      clearPhotoDetailCritiqueCache(queryClient, photoId);
+      queryClient.invalidateQueries({ queryKey: ['photos'] });
     },
   });
 

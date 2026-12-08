@@ -444,8 +444,13 @@ class PhotoRepository:
             .filter(models.AIAnalysis.critique.isnot(None))
             .filter(models.AIAnalysis.critique != "")
         )
-        if photo_ids:
-            unique_photo_ids = list(dict.fromkeys(photo_ids))
+        if photo_ids is not None:
+            unique_photo_ids = [
+                photo_id for photo_id in dict.fromkeys(photo_ids)
+                if isinstance(photo_id, str) and photo_id.strip()
+            ]
+            if not unique_photo_ids:
+                return []
             if len(unique_photo_ids) > CHROMA_ID_CHUNK_SIZE:
                 return self._fetch_critique_rows_chunked(base_query, unique_photo_ids, sort_by)
             base_query = base_query.filter(models.Image.id.in_(unique_photo_ids))

@@ -30,6 +30,7 @@ export interface CritiqueRecoveryDeps {
   getSelectedPhotoId: () => string | null;
   onRecoveredCritique: (critiqueText: string) => void;
   onRecoveryFailed: () => void;
+  onRecoveryCancelled?: () => void;
   invalidateCritiqueQueries: (photoId: string) => void;
 }
 
@@ -194,6 +195,7 @@ export async function recoverInterruptedCritique(
       return;
     }
     if (recoveryResult.status === 'cancelled') {
+      deps.onRecoveryCancelled?.();
       deps.invalidateCritiqueQueries(deps.photoId);
       return;
     }
@@ -207,8 +209,35 @@ export async function recoverInterruptedCritique(
   } catch (recoverError: unknown) {
     console.warn('Critique recovery attempt error:', recoverError);
   }
-  if (deps.getSelectedPhotoId() === deps.photoId) {
-    console.error('Failed to generate critique:', originalError);
-    deps.onRecoveryFailed();
+  console.error('Failed to generate critique:', originalError);
+  deps.onRecoveryFailed();
+}
+
+export interface WakeCritiqueSyncDeps {
+  activeJobPhotoId: string | null;
+  generatingPhotoIds: Iterable<string>;
+  selectedPhotoId: string | null;
+  getCritiqueStatus: (photoId: string) => Promise<CritiqueStatus>;
+  isMounted: () => boolean;
+  getSelectedPhotoId: () => string | null;
+  onCompleted: (photoId: string, critiqueText: string, isSelected: boolean) => void;
+  invalidateCritiqueQueries: (photoId: string) => void;
+}
+
+export async function syncCritiquesOnWakeUp(deps: WakeCritiqueSyncDeps): Promise<void> {
+  const candidateIds = new Set<string>(deps.generatingPhotoIds);
+  if (deps.activeJobPhotoId) candidateIds.add(deps.activeJobPhotoId);
+  if (deps.selectedPhotoId) candidateIds.add(deps.selectedPhotoId);
+  for (const targetId of candidateIds) {
+    try {
+      const critiqueStatus = await deps.getCritiqueStatus(targetId);
+      if (critiqueStatus.status !== 'completed' || !critiqueStatus.critique) continue;
+      if (deps.isMounted()) {
+        deps.onCompleted(targetId, critiqueStatus.critique, deps.getSelectedPhotoId() === targetId);
+      }
+      deps.invalidateCritiqueQueries(targetId);
+    } catch (error: unknown) {
+      console.debug('[usePhotoDetail] Wake-up critique status sync skipped:', error);
+    }
   }
 }

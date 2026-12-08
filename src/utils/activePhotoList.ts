@@ -78,3 +78,20 @@ export function getActivePhotoList(queryClient: QueryClient): ActivePhotoEntry[]
 
   return latestEntries;
 }
+
+export function resolveAdjacentPhotoId(
+  queryClient: QueryClient,
+  selectedPhotoId: string,
+  direction: 'ArrowLeft' | 'ArrowRight',
+): string | null {
+  const activePhotos = getActivePhotoList(queryClient);
+  if (activePhotos.length === 0) return null;
+  const currentIndex = activePhotos.findIndex((item) => item.id === selectedPhotoId);
+  if (direction === 'ArrowLeft' && currentIndex > 0) {
+    return activePhotos[currentIndex - 1].id;
+  }
+  if (direction === 'ArrowRight' && currentIndex !== -1 && currentIndex < activePhotos.length - 1) {
+    return activePhotos[currentIndex + 1].id;
+  }
+  return null;
+}

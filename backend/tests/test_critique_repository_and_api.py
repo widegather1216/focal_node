@@ -474,3 +474,32 @@ def test_api_post_critique_summary_endpoints(client, db_session, monkeypatch):
     assert "포트폴리오 총평" in resp_all_summary.json()["summary"]
     assert mock_summary_adapter.generate_critique_summary.called
 
+
+def test_list_critiques_empty_photo_ids_returns_empty(client, db_session):
+    """
+    TC-CRT-23 (Backend):
+    Explicitly passing photo_ids=[] to PhotoRepository.list_critiques or POST /api/chat/critique-summary
+    must treat it as an empty filter (0 results / 400 Bad Request), whereas photo_ids=None returns all.
+    """
+    now = datetime.now(timezone.utc)
+    _create_test_photo(db_session, "empty_filter_p1", "ef1.jpg")
+    db_session.add(
+        models.AIAnalysis(
+            image_id="empty_filter_p1",
+            critique="Stored critique that must not leak on empty filter",
+            critique_updated_at=now,
+            overall_score=84.0,
+        )
+    )
+    db_session.commit()
+
+    repo = PhotoRepository(db_session)
+    assert len(repo.list_critiques(photo_ids=None)) == 1
+    assert repo.list_critiques(photo_ids=[]) == []
+    assert repo.list_critiques(photo_ids=["", "   "]) == []
+
+    resp_empty_list = client.post("/api/chat/critique-summary", json={"photo_ids": []})
+    assert resp_empty_list.status_code == 400
+    assert "비평 데이터가 존재하지 않습니다" in resp_empty_list.json()["detail"]
+
+

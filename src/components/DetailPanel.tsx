@@ -24,6 +24,7 @@ export function DetailPanel() {
     setTagsEdit,
     saving,
     critique,
+    critiqueError,
     loadingCritique,
     reindexing,
     reindexingError,
@@ -32,6 +33,7 @@ export function DetailPanel() {
     handleRequestCritique,
     handleCancelCritique,
     handleDeleteCritique,
+    dismissCritiqueError,
     handleReindex,
     dismissReindexError,
     handleToggleFavorite,
@@ -226,10 +228,12 @@ export function DetailPanel() {
                   <PhotoCritiqueView
                     photoId={photo.id}
                     critique={critique}
+                    critiqueError={critiqueError}
                     loadingCritique={loadingCritique}
                     onRequestCritique={handleRequestCritique}
                     onCancelCritique={handleCancelCritique}
                     onDeleteCritique={handleDeleteCritique}
+                    onDismissCritiqueError={dismissCritiqueError}
                     overallScore={photo.ai_analysis?.overall_score}
                     iaaScore={photo.ai_analysis?.iaa_score}
                     iqaScore={photo.ai_analysis?.iqa_score}
