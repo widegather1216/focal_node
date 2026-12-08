@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-08~11 OPEN — P1 4건)`
-- **인수 조건 통과율**: `19 / 23 (83%)`
-- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-09~11 OPEN — P1 3건)`
+- **인수 조건 통과율**: `20 / 23 (87%)`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -73,7 +73,7 @@
 | `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `PASS (Fixed in DEFECT-05)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L646-L1082) |
 | `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `PASS (Fixed in DEFECT-06)` | [`critiqueMarkdownParser.test.mjs`](../../../tests/frontend/critiqueMarkdownParser.test.mjs) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L64-L127) |
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `PASS (Fixed in DEFECT-07)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1078-L1251) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) |
-| `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `FAIL (DEFECT-08)` | P1 High |
+| `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `PASS (Fixed in DEFECT-08)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L652-L878) · [`test_ensemble_math.py`](../../../backend/tests/test_ensemble_math.py#L116-L132) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L330-L394) |
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `FAIL (DEFECT-09)` | P1 High |
 | `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `FAIL (DEFECT-10)` | P1 High |
 | `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `FAIL (DEFECT-11)` | P1 High |
@@ -120,11 +120,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_critique_service_save.py -v` (`40 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`215 passed`), `node --test tests/frontend/*.test.mjs` (`51 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-08] `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 가짜 `70.0` 반환으로 Gemma 폴백 무력화 및 `NaN`/`Inf` 500 크래시
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Silent Degradation / Crash`)
-- **위치**: [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L226-L227), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L314-L320), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L44-L52), [`scoring.py`](../../../backend/app/services/scoring.py#L58-L61), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L9-L16)
-- **원인 및 실증**: 2-Lens 교차 실증. 토크나이저 누락·3개 VR 도메인 전량 실패 시 `70.0`을 반환해 Gemma 폴백이 무력화(`70/70/70/70` 저장)되며, `NaN`/`Inf` 입력 시 `calculate_overall_vr_score` `ValueError` 및 `JSONResponse` 500 크래시 실증.
-- **수정 방향**: `tokenizer is None` 또는 도메인 전면/과반 실패 시 `RuntimeError` 전파, `math.isfinite()` 가드 일괄 적용.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L36-L97), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L59-L77), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L228-L287), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L368-L473), [`scoring.py`](../../../backend/app/services/scoring.py#L13-L93), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L10-L17), [`ai_parser.py`](../../../backend/app/services/ai_parser.py#L57-L66), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L652-L878), [`test_ensemble_math.py`](../../../backend/tests/test_ensemble_math.py#L116-L132), [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L330-L394)
+  - **원인 및 조치**: Devil's Advocate 교차 검증 반례를 반영해 ① `unipercept_runtime.py` `_load_optional_aux_components`·`_load_fallback_unipercept`에서 `AutoTokenizer`를 `AutoModel`보다 선행 로드하고 실패/`None` 시 `RuntimeError`를 즉시 전파(28GB 이중 할당 차단, `AutoProcessor`만 선택 유지), ② `unipercept_adapter.py` `compute_official_vr_score`에서 `model is None or tokenizer is None` 시 `RuntimeError` 발생 및 `_run_vr_forward_pass` `try...finally` 텐서/MPS 캐시 해제 보강, `_compute_single_vr_domain_score`·`_run_vr_domains`·`generate_vr_scores`에서 `NonFiniteScoreError(RuntimeError)`(`ValueError` 404 오인 차단)로 `NaN`/`Inf`/`bool`/`None` 즉시 실패 전파, 단일(1/3) 일반 예외만 `70.0` 부분 폴백 허용하고 과반/전면(>=2/3) 실패 시 2번째 실패에서 즉시 `RuntimeError` 발생으로 `ChatService` Gemma 4 자율 폴백 복구, ③ `scoring.py` `_validate_finite_score`/`_coerce_finite_optic`으로 `NaN`/`Inf`/`bool` 점수 `ValueError` 차단 및 비유한 EXIF Mode D 폴백 적용, `critique_db_helpers.py` `_coerce_score_float`·`ai_parser.py` `_extract_float_score`에 `math.isfinite()` 가드로 DB 오염 및 `JSONResponse` 500 크래시 차단(`TC-CRT-20`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_ensemble_math.py backend/tests/test_critique_score_normalization.py -v` (`42 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`222 passed`)
 
 ### [DEFECT-09] `load_unipercept_components()` 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 UniPercept 영구 로드 실패
 - **현재 상태**: 🟡 OPEN
