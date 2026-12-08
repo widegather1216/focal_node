@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-08` P1 Resolved)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-09` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-09` `load_unipercept_components()` 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 로드 실패 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-08 해결 완료 ➔ DEFECT-09 해결)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-08` (P1) 해결 완료 (`unipercept_runtime.py` `AutoTokenizer` 선행 로드 및 실패 `RuntimeError` 전파, `unipercept_adapter.py` `NonFiniteScoreError(RuntimeError)` 도입·`model/tokenizer None` 및 VR >=2/3 도메인 실패 즉시 `RuntimeError` 전파·`try...finally` MPS 텐서 해제, `scoring.py`·`critique_db_helpers.py`·`ai_parser.py` `math.isfinite()`/`bool` 가드 적용; `TC-CRT-20` 포함 `pytest` `42 passed`, 전체 `222 passed`)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(P1 High `DEFECT-10` A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-09 해결 완료 ➔ DEFECT-10 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-09` (P1) 해결 완료 (`unipercept_runtime.py` `_has_cached_model_snapshot` 신설로 전역 `~/.cache/huggingface/hub` 검사 제거 및 `try_to_load_from_cache(model_id, "config.json")` 기반 모델별 스냅샷 실존·`_CACHED_NO_EXIST` 배제 검증, `_load_components_with_kwargs` 분리 및 불완전 캐시 시 원격 `repo_id` 자동 재시도 적용; `TC-CRT-21` 포함 `pytest` `27 passed`, 전체 `224 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-09 티켓 해결해줘"` *(전역 HF 캐시 폴더 존재만으로 `local_files_only=True`를 강제해 미캐시 UniPercept 로드가 실패하는 결함 교정)*
+  > `"03_ai_critique 도메인의 DEFECT-10 티켓 해결해줘"` *(A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전 결함 교정)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `20/23 (87%)` | `3 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-08 (P1) 해결 완료 (unipe... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `21/23 (91%)` | `2 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-09 (P1) 해결 완료 (unipe... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-09` (P1) 해결 완료 (`unipercept_runtime.py`에 `_has_cached_model_snapshot`을 신설해 전역 `~/.cache/huggingface/hub` 존재 여부 검사를 제거하고 지연 임포트한 `huggingface_hub.try_to_load_from_cache(model_id, "config.json")`의 문자열 경로 실존 여부(`_CACHED_NO_EXIST` 센티넬 배제)로만 `local_files_only=True`를 결정하도록 교정함. `_load_components_with_kwargs`로 1차/폴백 로드를 통합하고 `not is_local_path`인 원격 `repo_id`에서 불완전 로컬 캐시(`local_files_only=True`) 로드 실패 시 `extra_kwargs={}` 원격 다운로드로 자동 재시도하도록 보강함; `TC-CRT-21` 포함 `test_unipercept.py`+`test_refactor_06_hygiene.py` `27 passed`, 전체 `pytest` `224 passed`).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-08` (P1) 해결 완료 (`unipercept_runtime.py` `_load_optional_aux_components`·`_load_fallback_unipercept`·`load_unipercept_components`에서 `AutoTokenizer`를 `AutoModel`보다 선행 로드하고 실패/`None` 시 `RuntimeError`를 즉시 전파해 28GB 이중 할당을 차단함. `unipercept_adapter.py` `compute_official_vr_score`에서 `model/tokenizer None` 시 `RuntimeError` 발생 및 `_run_vr_forward_pass` `try...finally` 텐서/MPS 캐시 정리를 보강하고, `NonFiniteScoreError(RuntimeError)`를 도입해 `NaN`/`Inf`/`bool`/`None`을 404 오인 없이 즉시 실패 전파하며 `_compute_single_vr_domain_score`·`_run_vr_domains`·`generate_vr_scores`에서 단일(1/3) 일반 예외만 `70.0` 부분 폴백 허용·과반/전면(>=2/3) 실패 시 즉시 `RuntimeError` 발생으로 `ChatService` Gemma 4 자율 폴백을 복구함. `scoring.py`·`critique_db_helpers.py`·`ai_parser.py`에 `math.isfinite()`/`bool` 가드를 일괄 적용해 DB 오염 및 `JSONResponse` 500 크래시를 차단함; `TC-CRT-20` 포함 `pytest` `42 passed`, 전체 `222 passed`).
 

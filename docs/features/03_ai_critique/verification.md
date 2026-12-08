@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-09~11 OPEN — P1 3건)`
-- **인수 조건 통과율**: `20 / 23 (87%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-10~11 OPEN — P1 2건)`
+- **인수 조건 통과율**: `21 / 23 (91%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -74,7 +74,7 @@
 | `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `PASS (Fixed in DEFECT-06)` | [`critiqueMarkdownParser.test.mjs`](../../../tests/frontend/critiqueMarkdownParser.test.mjs) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L64-L127) |
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `PASS (Fixed in DEFECT-07)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1078-L1251) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) |
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `PASS (Fixed in DEFECT-08)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L652-L878) · [`test_ensemble_math.py`](../../../backend/tests/test_ensemble_math.py#L116-L132) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L330-L394) |
-| `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `FAIL (DEFECT-09)` | P1 High |
+| `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `PASS (Fixed in DEFECT-09)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L881-L1035) |
 | `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `FAIL (DEFECT-10)` | P1 High |
 | `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `FAIL (DEFECT-11)` | P1 High |
 
@@ -127,11 +127,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_ensemble_math.py backend/tests/test_critique_score_normalization.py -v` (`42 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`222 passed`)
 
 ### [DEFECT-09] `load_unipercept_components()` 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 UniPercept 영구 로드 실패
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Dependency Collision / Silent Degradation`)
-- **위치**: [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L67-L88)
-- **원인 및 실증**: `~/.cache/huggingface/hub` 존재만으로 `local_files_only=True`를 강제하여 SigLIP/Gemma만 받아진 상태에서 UniPercept 미캐시 시 `OSError`로 매 비평이 열화됨을 `transformers 5.12.1`에서 실증.
-- **수정 방향**: 모델 스냅샷(`try_to_load_from_cache(model_id, "config.json")`) 여부로 `local_files_only`를 결정하고 실패 시 `local_files_only=False` 재시도.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L76-L129), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L881-L1035)
+  - **원인 및 조치**: 전역 `~/.cache/huggingface/hub` 존재 여부 검사를 제거하고 `_has_cached_model_snapshot()`에서 `is_local_path` 또는 지연 임포트한 `huggingface_hub.try_to_load_from_cache(model_id, "config.json")`의 문자열 경로 실존 여부(`_CACHED_NO_EXIST` 배제)로만 `local_files_only=True`를 결정하도록 교정함. 또한 `_load_components_with_kwargs()`로 1차/폴백 로드를 통합하고, 원격 `repo_id`(`not is_local_path`)에서 불완전 로컬 캐시(`local_files_only=True`) 로드가 실패할 경우 `extra_kwargs={}` 원격 다운로드로 자동 재시도해 영구 열화를 방지함(`TC-CRT-21`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_refactor_06_hygiene.py -v` (`27 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`224 passed`)
 
 ### [DEFECT-10] A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전(`#111827` on `#09090b`)
 - **현재 상태**: 🟡 OPEN
