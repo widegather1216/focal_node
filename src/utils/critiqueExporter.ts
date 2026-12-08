@@ -1,5 +1,6 @@
 import html2canvas from 'html2canvas';
 import { PhotoDetail } from '../hooks/usePhotoDetail';
+import { extractExecutiveSummary } from './critiqueMarkdownParser';
 import {
   CritiqueScores,
   escapeHtml,
@@ -120,7 +121,8 @@ export async function exportCritiqueToPdf(
   thumbUrl: string,
   formattedDate: string | null,
   scores: CritiqueScores | null | undefined,
-  onProgress: (state: ExportProgressState) => void
+  onProgress: (state: ExportProgressState) => void,
+  summary?: string | null
 ): Promise<ExportResult> {
   let container: HTMLDivElement | null = null;
 
@@ -150,8 +152,16 @@ export async function exportCritiqueToPdf(
     const contentHtml = paperElem
       ? paperElem.innerHTML
       : `<p>${escapeHtml(critiqueText).replace(/\n/g, '<br />')}</p>`;
+    const resolvedSummary = summary !== undefined ? summary : extractExecutiveSummary(critiqueText);
 
-    const printHtml = generatePrintHtml(photo, contentHtml, embeddedImageUrl, formattedDate, scores);
+    const printHtml = generatePrintHtml(
+      photo,
+      contentHtml,
+      embeddedImageUrl,
+      formattedDate,
+      scores,
+      resolvedSummary
+    );
     container = buildOffscreenRenderContainer(printHtml);
     await waitForContainerAssets(container);
 

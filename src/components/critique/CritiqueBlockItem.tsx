@@ -193,7 +193,11 @@ export const CritiqueBlockItem: React.FC<CritiqueBlockItemProps> = ({ block, ind
 
     case 'code_block':
       return (
-        <div key={index} style={{ backgroundColor: '#09090b', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '12px', overflowX: 'auto', fontSize: '12px', fontFamily: 'monospace', color: 'var(--accent-focal-hover)' }}>
+        <div
+          key={index}
+          className="critique-code-block"
+          style={{ backgroundColor: '#09090b', border: '1px solid var(--border-subtle)', borderRadius: '8px', padding: '12px', overflowX: 'auto', fontSize: '12px', fontFamily: 'monospace', color: 'var(--accent-focal-hover)' }}
+        >
           <pre style={{ margin: 0 }}>{block.code}</pre>
         </div>
       );

@@ -1,4 +1,4 @@
-import { PhotoDetail } from '../hooks/usePhotoDetail';
+import type { PhotoDetail } from '../types/photo.ts';
 
 export interface CritiqueScores {
   overall: number | null;
@@ -109,6 +109,28 @@ const PRINT_REPORT_CSS = `
   .focal-pdf-report-container .score-card.primary .score-label { color: #be123c; }
   .focal-pdf-report-container .score-val { font-size: 20px; font-weight: 800; color: #111827; }
   .focal-pdf-report-container .score-card.primary .score-val { color: #e11d48; }
+  .focal-pdf-report-container .executive-summary {
+    margin-bottom: 24px;
+    padding: 14px 18px;
+    background: #fff1f2 !important;
+    border-left: 3.5px solid #e11d48 !important;
+    border-radius: 0 8px 8px 0;
+  }
+  .focal-pdf-report-container .executive-summary-label {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #be123c !important;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-bottom: 6px;
+  }
+  .focal-pdf-report-container .executive-summary-text {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.65;
+    color: #111827 !important;
+    font-style: italic;
+  }
   .focal-pdf-report-container .critique-body { font-size: 13.5px; line-height: 1.7; color: #374151 !important; }
   .focal-pdf-report-container .critique-body button,
   .focal-pdf-report-container .critique-body div:has(> button:only-child) { display: none !important; }
@@ -140,7 +162,22 @@ const PRINT_REPORT_CSS = `
   .focal-pdf-report-container .critique-body th,
   .focal-pdf-report-container .critique-body td { border-color: #e5e7eb !important; }
   .focal-pdf-report-container .critique-body code { background: #f3f4f6 !important; color: #be123c !important; }
-  .focal-pdf-report-container .critique-body pre { color: #111827 !important; }
+  .focal-pdf-report-container .critique-body .critique-code-block {
+    background-color: #f3f4f6 !important;
+    background: #f3f4f6 !important;
+    border: 1px solid #e5e7eb !important;
+    color: #111827 !important;
+  }
+  .focal-pdf-report-container .critique-body div:has(> pre) {
+    background-color: #f3f4f6 !important;
+    border-color: #e5e7eb !important;
+    color: #111827 !important;
+  }
+  .focal-pdf-report-container .critique-body .critique-code-block pre,
+  .focal-pdf-report-container .critique-body pre {
+    background-color: transparent !important;
+    color: #111827 !important;
+  }
   .focal-pdf-report-container .critique-body p { margin: 0 0 12px 0; }
   .focal-pdf-report-container .critique-body blockquote {
     margin: 12px 0;
@@ -195,15 +232,27 @@ function buildScoresSummaryHtml(scores?: CritiqueScores | null): string {
   return `<div class="scores-summary">${cards}</div>`;
 }
 
+function buildExecutiveSummaryHtml(summary?: string | null): string {
+  const trimmedSummary = summary?.trim();
+  if (!trimmedSummary) return '';
+  return [
+    '<div class="executive-summary">',
+    '<div class="executive-summary-label">통합 한 줄 총평</div>',
+    `<p class="executive-summary-text">"${escapeHtml(trimmedSummary)}"</p>`,
+    '</div>',
+  ].join('');
+}
+
 /**
- * Builds a clean, professional A4 print HTML document with photo, EXIF, scores, and critique.
+ * Builds a clean, professional A4 print HTML document with photo, EXIF, scores, summary, and critique.
  */
 export function generatePrintHtml(
   photo: PhotoDetail | null | undefined,
   critiqueContentHtml: string,
   imageUrl: string,
   formattedDate: string | null,
-  scores?: CritiqueScores | null
+  scores?: CritiqueScores | null,
+  summary?: string | null
 ): string {
   const meta = photo?.metadata;
   const focalAperture = [
@@ -236,6 +285,7 @@ export function generatePrintHtml(
         <div class="exif-item"><span class="exif-label">Exposure & ISO</span><span class="exif-value">${escapeHtml(exposureIso)}</span></div>
       </div>
       ${buildScoresSummaryHtml(scores)}
+      ${buildExecutiveSummaryHtml(summary)}
       <div class="critique-body">${critiqueContentHtml}</div>
       <div class="report-footer">
         <span>On-device AI Local Photo Search & Aesthetic Curator</span>

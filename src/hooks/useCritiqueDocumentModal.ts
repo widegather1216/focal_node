@@ -209,7 +209,8 @@ export function useCritiqueDocumentModal(isStandalone: boolean) {
         thumbUrl,
         formattedDate,
         mastheadSummary.scores,
-        setExportProgress
+        setExportProgress,
+        mastheadSummary.summary
       );
       if (exportResult.cancelled) {
         setExportProgress((prev) => ({ ...prev, active: false }));

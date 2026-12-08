@@ -233,3 +233,11 @@ export function parseMarkdownToBlocks(text: string): MarkdownBlock[] {
   if (currentSection) rootBlocks.push(currentSection);
   return rootBlocks;
 }
+
+export function extractExecutiveSummary(text: string): string | null {
+  if (!text) return null;
+  const { remainingText } = extractScoreboard(text);
+  const blocks = parseMarkdownToBlocks(remainingText);
+  const summaryBlock = blocks.find((block) => block.type === 'executive_summary');
+  return summaryBlock && summaryBlock.type === 'executive_summary' ? summaryBlock.summary : null;
+}

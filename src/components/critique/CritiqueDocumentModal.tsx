@@ -24,6 +24,20 @@ const PRINT_FALLBACK_STYLES = `
     .print-paper span:not(.font-mono) {
       color: #374151 !important;
     }
+    .print-paper .critique-code-block {
+      background-color: #f3f4f6 !important;
+      background: #f3f4f6 !important;
+      border-color: #e5e7eb !important;
+      color: #111827 !important;
+    }
+    .print-paper pre {
+      background-color: transparent !important;
+      color: #111827 !important;
+    }
+    .print-paper code {
+      background: #f3f4f6 !important;
+      color: #be123c !important;
+    }
     .print-paper button { display: none !important; }
   }
 `;
