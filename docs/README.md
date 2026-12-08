@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-06` P0 Resolved)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `00_core_foundation` `DEFECT-13` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`00_core_foundation`](./features/00_core_foundation/README.md) ([Arch](./features/00_core_foundation/architecture.md) · [Spec](./features/00_core_foundation/spec.md) · [QA](./features/00_core_foundation/verification.md) · [ADR](./features/00_core_foundation/decisions.md) · [Gotchas](./features/00_core_foundation/gotchas.md)) *(P1 High `DEFECT-13` 보안/IPC 옵션 인젝션 우선 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique P0 전량 해결 ➔ 00_core_foundation P1 DEFECT-13 해결)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-06` (P0) 해결 완료 (`extractScoreboard`/`parse_scoreboard_scores` 스코어보드 경계 불릿 제한·라인 단위 매칭·볼드/소수점(`parseFloat`)/폴백 배지 정규화, `parseMarkdownToBlocks` `#{1,4}` 콜론 헤딩 허용, `PhotoCritiqueView` 폴백 본문 렌더링 교정; `TC-CRT-18` 포함 `node --test` `47 passed`, `pytest` `211 passed`, `tsc && vite build` PASS)
+- **Active 도메인**: [`00_core_foundation`](./features/00_core_foundation/README.md) ([Arch](./features/00_core_foundation/architecture.md) · [Spec](./features/00_core_foundation/spec.md) · [QA](./features/00_core_foundation/verification.md) · [ADR](./features/00_core_foundation/decisions.md) · [Gotchas](./features/00_core_foundation/gotchas.md)) *(P1 High `DEFECT-14` dangling symlink 복구 크래시 우선 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (00_core_foundation DEFECT-13 해결 ➔ DEFECT-14 해결)`
+- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-13` (P1) 해결 완료 (`src-tauri/src/lib.rs` `validate_absolute_raw_path`·`validate_reveal_path`·`build_reveal_command_spec`·`spawn_and_reap_command` 도입으로 빈값/NUL/상대경로/트래버설/미존재 경로 차단, macOS `open -R -- <canonical_path>` 옵션 종결자·Windows `/select,<path>`·Linux `xdg-open <parent_dir>` 적용 및 백그라운드 리퍼 스레드 `child.wait()` 회수; `TC-CF-14` 3종 포함 `cargo test --manifest-path src-tauri/Cargo.toml --lib` `9 passed`, `cargo check --all-targets`·`npx tsc --noEmit` PASS)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"00_core_foundation 도메인의 DEFECT-13 티켓 해결해줘"` *(Tauri IPC `reveal_in_finder` 경로 검증·`open -R --` 옵션 인젝션 차단 및 자식 프로세스 회수 교정)*
+  > `"00_core_foundation 도메인의 DEFECT-14 티켓 해결해줘"` *(`ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크 자가복구 크래시 교정)*
 
 ---
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-13` (P1) 해결 완료 (`src-tauri/src/lib.rs`에 `validate_absolute_raw_path`·`validate_reveal_path`·`build_reveal_command_spec`·`spawn_and_reap_command`를 도입해 `reveal_in_finder`의 빈값/공백/NUL(`\0`)/상대경로/`..`·`.` 트래버설/미존재 경로·끊긴 심볼릭 링크를 `fs::canonicalize`로 차단하고(`validate_export_raw_input`도 공통 헬퍼로 통합), macOS `open -R -- <canonical_path>` 옵션 종결자·Windows `explorer /select,<path>`·Linux `xdg-open <parent_dir>` 안전 인자 구성 및 `reveal-in-finder-reaper` 백그라운드 스레드 `child.wait()` 회수를 적용함; `TC-CF-14` 3종 포함 `cargo test --manifest-path src-tauri/Cargo.toml --lib` `9 passed`, `cargo check --all-targets`·`npx tsc --noEmit` PASS).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-06` (P0) 해결 완료 (`critiqueMarkdownParser.ts` `extractScoreboard`·`ai_parser.py` `parse_scoreboard_scores`의 스코어보드 경계를 헤더 + 연속 불릿 라인으로 제한해 평문 폴백 비평·도입 문단 증발을 차단하고, 라인 단위 지표 매칭과 JS `parseFloat`로 개행 교차 점수 탈취·볼드/소수점(`**86**점`, `85.9점`)·폴백 배지(`[품질/미학 점수: 85.5점]`) 누락을 일괄 해소함. `tryParseHeadingBlock`에서 `#{1,4}` 제목 내 콜론(`:`)을 허용하면서 `#해시태그`/`2024.12.08:` 오탐을 차단했고, `PhotoCritiqueView.tsx`에서 `sectionCount === 0`이어도 `hasFallbackBody`(`remainingText.trim().length > 0` + 비-총평 블록) 또는 `critiqueEn` 존재 시 `hideScoreboard`/`hideExecutiveSummary`와 함께 폴백 본문을 렌더링하도록 교정함; `TC-CRT-18` 포함 `node --test` `47 passed`, `pytest` `211 passed`, `tsc && vite build` PASS).
 

@@ -12,7 +12,7 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `13/15 (87%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `14/15 (93%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md) | [`gotchas.md`](./gotchas.md) | [`glossary.md`](./glossary.md)
 
@@ -40,12 +40,10 @@ exposes: [TauriSidecarIPC, DatabaseWAL, ChromaSelfHealing, GPULock, BaseKeepAliv
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-06 / systematic-debugger / DEFECT-12 해결 (DEFECT-13~14 대기)`
-- **조치 요약 (`DEFECT-12` RESOLVED)**:
-  - [`ai_factory.py`](../../../backend/app/services/ai_factory.py): 공유 `_factory_lock`을 독립 `_siglip_lock`/`_gemma_lock`으로 분리(`_factory_lock` 하위 호환 별칭 유지).
-  - [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py): `__init__()`의 Eager `torch` 임포트·`_load_model()` 제거, 지연 `device` 프로퍼티 및 `_ensure_taxonomy_embeddings()`(`GPU_LOCK -> self.lock` 단방향·빈 입력 선가드) 도입.
-  - [`chat_service.py`](../../../backend/app/services/chat_service.py): `get_gemma_adapter()` 및 `get_unipercept_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 격리.
-- **남은 핵심 결함**: `🚨 DEFECT: 2건 | 🧐 REFACTOR: 0건` (`DEFECT-13` P1, `DEFECT-14` P1 — 상세 내역은 [`verification.md`](./verification.md) 참조)
-- **검증 명령어**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`193 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_concurrency_hardening.py backend/tests/test_siglip_zero_shot.py -v` (`25 passed`), `cargo test --manifest-path src-tauri/Cargo.toml --lib`, `npx tsc --noEmit && npm run build`
+- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-13 해결 (DEFECT-14 대기)`
+- **조치 요약 (`DEFECT-13` RESOLVED)**:
+  - [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L204): `validate_absolute_raw_path`·`validate_reveal_path`로 빈값/공백/NUL(`\0`)/비절대경로/트래버설 차단 및 `fs::canonicalize` 존재 검증 적용, `build_reveal_command_spec`으로 macOS `open -R -- <canonical_path>`·Windows `/select,<path>`·Linux `xdg-open <parent_dir>` 안전 인자 구성, `spawn_and_reap_command` 백그라운드 리퍼 스레드(`child.wait()`)로 좀비 프로세스 방지 및 `TC-CF-14` 단위 테스트 3종 추가.
+- **남은 핵심 결함**: `🚨 DEFECT: 1건 | 🧐 REFACTOR: 0건` (`DEFECT-14` P1 — 상세 내역은 [`verification.md`](./verification.md) 참조)
+- **검증 명령어**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`9 passed`), `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (`PASS`), `npx tsc --noEmit` (`PASS`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q`
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 다음 미해결 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-13 티켓 해결해줘"` (또는 타 도메인 P0 `03_ai_critique` `DEFECT-04~06` 우선 처리).
+  - 다음 미해결 티켓 해결 (`systematic-debugger`): `"00_core_foundation 도메인의 DEFECT-14 티켓 해결해줘"` (`ensure_nested_safetensors_linked()` dangling symlink 복구 크래시 교정).

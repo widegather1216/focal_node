@@ -2,9 +2,9 @@
 
 # 🧪 [00_core_foundation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-13~14 OPEN)`
-- **인수 조건 통과율**: `13 / 15 (87%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-14 OPEN)`
+- **인수 조건 통과율**: `14 / 15 (93%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -39,7 +39,7 @@
 | `TC-CF-11` | Negative | `GemmaAdapter` 추론 예외 시 파이프라인 전파 (MLX OOM/`RuntimeError` 시 빈 메타데이터 커밋 차단) | `-` | `PASS` | Fixed in `DEFECT-10` |
 | `TC-CF-12` | Security | Tauri `save_binary_file` IPC 경로/CSP 경계 검증 (허용 경로/확장자 외 차단 및 CSP 적용) | `-` | `PASS` | Fixed in `DEFECT-11` |
 | `TC-CF-13` | Boundary | 공유 `_factory_lock` 하 `SigLIP2Adapter` Eager 로드 및 이벤트 루프 `get_gemma_adapter()` 호출 시 FastAPI 이벤트 루프 무동결 | `AC-02` | `PASS` | Fixed in `DEFECT-12` |
-| `TC-CF-14` | Security | Tauri IPC `reveal_in_finder` 경로 검증 및 `open -R --` 옵션 종결자 적용 (`-aTerminal` 옵션 인젝션 차단) | `-` | `FAIL (DEFECT-13)` | P1 High |
+| `TC-CF-14` | Security | Tauri IPC `reveal_in_finder` 경로 검증 및 `open -R --` 옵션 종결자 적용 (`-aTerminal` 옵션 인젝션 차단) | `-` | `PASS (Fixed in DEFECT-13)` | Fixed in `DEFECT-13` |
 | `TC-CF-15` | Negative | `ensure_nested_safetensors_linked` 끊긴 심볼릭 링크(`dangling symlink`) 복구 시 `FileNotFoundError` 크래시 차단 | `-` | `FAIL (DEFECT-14)` | P1 High |
 
 ---
@@ -91,11 +91,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_concurrency_hardening.py backend/tests/test_siglip_zero_shot.py -v` (`25 passed`, `TC-CF-13` Red ➔ Green 포함), `./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_service_save.py backend/tests/test_api_search.py -v` (`66 passed`), `./venv/bin/pytest backend/tests/ -q` (`193 passed`), Rule 2.5 `SigLIP2Adapter()` 냉기동 시 `torch` 미임포트 확인 (`LAZY_INIT_OK`)
 
 ### [DEFECT-13] Tauri IPC `reveal_in_finder` 옵션 인젝션(`open -R -aTerminal`) 및 경로 무검증·자식 프로세스 미회수
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Security / IPC Option Injection`)
-- **위치**: [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L136)
-- **원인 및 실증**: `/usr/bin/open -R -aNonExistentApp12345` 실증(`Unable to find application named...`, exit 1). `path` 검증과 `--` 종결자 누락으로 임의 앱 실행/URL 오픈이 가능하며 Linux `xdg-open` 직접 실행 및 `spawn()` 반환 `Child` 미회수 상태.
-- **수정 방향**: 빈값/NUL/상대경로 차단 및 `canonicalize` 존재 검증, macOS `open -R -- <canonical_path>`, Linux `parent()` 디렉토리 전달, 자식 프로세스 상태 회수.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`lib.rs`](../../../src-tauri/src/lib.rs#L108-L204), [`lib.rs` (테스트)](../../../src-tauri/src/lib.rs#L815-L902)
+  - **원인 및 조치**: ① `validate_absolute_raw_path`·`validate_reveal_path`로 빈값/공백/NUL(`\0`)/비절대경로/`..`·`.` 트래버설을 차단하고 `std::fs::canonicalize`로 실제 존재하는 대상만 허용해 `-aTerminal` 등 옵션/URL 인젝션을 원천 차단함(`validate_export_raw_input`도 동일 공통 헬퍼로 통합). ② `build_reveal_command_spec`에서 macOS `open -R -- <canonical_path>`, Windows `explorer /select,<normalized_path>`, Linux `xdg-open <parent_or_dir>` 안전 인자를 구성함. ③ `spawn_and_reap_command`에서 `reveal-in-finder-reaper` 스레드로 `child.wait()`를 비동기 회수해 Tauri IPC 블로킹 없이 좀비 프로세스를 방지함.
+  - **회귀 테스트 결과**: `cargo test --manifest-path src-tauri/Cargo.toml --lib` (`9 passed`, `TC-CF-14` Red ➔ Green 3종 포함), `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` (`PASS`), `npx tsc --noEmit` (`PASS`)
 
 ### [DEFECT-14] `ensure_nested_safetensors_linked()` 끊긴 심볼릭 링크(`dangling symlink`) 미처리로 인한 모델 자가복구 영구 크래시
 - **현재 상태**: 🟡 OPEN
