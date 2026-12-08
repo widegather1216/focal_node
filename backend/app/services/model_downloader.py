@@ -247,25 +247,66 @@ def is_snapshot_weights_valid(snapshot_dir: str) -> bool:
 
     return has_single_weight
 
-def ensure_nested_safetensors_linked(snapshot_dir: str):
+def _is_dangling_symlink(path: str) -> bool:
+    """Returns True when path is a symlink whose target does not exist."""
+    return os.path.islink(path) and not os.path.exists(path)
+
+
+def _is_stale_generated_safetensor_link(dst_path: str) -> bool:
+    """Returns True when dst_path is a broken symlink pointing to a .safetensors path."""
+    if not _is_dangling_symlink(dst_path):
+        return False
+    try:
+        return os.readlink(dst_path).endswith(".safetensors")
+    except OSError:
+        return False
+
+
+def _cleanup_stale_generated_links(dst_paths: tuple[str, ...]) -> None:
+    """Removes broken generated top-level links so self-healing only repairs real repo files."""
+    for dst_path in dst_paths:
+        if _is_stale_generated_safetensor_link(dst_path):
+            os.unlink(dst_path)
+
+
+def _link_nested_safetensor(src_path: str, dst_path: str) -> None:
+    """Creates a relative symlink (or copy fallback) from a valid nested safetensor to dst_path."""
+    import shutil
+
+    if not os.path.exists(src_path):
+        return
+    if _is_dangling_symlink(dst_path):
+        os.unlink(dst_path)
+    if os.path.lexists(dst_path):
+        return
+    rel_target = os.path.relpath(src_path, os.path.dirname(dst_path))
+    try:
+        os.symlink(rel_target, dst_path)
+    except Exception as err:
+        logger.debug(f"[Downloader] Symlink failed for {src_path} -> {dst_path}, falling back to copy: {err}")
+        shutil.copy2(src_path, dst_path)
+
+
+def ensure_nested_safetensors_linked(snapshot_dir: str) -> None:
     """Auto-link any subfolder safetensors (e.g. optiq/optiq_vision.safetensors) to top-level."""
-    import glob, shutil
+    import glob
+
     if not snapshot_dir or not os.path.isdir(snapshot_dir):
         return
     sub_safetensors = glob.glob(os.path.join(snapshot_dir, "**", "*.safetensors"), recursive=True)
-    for s_path in sub_safetensors:
-        rel_dir = os.path.relpath(os.path.dirname(s_path), snapshot_dir)
-        if rel_dir != ".":
-            dst_name = f"{os.path.basename(os.path.dirname(s_path))}_{os.path.basename(s_path)}"
-            top_dst = os.path.join(snapshot_dir, dst_name)
-            direct_dst = os.path.join(snapshot_dir, os.path.basename(s_path))
-            for dst in [top_dst, direct_dst]:
-                if not os.path.exists(dst):
-                    try:
-                        os.symlink(s_path, dst)
-                    except Exception as e:
-                        logger.debug(f"[Downloader] Symlink failed for {s_path} -> {dst}, falling back to copy: {e}")
-                        shutil.copy2(s_path, dst)
+    for src_path in sub_safetensors:
+        parent_dir = os.path.dirname(src_path)
+        if os.path.relpath(parent_dir, snapshot_dir) == ".":
+            continue
+        dst_paths = (
+            os.path.join(snapshot_dir, f"{os.path.basename(parent_dir)}_{os.path.basename(src_path)}"),
+            os.path.join(snapshot_dir, os.path.basename(src_path)),
+        )
+        if not os.path.exists(src_path):
+            _cleanup_stale_generated_links(dst_paths)
+            continue
+        for dst_path in dst_paths:
+            _link_nested_safetensor(src_path, dst_path)
 
 def download_hf_smart(repo_id: str, filename: Optional[str] = None, **kwargs):
     """

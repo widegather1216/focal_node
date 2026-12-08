@@ -40,32 +40,20 @@ def _configure_frozen_metal_path() -> None:
 
 
 def _link_single_safetensor(src_path: str, dst_path: str) -> None:
-    import shutil
+    """Delegates single safetensor linking with dangling-symlink and relative-path safety."""
+    from services.model_downloader import _link_nested_safetensor
 
-    if os.path.exists(dst_path):
-        return
-    try:
-        os.symlink(src_path, dst_path)
-    except Exception as symlink_err:
-        print(f"[GemmaAdapter] Symlink failed ({symlink_err}), copying file: {dst_path}", flush=True)
-        shutil.copy2(src_path, dst_path)
+    _link_nested_safetensor(src_path, dst_path)
 
 
 def _link_subfolder_safetensors(model_id: str) -> None:
     """Links nested *.safetensors files to top-level directory so mlx_vlm.load discovers them."""
-    import glob
-
     try:
         from huggingface_hub import snapshot_download
+        from services.model_downloader import ensure_nested_safetensors_linked
 
         model_dir = model_id if os.path.exists(model_id) else snapshot_download(repo_id=model_id, local_files_only=True)
-        for src_path in glob.glob(os.path.join(model_dir, "**", "*.safetensors"), recursive=True):
-            rel_dir = os.path.relpath(os.path.dirname(src_path), model_dir)
-            if rel_dir == ".":
-                continue
-            prefixed_name = f"{os.path.basename(os.path.dirname(src_path))}_{os.path.basename(src_path)}"
-            _link_single_safetensor(src_path, os.path.join(model_dir, prefixed_name))
-            _link_single_safetensor(src_path, os.path.join(model_dir, os.path.basename(src_path)))
+        ensure_nested_safetensors_linked(model_dir)
     except Exception as link_err:
         print(f"[GemmaAdapter] Subfolder safetensors link warning: {link_err}", flush=True)
 

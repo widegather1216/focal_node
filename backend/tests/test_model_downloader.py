@@ -537,6 +537,110 @@ def test_tc_cf_09_real_huggingface_hub_cache_shortcut_bypass(tmp_path, monkeypat
     assert md.is_snapshot_weights_valid(str(single_snap)) is True
 
 
+def test_tc_cf_15_ensure_nested_safetensors_linked_dangling_source_and_dst(tmp_path, monkeypatch):
+    """TC-CF-15 / DEFECT-14: Dangling source/destination symlinks must not crash linking or block self-healing."""
+    import os
+    import services.model_downloader as md
+    from services.mlx_adapters import _link_single_safetensor, _link_subfolder_safetensors
+
+    payload_2mb = b"w" * (2 * 1024 * 1024)
+
+    # 1. Dangling source symlink (missing blob) + pre-existing dangling dst symlinks
+    snap_missing_blob = tmp_path / "snap_missing_blob"
+    nested_dir = snap_missing_blob / "optiq"
+    nested_dir.mkdir(parents=True)
+    missing_blob_target = os.path.join("..", "..", "blobs", "missing_blob_etag")
+    src_link = nested_dir / "optiq_vision.safetensors"
+    os.symlink(missing_blob_target, src_link)
+
+    top_dst = snap_missing_blob / "optiq_optiq_vision.safetensors"
+    direct_dst = snap_missing_blob / "optiq_vision.safetensors"
+    os.symlink(str(tmp_path / "old_cache" / "optiq" / "optiq_vision.safetensors"), top_dst)
+    os.symlink(str(tmp_path / "old_cache" / "optiq" / "optiq_vision.safetensors"), direct_dst)
+
+    # Must not raise FileExistsError or FileNotFoundError
+    md.ensure_nested_safetensors_linked(str(snap_missing_blob))
+    assert not os.path.lexists(top_dst)
+    assert not os.path.lexists(direct_dst)
+
+    # 2. Valid source + dangling destination symlinks (moved cache scenario) -> unlink & relative symlink
+    snap_moved = tmp_path / "snap_moved"
+    moved_nested = snap_moved / "optiq"
+    moved_nested.mkdir(parents=True)
+    valid_weight = moved_nested / "optiq_vision.safetensors"
+    valid_weight.write_bytes(payload_2mb)
+
+    moved_top_dst = snap_moved / "optiq_optiq_vision.safetensors"
+    moved_direct_dst = snap_moved / "optiq_vision.safetensors"
+    os.symlink("/nonexistent/moved/cache/optiq/optiq_vision.safetensors", moved_top_dst)
+    os.symlink("/nonexistent/moved/cache/optiq/optiq_vision.safetensors", moved_direct_dst)
+
+    md.ensure_nested_safetensors_linked(str(snap_moved))
+    expected_rel = os.path.join("optiq", "optiq_vision.safetensors")
+    for dst in (moved_top_dst, moved_direct_dst):
+        assert os.path.islink(dst)
+        assert os.path.exists(dst)
+        link_target = os.readlink(dst)
+        assert not os.path.isabs(link_target)
+        assert link_target == expected_rel
+
+    # Moving the snapshot directory preserves relative symlinks
+    relocated_snap = tmp_path / "snap_relocated"
+    snap_moved.rename(relocated_snap)
+    assert os.path.exists(relocated_snap / "optiq_optiq_vision.safetensors")
+    assert os.path.exists(relocated_snap / "optiq_vision.safetensors")
+
+    # 3. _download_snapshot_and_shards self-healing with dangling nested source & dangling dst links
+    snap_heal = tmp_path / "snap_heal"
+    heal_blobs = tmp_path / "heal_blobs"
+    heal_blobs.mkdir()
+    (snap_heal / "optiq").mkdir(parents=True)
+    heal_src = snap_heal / "optiq" / "optiq_vision.safetensors"
+    os.symlink(os.path.relpath(heal_blobs / "missing_etag", snap_heal / "optiq"), heal_src)
+    os.symlink("/old_cache/optiq/optiq_vision.safetensors", snap_heal / "optiq_optiq_vision.safetensors")
+    os.symlink("/old_cache/optiq/optiq_vision.safetensors", snap_heal / "optiq_vision.safetensors")
+
+    heal_calls = []
+
+    def mock_smart_heal(repo_id, filename=None, **kwargs):
+        heal_calls.append((filename, dict(kwargs)))
+        if filename == "optiq/optiq_vision.safetensors" and kwargs.get("force_download") is True:
+            repaired_blob = heal_blobs / "repaired_etag"
+            repaired_blob.write_bytes(payload_2mb)
+            if os.path.lexists(heal_src):
+                os.unlink(heal_src)
+            os.symlink(os.path.relpath(repaired_blob, snap_heal / "optiq"), heal_src)
+            return str(heal_src)
+        return str(snap_heal)
+
+    monkeypatch.setattr(md, "download_hf_smart", mock_smart_heal)
+    tracker = md.get_model_download_tracker()
+    tracker.reset_statuses()
+
+    assert md._download_snapshot_and_shards("test/nested-dangling", "NestedHeal", [], tracker) is True
+    file_calls = [(fn, kw.get("force_download")) for fn, kw in heal_calls if fn is not None]
+    assert file_calls == [("optiq/optiq_vision.safetensors", True)]
+    assert md.is_snapshot_weights_valid(str(snap_heal)) is True
+    assert os.path.exists(snap_heal / "optiq_optiq_vision.safetensors")
+    assert os.path.exists(snap_heal / "optiq_vision.safetensors")
+    assert not os.path.isabs(os.readlink(snap_heal / "optiq_optiq_vision.safetensors"))
+
+    # 4. mlx_adapters helpers delegate safely with dangling symlinks and relative targets
+    snap_mlx = tmp_path / "snap_mlx"
+    (snap_mlx / "vision").mkdir(parents=True)
+    mlx_src = snap_mlx / "vision" / "tower.safetensors"
+    mlx_src.write_bytes(payload_2mb)
+    mlx_dst = snap_mlx / "vision_tower.safetensors"
+    os.symlink("/old/mlx/vision/tower.safetensors", mlx_dst)
+    _link_single_safetensor(str(mlx_src), str(mlx_dst))
+    assert os.path.exists(mlx_dst)
+    assert os.readlink(mlx_dst) == os.path.join("vision", "tower.safetensors")
+    _link_subfolder_safetensors(str(snap_mlx))
+    assert os.path.exists(snap_mlx / "tower.safetensors")
+    assert os.readlink(snap_mlx / "tower.safetensors") == os.path.join("vision", "tower.safetensors")
+
+
+
 
 
 
