@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `16/23 (70%)` | **미해결 티켓**: `🚨 DEFECT: 7건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `17/23 (74%)` | **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,17 +46,16 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews]
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-04 (P0) 해결 완료` (`GemmaAdapter` 로드 전·후 취소 가드·해제 즉시 언로드 및 `BaseKeepAliveModel` 부분 컴포넌트 정리 보강, `TC-CRT-16` `PASS`, 전체 `pytest` `200 passed`)
-- **잔여 미해결 결함 (`DEFECT-05~11`, `🟡 OPEN`)**:
-  - `DEFECT-05` (`P0`): [`chat_service.py`](../../../backend/app/services/chat_service.py#L263-L345)·[`critique_status.py`](../../../backend/app/services/critique_status.py#L111-L137) 취소 직후 재시도 시 고아 OS 워커 부활 및 40GB 이중 적재 OOM 위험.
+- **직전 완료 작업**: `2026-12-08 / systematic-debugger / DEFECT-05 (P0) 해결 완료` (단조 증가 `run_id`·`threading.Event` 세대 취소 토큰 격리, `ChatService` 태스크·취소 원자적 직렬화, `acquire_gpu_excluding_peer` 40GB 이중 적재 차단 및 `compute_official_vr_score` `photo_id`/`run_id` 전달 보강, `TC-CRT-17` 6종 포함 `25 passed` / 전체 `206 passed`)
+- **잔여 미해결 결함 (`DEFECT-06~11`, `🟡 OPEN`)**:
   - `DEFECT-06` (`P0`): [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts#L29-L94)·[`ai_parser.py`](../../../backend/app/services/ai_parser.py#L60-L77) 스코어보드 탐욕 매칭(폴백 비평 증발)·개행 교차 탈취·볼드/소수점/콜론 헤딩 파싱 실패.
-  - `DEFECT-07` (`P1`): [`chat_service.py`](../../../backend/app/services/chat_service.py#L278-L285)·[`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L67-L69)·[`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L127-L139) 취소 `CancelledError` ASGI 탈출, 거짓 완료 토스트 및 52초 무한 폴링.
-  - `DEFECT-08` (`P1`): [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L226-L320)·[`scoring.py`](../../../backend/app/services/scoring.py#L58-L61)·[`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L9-L16) VR 실패 시 가짜 `70.0` 반환(폴백 무력화) 및 `NaN`/`Inf` 500 크래시.
+  - `DEFECT-07` (`P1`): [`chat_service.py`](../../../backend/app/services/chat_service.py#L358-L416)·[`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L67-L69)·[`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L127-L139) 취소 `CancelledError` ASGI 탈출, 거짓 완료 토스트 및 52초 무한 폴링.
+  - `DEFECT-08` (`P1`): [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L230-L360)·[`scoring.py`](../../../backend/app/services/scoring.py#L58-L61)·[`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L9-L16) VR 실패 시 가짜 `70.0` 반환(폴백 무력화) 및 `NaN`/`Inf` 500 크래시.
   - `DEFECT-09` (`P1`): [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L67-L88) 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 로드 실패.
   - `DEFECT-10` (`P1`): [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx#L62-L73)·[`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts#L136-L143) PDF 한 줄 총평 영구 누락 및 코드 블록 흑백 역전.
   - `DEFECT-11` (`P1`): [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L188-L258)·[`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L34-L39)·[`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L447) 다중 비평 자가 중단/오취소, `photoDetail` 캐시 미무효화 및 `list_critiques([])` 필터 무시.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`19 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`200 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`25 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`206 passed`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - 최우선 P0 티켓 순차 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-05 티켓 해결해줘"` (`DEFECT-05~06` P0 2건 우선 처리, 해결 내역은 [`verification.md`](./verification.md) 참조).
+  - 최우선 P0 티켓 해결 (`systematic-debugger`): `"03_ai_critique 도메인의 DEFECT-06 티켓 해결해줘"` (잔여 P0 1건 우선 처리, 해결 내역은 [`verification.md`](./verification.md) 참조).

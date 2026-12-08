@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-05~11 OPEN — P0 2건 포함)`
-- **인수 조건 통과율**: `16 / 23 (70%)`
-- **미해결 티켓**: `🚨 DEFECT: 7건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-06~11 OPEN — P0 1건 포함)`
+- **인수 조건 통과율**: `17 / 23 (74%)`
+- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -70,7 +70,7 @@
 | `TC-CRT-14` | Boundary | Headless 비-MPS `torch.mps` 가드 및 `mlx_vlm` 스텁 호환 (`clear_mps_cache` Segfault 차단) | `-` | `PASS` | Fixed in `REFACTOR-08` |
 | `TC-CRT-15` | Happy | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 (`createPortal`/`Escape` 격리) | `AC-04` | `PASS` | Fixed in `REFACTOR-08` |
 | `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `PASS (Fixed in DEFECT-04)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L378-L642) |
-| `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `FAIL (DEFECT-05)` | P0 Critical |
+| `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `PASS (Fixed in DEFECT-05)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L646-L1082) |
 | `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `FAIL (DEFECT-06)` | P0 Critical |
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `FAIL (DEFECT-07)` | P1 High |
 | `TC-CRT-20` | Negative | `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 Gemma 폴백 전파 및 `NaN`/`Inf` 비유한 점수 JSON 500 크래시 차단 | `AC-05` | `FAIL (DEFECT-08)` | P1 High |
@@ -99,11 +99,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`19 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`200 passed`)
 
 ### [DEFECT-05] 비평 취소 직후 재시도 시 고아 OS 워커 스레드 부활(Zombie Resurrection) 및 28GB+12GB(40GB) 이중 적재 OOM 위험
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🔴 P0 Critical (`Concurrency Race / Memory Spike / State Corruption`)
-- **위치**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L263-L345), [`critique_status.py`](../../../backend/app/services/critique_status.py#L111-L137), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L131-L166), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L308-L320)
-- **원인 및 실증**: `critique_status_manager.reset(photo_id)`가 실행 세대 토큰 없이 `_cancelled_ids`를 지워 취소된 이전 워커 스레드가 부활해 28GB 모델을 재로드(`total_28gb_loads: 2`, `zombie_worker1_resurrected: True`)하고 진행률을 역행 덮어씀을 실증(`compute_official_vr_score` `photo_id` 미전달 포함).
-- **수정 방향**: 비평 요청마다 단조 증가 `run_id` / `threading.Event` 취소 토큰을 발급해 이전 세대 워커의 취소 해제·상태 갱신을 격리하고 `photo_id` 전달 보강.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critique_status.py`](../../../backend/app/services/critique_status.py#L18-L270), [`base_model.py`](../../../backend/app/services/base_model.py#L174-L214), [`chat_service.py`](../../../backend/app/services/chat_service.py#L92-L471), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L50-L600), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L203-L227), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L73-L459), [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L646-L1082)
+  - **원인 및 조치**: `CritiqueStatusManager`에 단조 증가 `run_id`·`threading.Event` 취소 토큰·`ContextVar` 전파(`start_run`/`reset`/`request_cancel_run`/`resolve_run_id`)와 `invoke_with_optional_kwargs`를 도입해 재시도 `reset()` 이후에도 구 세대 좀비 워커의 `check_cancelled` 차단 및 상태 역행 덮어쓰기(`cancelled`/`error`/`processing`)를 원천 봉쇄함. `ChatService._get_or_create_critique_task`/`cancel_critique`를 `_critique_tasks_lock` 하에서 원자적으로 직렬화해 취소 직후 재시도가 종료 중인 태스크에 편승하지 않게 교정하고, `base_model.acquire_gpu_excluding_peer`로 28GB UniPercept↔12GB Gemma 상호 배타적 언로드(40GB 이중 적재 OOM 방지)를 강제하며 `compute_official_vr_score`에 `photo_id`/`run_id` 전달을 보강함(`TC-CRT-17`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`25 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`206 passed`)
 
 ### [DEFECT-06] `extractScoreboard` 탐욕 매칭으로 폴백 비평·도입 문단 증발, `parse_scoreboard_scores` 개행 교차 점수 탈취·볼드/소수점·콜론 헤딩 파싱 실패
 - **현재 상태**: 🟡 OPEN
