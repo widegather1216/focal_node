@@ -399,23 +399,23 @@ class IndexingStateManager:
         self._pause_loop = current_loop
         return pending_waiters, custom_event, custom_loop
 
-    def try_start_indexing(self) -> bool:
+    def try_start_indexing_run(self) -> Optional[int]:
         """
-        Atomically checks if indexing can start and preempts the status to 'processing'.
-        Returns True if status successfully transitioned to 'processing'.
-        Returns False if indexing is active/cancelling or folder deletion is in progress.
+        Atomically checks if indexing can start, preempts the status to 'processing',
+        and returns the allocated run_id (or None if indexing/folder deletion is active).
         """
         current_loop = _get_running_loop_safe()
         with self._lock:
             if self.is_indexing_active() or self._active_folder_deletions > 0:
-                return False
+                return None
             self._run_generation += 1
+            allocated_run_id = self._run_generation
             self._status_dict["status"] = "processing"
             self._status_dict["total_files"] = 0
             self._status_dict["processed_files"] = 0
             self._status_dict["current_file"] = ""
             self._status_dict["error_message"] = None
-            self._status_dict["run_id"] = self._run_generation
+            self._status_dict["run_id"] = allocated_run_id
             self._cancel_requested = False
             pending_waiters, custom_event, custom_loop = self._prepare_event_transition_locked(
                 True, current_loop
@@ -423,7 +423,15 @@ class IndexingStateManager:
         self._dispatch_event_wakeups(
             pending_waiters, custom_event, custom_loop, current_loop, True
         )
-        return True
+        return allocated_run_id
+
+    def try_start_indexing(self) -> bool:
+        """
+        Atomically checks if indexing can start and preempts the status to 'processing'.
+        Returns True if status successfully transitioned to 'processing'.
+        Returns False if indexing is active/cancelling or folder deletion is in progress.
+        """
+        return self.try_start_indexing_run() is not None
 
     def _resolve_active_run_id_locked(
         self, run_id: Optional[int], track_execution: bool = False
@@ -435,7 +443,7 @@ class IndexingStateManager:
             return self._run_generation
         if run_id != self._run_generation or run_id in self._cancelled_run_ids:
             return None
-        if track_execution and self._in_flight_run_id not in (None, run_id):
+        if track_execution and self._in_flight_run_id is not None:
             return None
         return run_id
 

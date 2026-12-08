@@ -3371,6 +3371,203 @@ def test_tc_idx_23_ultra_tall_panorama_thumbnail_jpeg_limit(client, db_session, 
         assert 1 <= decoded_raw.height <= 65500
 
 
+@pytest.mark.asyncio
+async def test_tc_idx_24_atomic_run_id_and_duplicate_execution_prevention(
+    client, db_session, tmp_path, monkeypatch
+):
+    """
+    [TC-IDX-24 / DEFECT-18]
+    Verifies that:
+    1. IndexingStateManager.try_start_indexing_run() atomically allocates and returns run_id
+       under self._lock while preserving try_start_indexing() bool compatibility.
+    2. start_indexing and sync_database use try_start_indexing_run() so a cancel + restart
+       between preemption and background scheduling cannot hijack the newer run's run_id.
+    3. _resolve_active_run_id_locked / initialize_background_run(..., track_execution=True)
+       rejects a second concurrent invocation even with the SAME run_id, preserving
+       folder deletion mutual exclusion while the first run is still draining.
+    """
+    import asyncio
+    import threading
+    from unittest.mock import patch
+    import api.indexing as indexing_api
+    import services.indexing_service as idx_svc
+    from services.indexing_state import IndexingStateManager, indexing_state_manager
+    from repositories.photo_repository import PhotoRepository
+
+    indexing_state_manager.reset_status()
+    folder_a = tmp_path / "tc24_a"
+    folder_b = tmp_path / "tc24_b"
+    folder_a.mkdir()
+    folder_b.mkdir()
+    release_first = threading.Event()
+
+    try:
+        # --- Part 1: Atomic try_start_indexing_run() & duplicate same-run_id blocking ---
+        run_1 = indexing_state_manager.try_start_indexing_run()
+        assert isinstance(run_1, int) and run_1 > 0
+        assert indexing_state_manager.try_start_indexing_run() is None
+        assert indexing_state_manager.try_start_indexing() is False
+
+        assert indexing_state_manager.initialize_background_run(run_id=run_1, track_execution=True) == run_1
+        # Duplicate execution with the SAME run_id must be rejected!
+        assert indexing_state_manager.initialize_background_run(run_id=run_1, track_execution=True) is None
+        assert indexing_state_manager.active_run_in_flight is True
+        assert indexing_state_manager.try_acquire_folder_deletion() is False
+        assert indexing_state_manager.finalize_run(run_id=run_1) == "idle"
+
+        # --- Part 2: Concurrent run_indexing_background with same run_id blocks 2nd runner & keeps mutex ---
+        indexing_state_manager.reset_status()
+        same_run_id = indexing_state_manager.try_start_indexing_run()
+        assert same_run_id is not None
+
+        scan_calls = 0
+        first_entered = threading.Event()
+        release_first = threading.Event()
+
+        def blocking_scan(_path):
+            nonlocal scan_calls
+            scan_calls += 1
+            first_entered.set()
+            release_first.wait(timeout=5.0)
+            return []
+
+        with patch.object(idx_svc, "scan_directory", side_effect=blocking_scan), \
+             patch.object(idx_svc, "cleanup_zombie_records"):
+            task_1 = asyncio.create_task(
+                idx_svc.run_indexing_background([str(folder_a)], run_id=same_run_id)
+            )
+            for _ in range(100):
+                if first_entered.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            assert first_entered.is_set()
+
+            # Second task erroneously scheduled with the SAME run_id must skip immediately
+            task_2 = asyncio.create_task(
+                idx_svc.run_indexing_background([str(folder_b)], run_id=same_run_id)
+            )
+            await asyncio.wait_for(task_2, timeout=2.0)
+
+            assert scan_calls == 1
+            assert indexing_state_manager.status == "processing"
+            assert indexing_state_manager.active_run_in_flight is True
+            assert indexing_state_manager.try_acquire_folder_deletion() is False
+
+            release_first.set()
+            await asyncio.wait_for(task_1, timeout=2.0)
+
+        assert indexing_state_manager.status == "idle"
+        assert indexing_state_manager.active_run_in_flight is False
+
+        # --- Part 3: start_indexing & sync_database do not read current_run_id after preemption ---
+        scheduled_runs = []
+
+        def capture_bg(paths, run_id=None):
+            scheduled_runs.append((list(paths), run_id))
+
+        monkeypatch.setattr(indexing_api, "run_indexing_background", capture_bg)
+
+        orig_run_id_prop = IndexingStateManager.current_run_id
+        hijack_triggered = {"done": False}
+
+        def hijacking_current_run_id(self):
+            if not hijack_triggered["done"] and self.status == "processing":
+                hijack_triggered["done"] = True
+                self.cancel()
+                self.try_start_indexing()
+            return orig_run_id_prop.fget(self)
+
+        # 3A: start_indexing must never read current_run_id after preemption
+        indexing_state_manager.reset_status()
+        with patch.object(IndexingStateManager, "current_run_id", property(hijacking_current_run_id)):
+            resp_a = client.post("/api/index/start", json={"folder_paths": [str(folder_a)]})
+        assert resp_a.status_code == 202
+        assert hijack_triggered["done"] is False
+        assert len(scheduled_runs) == 1
+        assert scheduled_runs[0][1] == indexing_state_manager.current_run_id
+
+        # 3B: sync_database must never read current_run_id after preemption
+        indexing_state_manager.reset_status()
+        scheduled_runs.clear()
+        hijack_triggered["done"] = False
+        with patch.object(IndexingStateManager, "current_run_id", property(hijacking_current_run_id)):
+            resp_sync = client.post("/api/index/sync")
+        assert resp_sync.status_code == 202
+        assert hijack_triggered["done"] is False
+        assert len(scheduled_runs) == 1
+        assert scheduled_runs[0][1] == indexing_state_manager.current_run_id
+
+        # --- Part 4: Cancel + restart during folder prep keeps distinct run_ids and ignores stale run ---
+        folder_c = tmp_path / "tc24_c"
+        folder_c.mkdir()
+        indexing_state_manager.reset_status()
+        scheduled_runs.clear()
+        orig_add_folder = PhotoRepository.add_folder
+        interleaved = {"done": False}
+
+        def cancel_and_start_b_during_add(self, path):
+            res = orig_add_folder(self, path)
+            if not interleaved["done"]:
+                interleaved["done"] = True
+                assert indexing_state_manager.cancel() is True
+                resp_b = client.post("/api/index/sync")
+                assert resp_b.status_code == 202
+            return res
+
+        monkeypatch.setattr(PhotoRepository, "add_folder", cancel_and_start_b_during_add)
+        resp_start_a = client.post("/api/index/start", json={"folder_paths": [str(folder_c)]})
+        assert resp_start_a.status_code == 202
+        assert interleaved["done"] is True
+        assert len(scheduled_runs) == 2
+
+        sync_b_paths, run_b = scheduled_runs[0]
+        start_a_paths, run_a = scheduled_runs[1]
+        assert run_a < run_b
+        assert len(sync_b_paths) >= 1
+        assert start_a_paths == [os.path.realpath(str(folder_c))]
+
+        # Running stale start_a task (run_a) must be skipped without disturbing run_b
+        with patch.object(idx_svc, "scan_directory") as stale_scan:
+            await idx_svc.run_indexing_background(start_a_paths, run_id=run_a)
+        assert stale_scan.call_count == 0
+        assert indexing_state_manager.status == "processing"
+        assert indexing_state_manager.current_run_id == run_b
+
+        # --- Part 4B: Cancel + restart during sync_database list_folders keeps distinct run_ids ---
+        indexing_state_manager.reset_status()
+        scheduled_runs.clear()
+        orig_list_folders = PhotoRepository.list_folders
+        sync_interleaved = {"done": False}
+
+        def cancel_and_start_d_during_list(self):
+            folders = orig_list_folders(self)
+            if not sync_interleaved["done"]:
+                sync_interleaved["done"] = True
+                assert indexing_state_manager.cancel() is True
+                resp_d = client.post("/api/index/start", json={"folder_paths": [str(folder_c)]})
+                assert resp_d.status_code == 202
+            return folders
+
+        monkeypatch.setattr(PhotoRepository, "list_folders", cancel_and_start_d_during_list)
+        resp_sync_c = client.post("/api/index/sync")
+        assert resp_sync_c.status_code == 202
+        assert sync_interleaved["done"] is True
+        assert len(scheduled_runs) == 2
+
+        _, run_d = scheduled_runs[0]
+        sync_c_paths, run_c = scheduled_runs[1]
+        assert run_c < run_d
+        with patch.object(idx_svc, "scan_directory") as stale_sync_scan:
+            await idx_svc.run_indexing_background(sync_c_paths, run_id=run_c)
+        assert stale_sync_scan.call_count == 0
+        assert indexing_state_manager.status == "processing"
+        assert indexing_state_manager.current_run_id == run_d
+    finally:
+        release_first.set()
+        indexing_state_manager.reset_status()
+
+
+
 
 
 

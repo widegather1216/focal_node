@@ -17,10 +17,10 @@ def start_indexing(payload: schemas.IndexStartRequest, background_tasks: Backgro
     if not payload.folder_paths:
         raise HTTPException(status_code=400, detail="No folder paths provided.")
 
-    if not indexing_state_manager.try_start_indexing():
+    run_id = indexing_state_manager.try_start_indexing_run()
+    if run_id is None:
         raise HTTPException(status_code=400, detail="Indexing is already in progress or paused.")
 
-    run_id = indexing_state_manager.current_run_id
     try:
         normalized_paths = []
         seen = set()
@@ -50,10 +50,10 @@ def start_indexing(payload: schemas.IndexStartRequest, background_tasks: Backgro
 
 @router.post("/sync", status_code=202)
 def sync_database(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    if not indexing_state_manager.try_start_indexing():
+    run_id = indexing_state_manager.try_start_indexing_run()
+    if run_id is None:
         raise HTTPException(status_code=400, detail="Indexing is already in progress or paused.")
 
-    run_id = indexing_state_manager.current_run_id
     try:
         # Get all currently indexed folders
         photo_repo = PhotoRepository(db)
