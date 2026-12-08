@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-11` P1 Resolved & Sign-Off)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `01_indexing_storage` `DEFECT-18` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-18` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용 해결)*
-- **현재 단계 (Stage)**: `🟢 03_ai_critique Sign-Off ➔ 🩹 Debugging (01_indexing_storage DEFECT-18)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-11` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`critiqueRequestHelpers.ts` 신설로 `photoId`별 `AbortController`/타이머 격리·세대 소유권 가드·`useAppStore.cancelActiveCritique` 연동, `critiqueErrors`+`CritiqueErrorBanner.tsx` 분리로 오류 문구 본문 오염 차단, `clearPhotoDetailCritiqueCache`로 `CritiqueView`/`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 즉시 패치·무효화, `PhotoRepository.list_critiques` 빈/공백 `photo_ids` 조기 `return []` 교정; `TC-CRT-23` 포함 `pytest` `225 passed`, `node --test tests/frontend/*.test.mjs` `60 passed`, `npx tsc --noEmit && npm run build` `PASS`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-19` 백그라운드 인덱싱 파일 전량 실패 시 거짓 완료 위장 및 썸네일 고아 잔존 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (01_indexing_storage DEFECT-19)`
+- **직전 완료 작업**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) `DEFECT-18` (P1) 해결 완료 (`IndexingStateManager.try_start_indexing_run()` 신설 및 `try_start_indexing()` 하위 호환 유지, `api/indexing.py` `start_indexing`/`sync_database` 원자적 `run_id` 획득 전환으로 `current_run_id` TOCTOU 탈취 차단, `_resolve_active_run_id_locked` `self._in_flight_run_id is not None` 가드 강화로 동일 `run_id` 중복 실행 및 폴더 삭제 상호배제 붕괴 차단; `TC-IDX-24` 포함 `pytest` `226 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"01_indexing_storage 도메인의 DEFECT-18 티켓 해결해줘"` *(`indexing.py`·`indexing_state.py` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용 해결)*
+  > `"01_indexing_storage 도메인의 DEFECT-19 티켓 해결해줘"` *(`indexing_service.py`·`pipeline.py` 파일 전량 실패 시 거짓 완료 위장 및 썸네일 고아 잔존 해결)*
 
 ---
 
@@ -22,7 +22,7 @@
 | 도메인 | 상태 | 구현 | QA | 티켓 (`🚨D/🧐R`) | 빠른 이동 | 최근 작업 요약 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
-| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
+| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `21/30 (70%)` | `6 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-18 (P1) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`01_indexing_storage`]**: `DEFECT-18` (P1) 해결 완료 (`IndexingStateManager.try_start_indexing_run()` 신설로 단일 `self._lock` 임계구역 내 원자적 `run_id` 할당·반환 및 기존 `try_start_indexing()` 하위 호환 위임을 적용하고, `api/indexing.py` `start_indexing`·`sync_database`가 `try_start_indexing_run()`을 사용하도록 교정해 `current_run_id` 분리 조회 TOCTOU 탈취를 차단함. 또한 `_resolve_active_run_id_locked` 가드를 `if track_execution and self._in_flight_run_id is not None:`로 강화해 동일 `run_id` 중복 실행 및 조기 `_in_flight_run_id` 해제에 따른 폴더 삭제 상호배제 붕괴를 원천 차단함; `TC-IDX-24` 포함 `pytest` `226 passed`).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-11` (P1) 해결 및 도메인 `🟢 Sign-Off` 달성 (`critiqueRequestHelpers.ts` 신설로 `activeCritiqueAbortControllers` `photoId`별 격리·`timersByPhoto` 분리·요청 세대 소유권 가드·`useAppStore.cancelActiveCritique` 연동을 적용해 다중 비평 자가 중단/오취소 및 토스트 취소 후 재시도 상태 파괴를 차단하고, `critiqueErrors`+`CritiqueErrorBanner.tsx` 분리 및 `syncCritiquesOnWakeUp` 절전 복귀 동기화로 실패 문구의 `critique` 본문 오염을 제거함. 또한 `clearPhotoDetailCritiqueCache`로 `CritiqueView`·`usePhotoDetail` 삭제 시 `['photoDetail', photoId]` 캐시를 즉시 `null` 패치 후 `['critiques']`·`['photoDetail', photoId]`·`['photos']`를 무효화하고, `PhotoRepository.list_critiques`에서 `photo_ids is not None` 및 공백 제거 후 빈 목록 조기 `return []`를 적용함; `TC-CRT-23` 5종·백엔드 테스트 포함 `pytest` `225 passed`, `node --test tests/frontend/*.test.mjs` `60 passed`, `tsc && vite build` `PASS`).
 

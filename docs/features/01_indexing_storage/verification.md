@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-18~24 OPEN)`
-- **인수 조건 통과율**: `20 / 30 (67%)`
-- **미해결 티켓**: `🚨 DEFECT: 7건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-19~24 OPEN)`
+- **인수 조건 통과율**: `21 / 30 (70%)`
+- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -68,7 +68,7 @@
 | `TC-IDX-21` | Boundary | 상세 패널/갤러리 즐겨찾기 토글 양방향 캐시 동기화 (`photos`/`photoDetail` 서버 상태 일치) | `-` | `PASS` | Fixed in `DEFECT-15` |
 | `TC-IDX-22` | Boundary | 내보내기 중 전체 선택 해제 시 피드백 누수 차단 (요청 abort 및 이전 배너 잔류 차단) | `-` | `PASS` | Fixed in `DEFECT-16` |
 | `TC-IDX-23` | Boundary | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 (`10x5000`/`100x20000` `OSError` 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-17` |
-| `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `FAIL (DEFECT-18)` | P1 High |
+| `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_backend_hardening.py :: test_tc_idx_24`](../../../backend/tests/test_backend_hardening.py#L3376-L3571) |
 | `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `FAIL (DEFECT-19)` | P1 High |
 | `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `FAIL (DEFECT-20)` | P1 High |
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `FAIL (DEFECT-21)` | P1 High |
@@ -132,11 +132,11 @@
 - **현재 상태**: 🟢 RESOLVED — `MAX_JPEG_DIMENSION = 65500`/`MAX_THUMBNAIL_HEIGHT = 4096` 상한 및 `RGB` 정규화 적용 완료 (`TC-IDX-23`) | 회귀: PASS
 
 ### [DEFECT-18] `start_indexing`/`sync_database` `run_id` TOCTOU 탈취 및 동일 `run_id` 중복 실행 허용으로 인한 상호배제 붕괴
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Concurrency Race / Lifecycle Guard Bypass`)
-- **위치**: [`indexing.py`](../../../backend/app/api/indexing.py#L20-L56), [`indexing_state.py`](../../../backend/app/services/indexing_state.py#L402-L440)
-- **원인 및 실증**: `try_start_indexing()`과 `current_run_id` 분리 조회로 취소-재시작 사이 요청 A가 요청 B의 `run_id`를 탈취하고, `_in_flight_run_id not in (None, run_id)` 가드가 동일 `run_id` 동시 실행을 허용함(`req_a_run_id=2, req_b_run_id=2`, `active_a=2, active_b=2`, `folder_del_allowed=True` 실증).
-- **수정 방향**: 락 내부에서 `run_id`를 원자적 반환(`try_start_indexing_run() -> Optional[int]`)하고 `_in_flight_run_id is not None`이면 차단.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`indexing_state.py :: try_start_indexing_run, _resolve_active_run_id_locked`](../../../backend/app/services/indexing_state.py#L402-L448), [`indexing.py :: start_indexing, sync_database`](../../../backend/app/api/indexing.py#L15-L77)
+  - **원인 및 조치**: `IndexingStateManager`에 단일 `self._lock` 임계구역 안에서 `run_id`를 원자적으로 할당·반환하는 `try_start_indexing_run() -> Optional[int]`을 신설(기존 `try_start_indexing() -> bool` 하위 호환 유지)하고 `start_indexing`/`sync_database`가 이를 사용하도록 교정해 `current_run_id` 분리 조회 TOCTOU 탈취를 제거함. 또한 `_resolve_active_run_id_locked` 가드를 `if track_execution and self._in_flight_run_id is not None:`로 강화해 동일 `run_id` 중복 태스크 동시 진입 및 조기 `_in_flight_run_id` 해제에 따른 폴더 삭제 상호배제 붕괴를 차단함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_24` & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests` (`226 passed`)
 
 ### [DEFECT-19] 백그라운드 인덱싱 파일 전량 실패 시 거짓 완료(`status="idle"`, `indexing-completed`) 위장 및 썸네일 고아 잔존
 - **현재 상태**: 🟡 OPEN
