@@ -73,15 +73,28 @@ def _load_fallback_unipercept(model_id: str, device: str, extra_kwargs: Dict[str
     return loaded_model, tokenizer, None, torch.float32
 
 
-def load_unipercept_components(
-    model_id: str, device: str, preferred_dtype: Any, is_local_path: bool,
+def _has_cached_model_snapshot(model_id: str, is_local_path: bool) -> bool:
+    """Checks whether a local path or model-specific HF snapshot config exists."""
+    if is_local_path:
+        return True
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        cached_config = try_to_load_from_cache(model_id, "config.json")
+        return isinstance(cached_config, str) and bool(cached_config)
+    except Exception as cache_err:
+        print(f"[UniPerceptAdapter] Snapshot cache check failed ({cache_err}). Allowing remote lookup.", flush=True)
+        return False
+
+
+def _load_components_with_kwargs(
+    model_id: str,
+    device: str,
+    preferred_dtype: Any,
+    extra_kwargs: Dict[str, Any],
 ) -> tuple[Any, Any, Optional[Any], Any]:
-    """Loads UniPercept model/tokenizer/processor in eval mode with float32 fallback."""
     from transformers import AutoModel
 
-    patch_transformers_tied_weights()
-    has_hf_cache = os.path.exists(os.path.expanduser("~/.cache/huggingface/hub"))
-    extra_kwargs: Dict[str, Any] = {"local_files_only": True} if (is_local_path or has_hf_cache) else {}
     # Validate required tokenizer before allocating 28GB model weights.
     tokenizer, processor = _load_optional_aux_components(model_id, extra_kwargs)
     try:
@@ -95,6 +108,25 @@ def load_unipercept_components(
     except Exception as primary_err:
         print(f"[UniPerceptAdapter] Primary load failed ({primary_err}). Falling back to AutoModel default config...", flush=True)
         return _load_fallback_unipercept(model_id, device, extra_kwargs)
+
+
+def load_unipercept_components(
+    model_id: str, device: str, preferred_dtype: Any, is_local_path: bool,
+) -> tuple[Any, Any, Optional[Any], Any]:
+    """Loads UniPercept model/tokenizer/processor in eval mode with float32 fallback."""
+    patch_transformers_tied_weights()
+    use_local_only = _has_cached_model_snapshot(model_id, is_local_path)
+    extra_kwargs: Dict[str, Any] = {"local_files_only": True} if use_local_only else {}
+    try:
+        return _load_components_with_kwargs(model_id, device, preferred_dtype, extra_kwargs)
+    except Exception as local_err:
+        if not use_local_only or is_local_path:
+            raise
+        print(
+            f"[UniPerceptAdapter] Local snapshot load failed ({local_err}). Retrying with remote download...",
+            flush=True,
+        )
+        return _load_components_with_kwargs(model_id, device, preferred_dtype, {})
 
 
 def resolve_conversation_template(model: Any) -> Optional[Any]:

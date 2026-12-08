@@ -878,6 +878,163 @@ async def test_defect_08_missing_tokenizer_triggers_gemma_fallback_and_blocks_fa
     assert ai.iaa_score is None
 
 
+def test_defect_09_uncached_unipercept_does_not_force_local_files_only_when_hf_cache_exists(monkeypatch, tmp_path):
+    """
+    DEFECT-09 / TC-CRT-21 (Red -> Green):
+    When ~/.cache/huggingface/hub exists (e.g., SigLIP/Gemma cached) but UniPercept itself
+    has no cached snapshot, load_unipercept_components must NOT force local_files_only=True.
+    """
+    import huggingface_hub.constants
+    import transformers
+    from services.unipercept_runtime import load_unipercept_components
+
+    hf_hub = tmp_path / ".cache" / "huggingface" / "hub"
+    (hf_hub / "models--google--siglip2-base-patch16-224" / "snapshots" / "rev1").mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(hf_hub))
+
+    recorded_calls = []
+
+    class DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    def fake_from_pretrained(component_name):
+        def _loader(model_id, *args, **kwargs):
+            recorded_calls.append((component_name, model_id, dict(kwargs)))
+            if kwargs.get("local_files_only"):
+                raise OSError(f"LocalEntryNotFoundError: {model_id} missing from local cache")
+            return DummyModel() if component_name == "AutoModel" else object()
+
+        return _loader
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", fake_from_pretrained("AutoTokenizer"))
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", fake_from_pretrained("AutoProcessor"))
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", fake_from_pretrained("AutoModel"))
+
+    model, tokenizer, processor, _ = load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+    assert model is not None
+    assert tokenizer is not None
+    assert processor is not None
+    assert [name for name, _, _ in recorded_calls] == ["AutoTokenizer", "AutoProcessor", "AutoModel"]
+    assert all(not kwargs.get("local_files_only") for _, _, kwargs in recorded_calls)
+
+
+def test_defect_09_cached_snapshot_uses_local_files_only_and_retries_on_incomplete_cache(monkeypatch, tmp_path):
+    """
+    DEFECT-09 / TC-CRT-21 (Red -> Green):
+    - Complete snapshot cache uses local_files_only=True offline.
+    - Incomplete snapshot cache (config.json exists, tokenizer or weights missing) falls back
+      from local_files_only=True to remote download for remote repo IDs.
+    - _CACHED_NO_EXIST sentinel must NOT be treated as a cached snapshot.
+    - Local directory paths (is_local_path=True) never retry remote download.
+    """
+    import huggingface_hub.constants
+    import transformers
+    from services.unipercept_runtime import load_unipercept_components
+
+    hf_hub = tmp_path / ".cache" / "huggingface" / "hub"
+    repo_cache = hf_hub / "models--widegather--unipercept-mirror"
+    (repo_cache / "refs").mkdir(parents=True)
+    (repo_cache / "refs" / "main").write_text("sha_test_1")
+    snapshot_dir = repo_cache / "snapshots" / "sha_test_1"
+    snapshot_dir.mkdir(parents=True)
+    (snapshot_dir / "config.json").write_text("{}")
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(hf_hub))
+
+    class DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    # 1. Complete local snapshot -> local_files_only=True succeeds without remote calls
+    offline_calls = []
+    monkeypatch.setattr(
+        transformers.AutoTokenizer,
+        "from_pretrained",
+        lambda m, *a, **kw: offline_calls.append(("tok", kw.get("local_files_only"))) or object(),
+    )
+    monkeypatch.setattr(
+        transformers.AutoProcessor,
+        "from_pretrained",
+        lambda m, *a, **kw: offline_calls.append(("proc", kw.get("local_files_only"))) or object(),
+    )
+    monkeypatch.setattr(
+        transformers.AutoModel,
+        "from_pretrained",
+        lambda m, *a, **kw: offline_calls.append(("model", kw.get("local_files_only"))) or DummyModel(),
+    )
+
+    load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+    assert offline_calls == [("tok", True), ("proc", True), ("model", True)]
+
+    # 2. Incomplete cache: config.json present, weights missing locally -> retries remote download
+    incomplete_calls = []
+
+    def incomplete_model_loader(model_id, *args, **kwargs):
+        incomplete_calls.append(bool(kwargs.get("local_files_only")))
+        if kwargs.get("local_files_only"):
+            raise OSError("Missing model.safetensors in local cache")
+        return DummyModel()
+
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", incomplete_model_loader)
+    model, _, _, _ = load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+    assert model is not None
+    # Primary + fallback tried with local_files_only=True, then retried with local_files_only=False
+    assert incomplete_calls == [True, True, False]
+
+    # 3. Incomplete cache: config.json present, tokenizer missing locally -> retries remote download
+    tok_retry_calls = []
+
+    def incomplete_tok_loader(model_id, *args, **kwargs):
+        tok_retry_calls.append(bool(kwargs.get("local_files_only")))
+        if kwargs.get("local_files_only"):
+            raise OSError("Missing tokenizer.json in local cache")
+        return object()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", incomplete_tok_loader)
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", lambda *a, **kw: DummyModel())
+    _, tok, _, _ = load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+    assert tok is not None
+    assert tok_retry_calls == [True, False]
+
+    # 4. Local directory path (is_local_path=True) must NOT retry with remote download
+    local_only_calls = []
+
+    def fail_local_tokenizer(model_id, *args, **kwargs):
+        local_only_calls.append(bool(kwargs.get("local_files_only")))
+        raise OSError("Bad local dir")
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", fail_local_tokenizer)
+    with pytest.raises(RuntimeError, match="tokenizer"):
+        load_unipercept_components("/tmp/nonexistent_local_dir", "cpu", None, True)
+    assert local_only_calls == [True]
+
+    # 5. _CACHED_NO_EXIST sentinel must NOT trigger local_files_only=True
+    (snapshot_dir / "config.json").unlink()
+    no_exist_dir = repo_cache / ".no_exist" / "sha_test_1"
+    no_exist_dir.mkdir(parents=True)
+    (no_exist_dir / "config.json").write_text("")
+
+    no_exist_calls = []
+
+    def record_no_exist_tokenizer(model_id, *args, **kwargs):
+        no_exist_calls.append(bool(kwargs.get("local_files_only")))
+        return object()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", record_no_exist_tokenizer)
+    load_unipercept_components("widegather/unipercept-mirror", "cpu", None, False)
+    assert no_exist_calls == [False]
+
+
+
 
 
 
