@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-06 (by `systematic-debugger` — `00_core_foundation` `DEFECT-12` P0 Resolved)
+> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `03_ai_critique` `DEFECT-04` P0 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(잔여 P0 Critical 3건 `DEFECT-04~06` 우선 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (잔여 P0 Critical 3건 DEFECT-04~06 우선 해결)`
-- **직전 완료 작업**: [`00_core_foundation`](./features/00_core_foundation/README.md) `DEFECT-12` (P0) 해결 완료 (`ai_factory.py` 락 분리, `SigLIP2Adapter` 지연 로드 및 `chat_service.py` `asyncio.to_thread` 격리; `GOTCHA-12` 등재, 전체 `pytest` `193 passed`, `TC-CF-13` `PASS`)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(잔여 P0 Critical 2건 `DEFECT-05~06` 우선 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (잔여 P0 Critical 2건 DEFECT-05~06 우선 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-04` (P0) 해결 완료 (`GemmaAdapter` `_acquire_model_request(photo_id)`/`_release_model_request(photo_id)`/`_ensure_model_ready_for_generation(photo_id)` 취소 가드·즉시 언로드, `format_and_structure_critique` 조기 리턴 선검증, `BaseKeepAliveModel._has_loaded_components_locked()` 보강; `TC-CRT-16` 7종 포함 `test_critique_cancellation.py` `19 passed`, 전체 `pytest` `200 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-04 티켓 해결해줘"` *(`GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 해결)*
+  > `"03_ai_critique 도메인의 DEFECT-05 티켓 해결해줘"` *(비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 OOM 차단)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🩹 Debugging | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `20/30 (67%)` | `7 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-18~24 (P1 6, P2 1) 발견 및 등록 |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `15/23 (65%)` | `8 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-04~11 (P0 3, P1 5) 발견 및 등록 |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `16/23 (70%)` | `7 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-04 (P0) 해결 완료 (Gemma... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-08]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-04` (P0) 해결 완료 (`mlx_adapters.py` `GemmaAdapter` `_abort_if_cancelled_after_load_locked`·`_acquire_model_request(photo_id)`·`_release_model_request(photo_id)`·`_ensure_model_ready_for_generation(photo_id)`에 `GPU_LOCK -> self.lock` 단방향 락 하의 로드 전·후 취소 가드 및 즉시 언로드를 적용하고 `format_and_structure_critique` `len < 20` 조기 리턴 선검증과 `_resolve_image_input` 후 취소 체크를 추가했으며, `base_model.py` `_has_loaded_components_locked()`로 `model is None` 시 잔여 `processor`/`tokenizer` 누수를 차단하고 동시 활성 요청 시 `pending_unload`를 보존함; `TC-CRT-16` 7종 포함 `test_critique_cancellation.py` `19 passed`, 전체 `pytest` `200 passed`).
 
 - **`[2026-12-06]` `[systematic-debugger]` [`00_core_foundation`]**: `DEFECT-12` (P0) 해결 완료 (`ai_factory.py` `_siglip_lock`/`_gemma_lock` 분리, `SigLIP2Adapter` `__init__` Eager 로드 제거·지연 `device` 프로퍼티·`_ensure_taxonomy_embeddings()` `GPU_LOCK -> self.lock` 단방향 보호·빈 입력 선가드 적용, `chat_service.py` `get_gemma_adapter()`/`get_unipercept_adapter()` 조회를 `asyncio.to_thread` 워커 내부로 격리, `GOTCHA-12` 등재; `TC-CF-13` 포함 `test_concurrency_hardening.py`+`test_siglip_zero_shot.py` `25 passed`, 전체 `pytest` `193 passed`, `LAZY_INIT_OK`).
 

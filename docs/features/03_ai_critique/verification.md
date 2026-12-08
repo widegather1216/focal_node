@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-04~11 OPEN — P0 3건 포함)`
-- **인수 조건 통과율**: `15 / 23 (65%)`
-- **미해결 티켓**: `🚨 DEFECT: 8건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-05~11 OPEN — P0 2건 포함)`
+- **인수 조건 통과율**: `16 / 23 (70%)`
+- **미해결 티켓**: `🚨 DEFECT: 7건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -69,7 +69,7 @@
 | `TC-CRT-13` | Boundary | UniPercept VQA 오류 시 Gemma 4 자율 비평 폴백 (예외 발생 시 Gemma 직접 비평 전환) | `AC-05` | `PASS` | - |
 | `TC-CRT-14` | Boundary | Headless 비-MPS `torch.mps` 가드 및 `mlx_vlm` 스텁 호환 (`clear_mps_cache` Segfault 차단) | `-` | `PASS` | Fixed in `REFACTOR-08` |
 | `TC-CRT-15` | Happy | 비평 진행률 단조 증가, 점수 가이드 버튼 및 포털 모달 동작 (`createPortal`/`Escape` 격리) | `AC-04` | `PASS` | Fixed in `REFACTOR-08` |
-| `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `FAIL (DEFECT-04)` | P0 Critical |
+| `TC-CRT-16` | Boundary | `GemmaAdapter` 취소 후 12GB 지연 재적재 및 언로드 우회 차단 | `AC-01` | `PASS (Fixed in DEFECT-04)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L378-L642) |
 | `TC-CRT-17` | Boundary | 비평 취소 직후 재시도 시 세대 토큰 격리로 고아 OS 워커 부활 및 40GB 이중 적재 차단 | `AC-01` | `FAIL (DEFECT-05)` | P0 Critical |
 | `TC-CRT-18` | Boundary | `extractScoreboard`/`parse_scoreboard_scores`/`parseMarkdownToBlocks` 폴백 본문 보존, 개행 교차 탈취·볼드/소수점·콜론 헤딩 정상 파싱 | `AC-05` | `FAIL (DEFECT-06)` | P0 Critical |
 | `TC-CRT-19` | Negative | 비평 취소 시 ASGI `CancelledError` 정상 응답 변환, `GlobalCritiqueToast` 에러/취소 정확 표시 및 `pollAndRecoverCritique` 백엔드 오류 즉시 전파 | `AC-01` | `FAIL (DEFECT-07)` | P1 High |
@@ -92,11 +92,11 @@
 - **현재 상태**: 🟢 RESOLVED — `.eval()` 호출, `language_model.generate` 직접 호출 우회 및 VQA 예외 전파 적용 완료 (`TC-CRT-11`) | 회귀: PASS
 
 ### [DEFECT-04] `GemmaAdapter` 취소 후 12GB 모델 지연 재적재 및 즉시 언로드 우회(메모리 누수)
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🔴 P0 Critical (`Concurrency Race / Memory Leak`)
-- **위치**: [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L107-L122), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L181-L205), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L250-L279), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L370-L390), [`base_model.py`](../../../backend/app/services/base_model.py#L136-L162)
-- **원인 및 실증**: `DEFECT-02` 취소 가드가 `GemmaAdapter`에 누락되어 `GPU_LOCK` 대기 중 취소 후 `_load_model_locked()`가 12GB 모델을 재적재하고 `_release_model_request()`가 `is_cancelled`를 검사하지 않아 RAM에 영구 잔류함을 실증(`load_count_after_cancel: 1`, `model_leaked_in_ram: True`).
-- **수정 방향**: `_acquire_model_request(photo_id)`/`_release_model_request(photo_id)`에 로드 전·후 취소 가드 및 취소 시 즉시 `_unload_model_locked()` 적용.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L107-L241), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L265-L321), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L412-L434), [`base_model.py`](../../../backend/app/services/base_model.py#L91-L156), [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L378-L642)
+  - **원인 및 조치**: `GemmaAdapter`의 `_acquire_model_request(photo_id)`/`_release_model_request(photo_id)`/`_ensure_model_ready_for_generation(photo_id)`에 `GPU_LOCK -> self.lock` 단방향 락 하의 로드 전·후 취소 가드(`_abort_if_cancelled_after_load_locked`, `active_requests == 0` 즉시 언로드 또는 `pending_unload = True` 지연)와 해제 시 `is_cancelled` 즉시 언로드를 적용하고, `format_and_structure_critique` `len < 20` 조기 리턴 선검증, `_resolve_image_input` 후 취소 체크, `BaseKeepAliveModel._has_loaded_components_locked()` 부분 컴포넌트 잔류 방지 및 동시 요청 `pending_unload` 보존을 보강함 (`TC-CRT-16`).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py -v` (`19 passed`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`200 passed`)
 
 ### [DEFECT-05] 비평 취소 직후 재시도 시 고아 OS 워커 스레드 부활(Zombie Resurrection) 및 28GB+12GB(40GB) 이중 적재 OOM 위험
 - **현재 상태**: 🟡 OPEN
