@@ -105,34 +105,102 @@ async fn get_api_port(state: tauri::State<'_, Arc<AppState>>) -> Result<u16, Str
     }
 }
 
-#[tauri::command]
-fn reveal_in_finder(path: String) -> Result<(), String> {
+fn validate_absolute_raw_path<'a>(raw_path: &'a str, path_label: &str) -> Result<&'a Path, String> {
+    if raw_path.trim().is_empty() {
+        return Err(format!("{} path must not be empty.", path_label));
+    }
+    if raw_path.contains('\0') {
+        return Err(format!("{} path must not contain NUL bytes.", path_label));
+    }
+    let input_path = Path::new(raw_path);
+    if !input_path.is_absolute() {
+        return Err(format!("{} path must be an absolute path.", path_label));
+    }
+    let has_component_traversal = input_path.components().any(|component| {
+        matches!(component, std::path::Component::ParentDir | std::path::Component::CurDir)
+    });
+    let has_segment_traversal = raw_path
+        .split(['/', '\\'])
+        .any(|segment| segment == "." || segment == "..");
+    if has_component_traversal || has_segment_traversal {
+        return Err(format!("{} path must not contain relative traversal segments.", path_label));
+    }
+    Ok(input_path)
+}
+
+fn validate_reveal_path(raw_path: &str) -> Result<PathBuf, String> {
+    let input_path = validate_absolute_raw_path(raw_path, "Reveal")?;
+    std::fs::canonicalize(input_path)
+        .map_err(|err| format!("Reveal target does not exist or is inaccessible: {}", err))
+}
+
+fn build_reveal_command_args(canonical_path: &Path) -> Result<(&'static str, Vec<String>), String> {
     #[cfg(target_os = "macos")]
     {
-        Command::new("open")
-            .arg("-R")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        return Ok((
+            "open",
+            vec![
+                "-R".to_string(),
+                "--".to_string(),
+                canonical_path.to_string_lossy().into_owned(),
+            ],
+        ));
     }
     #[cfg(target_os = "windows")]
     {
-        Command::new("explorer")
-            .arg("/select,")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        let display_path = canonical_path.to_string_lossy();
+        let normalized_path = display_path.strip_prefix(r"\\?\").unwrap_or(&display_path);
+        return Ok(("explorer", vec![format!("/select,{}", normalized_path)]));
     }
     #[cfg(target_os = "linux")]
     {
-        // Linux doesn't have a direct equivalent to select a file in a file manager universally,
-        // so we just open the directory containing the file or the file itself.
-        Command::new("xdg-open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| e.to_string())?;
+        // Linux file managers generally open a directory rather than selecting a file directly.
+        let target_dir = if canonical_path.is_dir() {
+            canonical_path
+        } else {
+            canonical_path
+                .parent()
+                .ok_or_else(|| "Reveal path does not have a parent directory.".to_string())?
+        };
+        return Ok(("xdg-open", vec![target_dir.to_string_lossy().into_owned()]));
     }
+    #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+    {
+        let _ = canonical_path;
+        Err("Reveal in file manager is not supported on this platform.".to_string())
+    }
+}
+
+fn build_reveal_command_spec(raw_path: &str) -> Result<(&'static str, Vec<String>), String> {
+    let canonical_path = validate_reveal_path(raw_path)?;
+    build_reveal_command_args(&canonical_path)
+}
+
+fn spawn_and_reap_command(program: &str, args: &[String]) -> Result<(), String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .spawn()
+        .map_err(|err| format!("Failed to spawn '{}': {}", program, err))?;
+    let program_name = program.to_string();
+    thread::Builder::new()
+        .name("reveal-in-finder-reaper".to_string())
+        .spawn(move || match child.wait() {
+            Ok(status) if !status.success() => {
+                eprintln!("[Tauri Rust] '{}' exited with non-zero status: {}", program_name, status);
+            }
+            Ok(_) => {}
+            Err(wait_err) => {
+                eprintln!("[Tauri Rust] Failed to wait for '{}': {}", program_name, wait_err);
+            }
+        })
+        .map_err(|err| format!("Failed to spawn process reaper for '{}': {}", program, err))?;
     Ok(())
+}
+
+#[tauri::command]
+fn reveal_in_finder(path: String) -> Result<(), String> {
+    let (program, args) = build_reveal_command_spec(&path)?;
+    spawn_and_reap_command(program, &args)
 }
 
 const BLOCKED_EXPORT_SYSTEM_PREFIXES: &[&str] = &[
@@ -152,24 +220,9 @@ const BLOCKED_EXPORT_SYSTEM_PREFIXES: &[&str] = &[
 ];
 
 fn validate_export_raw_input(raw_path: &str) -> Result<&Path, String> {
-    if raw_path.trim().is_empty() {
-        return Err("Export path must not be empty.".to_string());
-    }
-    if raw_path.contains('\0') {
-        return Err("Export path must not contain NUL bytes.".to_string());
-    }
+    let input_path = validate_absolute_raw_path(raw_path, "Export")?;
     if raw_path.ends_with('/') || raw_path.ends_with(std::path::MAIN_SEPARATOR) || raw_path.ends_with("/.") {
         return Err("Export path must refer to a file, not a directory.".to_string());
-    }
-    let input_path = Path::new(raw_path);
-    if !input_path.is_absolute() {
-        return Err("Export path must be an absolute path.".to_string());
-    }
-    let has_traversal = input_path.components().any(|component| {
-        matches!(component, std::path::Component::ParentDir | std::path::Component::CurDir)
-    });
-    if has_traversal {
-        return Err("Export path must not contain relative traversal segments.".to_string());
     }
     Ok(input_path)
 }
@@ -756,5 +809,96 @@ mod tests {
             .as_array()
             .expect("dangerousDisableAssetCspModification must be configured for style-src");
         assert!(disabled_mods.iter().any(|entry| entry.as_str() == Some("style-src")));
+    }
+
+    #[test]
+    fn test_reveal_in_finder_rejects_unsafe_paths_and_option_injection() {
+        let base = std::env::temp_dir().join(format!("focal_node_reveal_sec_{}", std::process::id()));
+        let sub = base.join("sub");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&sub).unwrap();
+
+        #[cfg(unix)]
+        let dangling_link = base.join("dangling_photo.arw");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(base.join("missing_target.arw"), &dangling_link).unwrap();
+
+        let mut cases: Vec<(&str, String)> = vec![
+            ("empty", "".to_string()),
+            ("whitespace", "   ".to_string()),
+            ("option_injection_terminal", "-aTerminal".to_string()),
+            ("option_injection_missing_app", "-aNonExistentApp12345".to_string()),
+            ("option_flag_R", "-R".to_string()),
+            ("url_scheme", "https://example.com/evil".to_string()),
+            ("file_uri", "file:///etc/passwd".to_string()),
+            ("nul_byte", format!("{}/bad\0.jpg", base.display())),
+            ("relative", "relative/photo.jpg".to_string()),
+            ("traversal_parent", format!("{}/../escape.jpg", sub.display())),
+            ("traversal_curdir", format!("{}/./dot.jpg", base.display())),
+            ("missing_file", base.join("does_not_exist.jpg").to_string_lossy().to_string()),
+        ];
+
+        #[cfg(unix)]
+        cases.push(("dangling_symlink", dangling_link.to_string_lossy().to_string()));
+
+        let outcomes: Vec<(&str, Result<(), String>)> = cases
+            .into_iter()
+            .map(|(label, candidate)| (label, reveal_in_finder(candidate)))
+            .collect();
+
+        let _ = std::fs::remove_dir_all(&base);
+
+        for (label, outcome) in outcomes {
+            assert!(outcome.is_err(), "Expected reveal_in_finder to reject {}, got {:?}", label, outcome);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn test_build_reveal_command_spec_enforces_end_of_options_and_canonical_path() {
+        let base = std::env::temp_dir().join(format!("focal_node_reveal_ok_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+
+        let photo_path = base.join("sample 사진 (1).arw");
+        let dash_photo_path = base.join("-leading-dash.jpg");
+        std::fs::write(&photo_path, b"raw-bytes").unwrap();
+        std::fs::write(&dash_photo_path, b"jpg-bytes").unwrap();
+
+        let (program, args) = build_reveal_command_spec(&photo_path.to_string_lossy()).unwrap();
+        let canonical_photo = std::fs::canonicalize(&photo_path).unwrap();
+        assert_eq!(program, "open");
+        assert_eq!(
+            args,
+            vec![
+                "-R".to_string(),
+                "--".to_string(),
+                canonical_photo.to_string_lossy().into_owned(),
+            ]
+        );
+
+        let (dash_program, dash_args) =
+            build_reveal_command_spec(&dash_photo_path.to_string_lossy()).unwrap();
+        let canonical_dash = std::fs::canonicalize(&dash_photo_path).unwrap();
+        assert_eq!(dash_program, "open");
+        assert_eq!(dash_args[0], "-R");
+        assert_eq!(dash_args[1], "--");
+        assert!(dash_args[2].starts_with('/'));
+        assert_eq!(dash_args[2], canonical_dash.to_string_lossy());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_spawn_and_reap_command_handles_success_and_missing_binary() {
+        #[cfg(unix)]
+        {
+            let ok_result = spawn_and_reap_command("true", &[]);
+            assert!(ok_result.is_ok(), "Expected `true` to spawn and reap cleanly, got {:?}", ok_result);
+            thread::sleep(Duration::from_millis(50));
+        }
+
+        let err_result = spawn_and_reap_command("/nonexistent_focal_node_bin_12345", &[]);
+        assert!(err_result.is_err(), "Expected missing binary to fail spawn");
     }
 }
