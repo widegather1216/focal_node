@@ -206,6 +206,7 @@ def prepare_pixel_values_tensor(
     default_dtype: Any,
     device: str,
     photo_id: Optional[str] = None,
+    run_id: Optional[int] = None,
 ) -> Any:
     """Preprocesses PIL image into target dtype tensor and moves it to device under GPU_LOCK."""
     if pil_img is None:
@@ -222,5 +223,5 @@ def prepare_pixel_values_tensor(
         if photo_id:
             from services.critique_status import critique_status_manager
 
-            critique_status_manager.check_cancelled(photo_id)
+            critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         return transformed.to(device)

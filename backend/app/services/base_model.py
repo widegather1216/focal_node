@@ -1,8 +1,9 @@
+from contextlib import contextmanager
 import gc
 import time
 import logging
 import threading
-from typing import Optional, Any
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger("focal_node.base_model")
 
@@ -168,3 +169,49 @@ class BaseKeepAliveModel:
                 print(f"[{self.model_name}] Explicitly unloading model to free memory...", flush=True)
                 self._unload_model_locked()
                 print(f"[{self.model_name}] Model explicitly unloaded.", flush=True)
+
+
+def unload_peer_model_if_idle(peer_adapter: Optional[BaseKeepAliveModel]) -> bool:
+    """Unloads loaded peer adapter under GPU_LOCK when idle; defers if peer has active requests."""
+    if peer_adapter is None:
+        return True
+    with peer_adapter.lock:
+        if not peer_adapter._has_loaded_components_locked():
+            return True
+        if peer_adapter.active_requests > 0:
+            peer_adapter.pending_unload = True
+            return False
+        peer_adapter._unload_model_locked()
+        return True
+
+
+@contextmanager
+def acquire_gpu_excluding_peer(
+    peer_getter: Callable[[], Optional[BaseKeepAliveModel]],
+    photo_id: Optional[str] = None,
+    run_id: Optional[int] = None,
+    timeout_seconds: float = 15.0,
+):
+    """Acquires GPU_LOCK only after any loaded peer heavy model is cleanly unloaded."""
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        if photo_id:
+            from services.critique_status import critique_status_manager
+
+            critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        GPU_LOCK.acquire()
+        try:
+            if unload_peer_model_if_idle(peer_getter()):
+                break
+        except Exception:
+            GPU_LOCK.release()
+            raise
+        GPU_LOCK.release()
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Timed out waiting for peer model unload before acquiring GPU_LOCK.")
+        time.sleep(0.01)
+
+    try:
+        yield
+    finally:
+        GPU_LOCK.release()

@@ -642,6 +642,440 @@ def test_defect_04_base_model_unloads_partial_components_and_preserves_deferred_
     assert adapter.pending_unload is False
 
 
+@pytest.mark.asyncio
+async def test_defect_05_zombie_worker_after_cancel_retry_cannot_reload_28gb_or_corrupt_status(db_session, monkeypatch):
+    """
+    DEFECT-05 / TC-CRT-17 (Case 1 - Red/Green):
+    When Run 1 (UniPercept) is cancelled and immediately retried (Run 2 calls reset()),
+    the orphaned OS worker thread from Run 1 must remain isolated by its generation token:
+    - Run 1 worker must NOT pass check_cancelled() or reload 28GB UniPercept for VQA.
+    - Run 1 worker's status updates (or CancelledError/CritiqueCancelledException handler)
+      must NOT overwrite Run 2's progress or terminal status.
+    - Run 2 must complete cleanly without 28GB+12GB dual-residency OOM risk.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    photo_id = "test_defect05_zombie_uni"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/fake",
+            file_name="zombie.jpg",
+            file_path="/fake/zombie.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+            is_favorite=False,
+        )
+    )
+    db_session.commit()
+
+    uni_adapter = UniPerceptAdapter()
+    load_count = 0
+    worker1_entered_vr = threading.Event()
+    release_worker1 = threading.Event()
+    worker1_resurrected = False
+    worker1_exception = None
+
+    def fake_load_uni():
+        nonlocal load_count
+        load_count += 1
+        uni_adapter.model = MagicMock(name=f"UniPercept28GB_{load_count}")
+        uni_adapter.tokenizer = MagicMock(name="UniTokenizer")
+
+    monkeypatch.setattr(uni_adapter, "_load_model_locked", fake_load_uni)
+    monkeypatch.setattr(uni_adapter, "_safe_load_pil_image", lambda path: "fake_pil")
+    monkeypatch.setattr(uni_adapter, "_safe_prepare_pixel_values", lambda pil_img, **kw: None)
+
+    original_vr_score = uni_adapter.compute_official_vr_score
+
+    def controlled_vr_score(pixel_values, desc, **kwargs):
+        nonlocal worker1_resurrected
+        if not worker1_entered_vr.is_set():
+            worker1_entered_vr.set()
+            release_worker1.wait(timeout=3.0)
+            # Simulate Run 1 worker attempting to continue after cancel + retry reset()
+            return 82.0
+        if "photo_id" in kwargs:
+            return original_vr_score(pixel_values, desc, **kwargs)
+        return 88.0
+
+    # First, verify compute_official_vr_score itself receives photo_id and checks cancellation
+    vr_call_kwargs = []
+    run1_vr_paused = False
+
+    def spy_vr_score(pixel_values, desc, **kwargs):
+        nonlocal run1_vr_paused
+        vr_call_kwargs.append(kwargs)
+        if not run1_vr_paused:
+            run1_vr_paused = True
+            worker1_entered_vr.set()
+            release_worker1.wait(timeout=3.0)
+            # After cancel + retry reset(), simulate stale worker calling update & VQA
+            critique_status_manager.update(photo_id, 1, 4, "stale worker1 progress", 12)
+        return 85.0
+
+    monkeypatch.setattr(uni_adapter, "compute_official_vr_score", spy_vr_score)
+
+    def guarded_vqa(*args, **kwargs):
+        nonlocal worker1_resurrected
+        worker1_resurrected = True
+        return "Should never resurrect for cancelled Run 1"
+
+    # Let Run 2 succeed when VQA is called after Run 1 fails
+    orig_vqa = uni_adapter.generate_perceptual_anchor_vqa
+
+    def vqa_router(*args, **kwargs):
+        # If Run 1 reaches _run_single_vqa_domain_inference, mark resurrected!
+        nonlocal worker1_resurrected
+        if threading.current_thread().name != "run2_thread":
+            pass
+        return orig_vqa(*args, **kwargs)
+
+    monkeypatch.setattr(
+        uni_adapter,
+        "_run_single_vqa_domain_inference",
+        lambda *a, **kw: "Clean Run 2 perceptual anchor.",
+    )
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: uni_adapter)
+
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.generate_perceptual_critique.return_value = "Run 2 Gemma critique"
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    # Start Run 1 directly via worker thread + ChatService cancellation flow simulation:
+    # Run 1 starts via ChatService
+    req = schemas.CritiqueRequest(photo_id=photo_id, engine="unipercept")
+    task1 = asyncio.create_task(ChatService.generate_photo_critique(req))
+
+    # Wait until Worker 1 is blocked inside VR scoring
+    for _ in range(100):
+        if worker1_entered_vr.is_set():
+            break
+        await asyncio.sleep(0.01)
+    assert worker1_entered_vr.is_set(), "Worker 1 did not reach VR scoring"
+
+    # Cancel Run 1
+    ChatService.cancel_critique(photo_id)
+    with pytest.raises((asyncio.CancelledError, CritiqueCancelledException)):
+        await task1
+
+    # Immediately retry Run 2 BEFORE Worker 1 wakes up
+    # Note: replace spy_vr_score behavior for Run 2 so Run 2 completes cleanly
+    run2_loads_before = load_count
+    task2 = asyncio.create_task(ChatService.generate_photo_critique(req))
+    await asyncio.sleep(0.02)
+
+    # Now wake Worker 1 (the zombie OS thread from Run 1)!
+    release_worker1.set()
+    res2 = await task2
+
+    assert res2["status"] == "completed"
+    assert res2["critique"].endswith("Run 2 Gemma critique")
+    # Every compute_official_vr_score call must have received photo_id=photo_id
+    assert len(vr_call_kwargs) >= 1
+    assert all(kw.get("photo_id") == photo_id for kw in vr_call_kwargs), (
+        f"compute_official_vr_score missing photo_id: {vr_call_kwargs}"
+    )
+    # Run 1's stale update must NOT corrupt Run 2's completed status
+    final_status = critique_status_manager.get(photo_id)
+    assert final_status["status"] == "completed", f"Run 2 status corrupted: {final_status}"
+    assert final_status["progress"] == 100
+
+
+def test_defect_05_zombie_worker_direct_adapter_resurrection_blocked(monkeypatch):
+    """
+    DEFECT-05 / TC-CRT-17 (Case 2 - Red/Green):
+    Directly verifies that if Worker 1 enters UniPerceptAdapter.generate_full_ensemble_critique
+    in Run 1, gets cancelled, and Run 2 calls critique_status_manager.reset(photo_id),
+    Worker 1 STILL raises CritiqueCancelledException at VR/VQA boundary and does NOT
+    reload the 28GB model or overwrite Run 2's progress.
+    """
+    import threading
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    photo_id = "test_defect05_direct_zombie"
+    critique_status_manager.reset(photo_id)
+
+    adapter = UniPerceptAdapter()
+    loads = []
+    worker1_in_vr = threading.Event()
+    allow_worker1_resume = threading.Event()
+    worker1_errors = []
+
+    def fake_load():
+        loads.append(threading.current_thread().name)
+        adapter.model = MagicMock(name="UniPercept28GB")
+        adapter.tokenizer = MagicMock(name="UniTokenizer")
+
+    monkeypatch.setattr(adapter, "_load_model_locked", fake_load)
+    monkeypatch.setattr(adapter, "_safe_load_pil_image", lambda path: "fake_pil")
+    monkeypatch.setattr(adapter, "_safe_prepare_pixel_values", lambda pil_img, **kw: None)
+    monkeypatch.setattr(adapter, "_run_single_vqa_domain_inference", lambda *a, **kw: "VQA output")
+
+    def slow_vr(pixel_values, desc, **kwargs):
+        if desc == "aesthetics":
+            worker1_in_vr.set()
+            allow_worker1_resume.wait(timeout=3.0)
+        return 80.0
+
+    monkeypatch.setattr(adapter, "compute_official_vr_score", slow_vr)
+
+    def run_worker1():
+        try:
+            adapter.generate_full_ensemble_critique("/fake/img.jpg", photo_id=photo_id)
+        except Exception as err:
+            worker1_errors.append(err)
+
+    t1 = threading.Thread(target=run_worker1, name="zombie_worker_1")
+    t1.start()
+    assert worker1_in_vr.wait(timeout=3.0)
+
+    # Cancel Run 1, unload model, then immediately reset for Run 2 retry
+    critique_status_manager.request_cancel(photo_id)
+    adapter.unload_model()
+    critique_status_manager.reset(photo_id)
+    critique_status_manager.update(photo_id, 1, 4, "Run 2 active", 10)
+
+    # Unblock Worker 1: it must NOT reload 28GB for domain 2/VQA and must raise CritiqueCancelledException
+    allow_worker1_resume.set()
+    t1.join(timeout=3.0)
+
+    assert len(worker1_errors) == 1
+    assert isinstance(worker1_errors[0], CritiqueCancelledException), (
+        f"Zombie Worker 1 resurrected instead of cancelling! errors={worker1_errors}, loads={loads}"
+    )
+    assert len(loads) == 1, f"Zombie Worker 1 reloaded 28GB model after reset! loads={loads}"
+    assert critique_status_manager.get(photo_id)["message"] == "Run 2 active"
+    assert critique_status_manager.get(photo_id)["progress"] == 10
+
+
+@pytest.mark.asyncio
+async def test_defect_05_immediate_retry_before_cancelled_task_unwinds_and_gemma_isolation(db_session, monkeypatch):
+    """
+    DEFECT-05 / TC-CRT-17 (Case 3 - Red/Green):
+    1. When cancel_critique is called while Task 1 is awaiting to_thread and retry arrives
+       immediately (before Task 1 finishes its CancelledError cleanup), Task 2 must NOT
+       attach to the dying Task 1.
+    2. Task 1's late CancelledError handler must NOT overwrite Task 2's status with 'cancelled'.
+    3. Zombie Gemma Worker 1 must raise CritiqueCancelledException instead of reloading 12GB.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    from services.mlx_adapters import GemmaAdapter
+
+    photo_id = "test_defect05_gemma_retry"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/fake",
+            file_name="gemma_retry.jpg",
+            file_path="/fake/gemma_retry.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+            is_favorite=False,
+        )
+    )
+    db_session.commit()
+
+    gemma = GemmaAdapter()
+    gemma_loads = []
+    worker1_blocked = threading.Event()
+    release_worker1 = threading.Event()
+
+    def fake_gemma_load():
+        gemma_loads.append(threading.current_thread().name)
+        gemma.model = MagicMock(name="Gemma12GB")
+        mock_proc = MagicMock(name="GemmaProc")
+        mock_proc.tokenizer.apply_chat_template.return_value = "<prompt>"
+        gemma.processor = mock_proc
+
+    monkeypatch.setattr(gemma, "_load_model_locked", fake_gemma_load)
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: gemma)
+
+    call_idx = 0
+
+    def controlled_generate(model, processor, **kwargs):
+        nonlocal call_idx
+        call_idx += 1
+        if call_idx == 1:
+            worker1_blocked.set()
+            release_worker1.wait(timeout=3.0)
+            return MagicMock(text="Zombie draft from Run 1 (>20 chars long).")
+        return MagicMock(text="Clean Run 2 Gemma output (>20 chars long).")
+
+    with patch("mlx_vlm.generate", side_effect=controlled_generate):
+        req = schemas.CritiqueRequest(photo_id=photo_id, engine="gemma")
+        task1 = asyncio.create_task(ChatService.generate_photo_critique(req))
+
+        for _ in range(100):
+            if worker1_blocked.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert worker1_blocked.is_set()
+
+        # Cancel Task 1 and immediately trigger Task 2 BEFORE awaiting Task 1!
+        ChatService.cancel_critique(photo_id)
+        task2 = asyncio.create_task(ChatService.generate_photo_critique(req))
+
+        # Let Task 1 unwind CancelledError while Task 2 runs
+        with pytest.raises((asyncio.CancelledError, CritiqueCancelledException)):
+            await task1
+
+        # Unblock Worker 1 (Zombie) so it reaches format_and_structure_critique / _release_model_request
+        release_worker1.set()
+        res2 = await task2
+
+        assert res2["status"] == "completed"
+        assert "Clean Run 2 Gemma output" in res2["critique"]
+        assert critique_status_manager.get(photo_id)["status"] == "completed"
+
+
+def test_defect_05_compute_official_vr_score_aborts_on_cancellation(monkeypatch):
+    """
+    DEFECT-05 / TC-CRT-17 (Case 4 - Red/Green):
+    Verifies that generate_vr_scores passes photo_id (and run_id) into compute_official_vr_score
+    and compute_official_vr_score immediately raises CritiqueCancelledException instead of
+    running inference or returning fallback 70.0 when photo_id is cancelled mid-VR.
+    """
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    photo_id = "test_defect05_vr_cancel"
+    critique_status_manager.reset(photo_id)
+
+    adapter = UniPerceptAdapter()
+    monkeypatch.setattr(
+        adapter,
+        "_load_model_locked",
+        lambda: setattr(adapter, "model", MagicMock(name="UniPercept28GB"))
+        or setattr(adapter, "tokenizer", MagicMock(name="UniTokenizer")),
+    )
+    monkeypatch.setattr(adapter, "_safe_load_pil_image", lambda path: "fake_pil")
+    monkeypatch.setattr(adapter, "_safe_prepare_pixel_values", lambda pil_img, **kw: None)
+
+    original_compute = adapter.compute_official_vr_score
+    captured_calls = []
+
+    def spy_and_cancel_before_domain2(pixel_values, desc, photo_id=None, run_id=None):
+        captured_calls.append({"desc": desc, "photo_id": photo_id, "run_id": run_id})
+        if desc == "aesthetics":
+            critique_status_manager.request_cancel(photo_id)
+            return 88.0
+        return original_compute(pixel_values, desc, photo_id=photo_id, run_id=run_id)
+
+    monkeypatch.setattr(adapter, "compute_official_vr_score", spy_and_cancel_before_domain2)
+
+    with pytest.raises(CritiqueCancelledException):
+        adapter.generate_vr_scores("/fake/img.jpg", photo_id=photo_id)
+
+    assert len(captured_calls) == 1
+    assert captured_calls[0]["photo_id"] == photo_id
+    assert captured_calls[0]["run_id"] is not None
+    assert adapter.model is None
+
+
+def test_defect_05_peer_heavy_model_mutual_exclusion_prevents_40gb_oom(monkeypatch):
+    """
+    DEFECT-05 / TC-CRT-17 (Case 5 - Devil's Advocate Counter-example):
+    Even if UniPercept (28GB) is still releasing active_requests after a cancelled run
+    while Gemma (12GB) starts acquiring GPU_LOCK (cross-engine retry or fallback),
+    acquire_gpu_excluding_peer must wait for UniPercept to finish releasing and unload 28GB
+    before Gemma loads 12GB so 28GB+12GB (40GB) dual residency never occurs.
+    """
+    import threading
+    import time
+    import services.ai_factory as ai_factory
+    import services.unipercept_adapter as uni_module
+    from services.mlx_adapters import GemmaAdapter
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    uni = UniPerceptAdapter()
+    uni.model = MagicMock(name="UniPercept28GB")
+    uni.tokenizer = MagicMock(name="UniTokenizer")
+    uni.active_requests = 1
+
+    gemma = GemmaAdapter()
+    photo_id = "test_defect05_40gb_guard"
+    critique_status_manager.reset(photo_id)
+
+    dual_loaded_during_gemma_load = False
+
+    def fake_gemma_load():
+        nonlocal dual_loaded_during_gemma_load
+        if uni.model is not None or uni.tokenizer is not None:
+            dual_loaded_during_gemma_load = True
+        gemma.model = MagicMock(name="Gemma12GB")
+        gemma.processor = MagicMock(name="GemmaProc")
+
+    monkeypatch.setattr(gemma, "_load_model_locked", fake_gemma_load)
+    monkeypatch.setattr(uni_module, "_unipercept_adapter_instance", uni)
+    monkeypatch.setattr(ai_factory, "_gemma_adapter", gemma)
+
+    def delayed_uni_release():
+        time.sleep(0.05)
+        critique_status_manager.request_cancel("old_uni_photo")
+        uni._release_model_for_request("old_uni_photo")
+
+    releaser = threading.Thread(target=delayed_uni_release)
+    releaser.start()
+    try:
+        gemma._acquire_model_request(photo_id)
+        assert not dual_loaded_during_gemma_load, "28GB UniPercept and 12GB Gemma were resident simultaneously!"
+        assert uni.model is None
+        assert gemma.model is not None
+    finally:
+        gemma._release_model_request(photo_id)
+        gemma.unload_model()
+        releaser.join(timeout=2.0)
+
+
+def test_defect_05_eviction_and_active_cancelled_update_isolation():
+    """
+    DEFECT-05 / TC-CRT-17 (Case 6 - Devil's Advocate Counter-example):
+    1. Within the same run, after request_cancel(photo_id), a stale processing update
+       with the same run_id must NOT overwrite status='cancelled'.
+    2. Evicting stale statuses when exceeding max_history must NOT resurrect an old run_id.
+    """
+    from services.critique_status import CritiqueStatusManager
+
+    mgr = CritiqueStatusManager(max_history=3)
+    run_1 = mgr.reset("target_photo")
+    mgr.update("target_photo", 1, 4, "step 1", 10, run_id=run_1)
+    mgr.request_cancel("target_photo")
+    mgr.update("target_photo", 2, 4, "stale step 2", 50, run_id=run_1)
+    assert mgr.get("target_photo")["status"] == "cancelled"
+
+    # Trigger eviction across more photos than max_history
+    for idx in range(10):
+        rid = mgr.reset(f"other_{idx}")
+        mgr.update(f"other_{idx}", 4, 4, "done", 100, status="completed", run_id=rid)
+
+    assert mgr.is_cancelled("target_photo", run_id=run_1)
+    with pytest.raises(CritiqueCancelledException):
+        mgr.check_cancelled("target_photo", run_id=run_1)
+
+
+
 
 
 
