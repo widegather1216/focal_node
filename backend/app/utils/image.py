@@ -1,5 +1,6 @@
 import os
 import io
+import math
 import datetime
 import logging
 import mimetypes
@@ -125,22 +126,26 @@ def _get_tag_val(tags: dict, keys: list[str] | str):
     return None
 
 def _parse_ratio(ratio_obj) -> float | None:
-    if ratio_obj is None:
+    if ratio_obj is None or isinstance(ratio_obj, bool):
         return None
     # Try parsing exifread Ratio/Fraction objects
     if hasattr(ratio_obj, "num") and hasattr(ratio_obj, "den"):
         if ratio_obj.den == 0:
             return None
-        return float(ratio_obj.num) / float(ratio_obj.den)
+        parsed_val = float(ratio_obj.num) / float(ratio_obj.den)
+        return parsed_val if math.isfinite(parsed_val) else None
     try:
-        val = str(ratio_obj)
-        if "/" in val:
-            num, den = val.split("/")
+        raw_str = str(ratio_obj)
+        if "/" in raw_str:
+            num, den = raw_str.split("/", 1)
             if float(den) == 0:
                 return None
-            return float(num) / float(den)
-        return float(val)
-    except Exception:
+            parsed_val = float(num) / float(den)
+        else:
+            parsed_val = float(raw_str)
+        return parsed_val if math.isfinite(parsed_val) else None
+    except (ValueError, TypeError, ZeroDivisionError) as exc:
+        logger.debug("Failed to parse ratio EXIF value %r: %s", ratio_obj, exc)
         return None
 
 def _parse_shutter_speed(val) -> str | None:
@@ -237,25 +242,37 @@ def _extract_image_dimensions(file_path: str) -> tuple[Optional[int], Optional[i
 
 
 def _parse_positive_float(raw_value) -> float | None:
-    """Converts an EXIF numeric/Ratio value to a positive float, or returns None."""
-    if raw_value is None:
+    """Converts an EXIF numeric/Ratio value to a finite positive float, or returns None."""
+    if raw_value is None or isinstance(raw_value, bool):
         return None
     try:
         parsed_val = float(raw_value)
-        return parsed_val if parsed_val > 0 else None
+        return parsed_val if math.isfinite(parsed_val) and parsed_val > 0 else None
     except (ValueError, TypeError, ZeroDivisionError) as exc:
         logger.debug("Failed to parse positive float EXIF value %r: %s", raw_value, exc)
         return None
 
 
-def _parse_int(raw_value) -> int | None:
-    """Converts an EXIF numeric/Ratio value to an integer, or returns None."""
-    if raw_value is None:
+def _parse_positive_ratio(raw_value, precision: int | None = None) -> float | None:
+    """Converts an EXIF ratio value to a finite positive float, optionally rounded."""
+    parsed_val = _parse_ratio(raw_value)
+    if parsed_val is None or not math.isfinite(parsed_val) or parsed_val <= 0:
+        return None
+    if precision is None:
+        return parsed_val
+    rounded_val = round(parsed_val, precision)
+    return rounded_val if rounded_val > 0 else None
+
+
+def _parse_positive_int(raw_value) -> int | None:
+    """Converts an EXIF numeric/Ratio value to a positive integer, or returns None."""
+    if raw_value is None or isinstance(raw_value, bool):
         return None
     try:
-        return int(raw_value)
+        parsed_val = int(raw_value)
+        return parsed_val if parsed_val > 0 else None
     except (ValueError, TypeError, ZeroDivisionError) as exc:
-        logger.debug("Failed to parse integer EXIF value %r: %s", raw_value, exc)
+        logger.debug("Failed to parse positive integer EXIF value %r: %s", raw_value, exc)
         return None
 
 
@@ -271,13 +288,13 @@ def _extract_tags_dict(tags: dict) -> dict:
     if lens:
         parsed["lens_model"] = str(lens).strip()
 
-    parsed_f = _parse_ratio(_get_tag_val(tags, "EXIF FNumber"))
+    parsed_f = _parse_positive_ratio(_get_tag_val(tags, "EXIF FNumber"), precision=2)
     if parsed_f is not None:
-        parsed["f_number"] = round(parsed_f, 2)
+        parsed["f_number"] = parsed_f
 
-    fl_val = _get_tag_val(tags, "EXIF FocalLength")
-    if fl_val is not None:
-        parsed["focal_length"] = _parse_ratio(fl_val)
+    parsed_fl = _parse_positive_ratio(_get_tag_val(tags, "EXIF FocalLength"))
+    if parsed_fl is not None:
+        parsed["focal_length"] = parsed_fl
 
     parsed_35 = _parse_positive_float(
         _get_tag_val(tags, ["EXIF FocalLengthIn35mmFilm", "EXIF FocalLengthIn35mmFormat"])
@@ -289,7 +306,7 @@ def _extract_tags_dict(tags: dict) -> dict:
     if shutter_val is not None:
         parsed["shutter_speed"] = _parse_shutter_speed(shutter_val)
 
-    parsed_iso = _parse_int(_get_tag_val(tags, ["EXIF ISOSpeedRatings", "EXIF ISOSpeed"]))
+    parsed_iso = _parse_positive_int(_get_tag_val(tags, ["EXIF ISOSpeedRatings", "EXIF ISOSpeed"]))
     if parsed_iso is not None:
         parsed["iso"] = parsed_iso
 

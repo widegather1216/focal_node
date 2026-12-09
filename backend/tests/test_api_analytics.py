@@ -1,4 +1,46 @@
-import pytest
+import datetime
+from types import SimpleNamespace
+
+from exifread.utils import Ratio
+import models
+from utils.image import _extract_tags_dict
+
+
+def _seed_photo_with_metadata(
+    db_session,
+    photo_id: str,
+    *,
+    focal_length: float | None = None,
+    focal_length_35mm: float | None = None,
+    f_number: float | None = None,
+    iso: int | None = None,
+    camera_model: str = "ILCE-7M4",
+    lens_model: str = "FE 50mm F1.4 GM",
+) -> None:
+    image = models.Image(
+        id=photo_id,
+        parent_dir="/photos",
+        file_path=f"/photos/{photo_id}.jpg",
+        file_name=f"{photo_id}.jpg",
+        file_size=1024,
+        file_mtime=1700000000.0,
+        mime_type="image/jpeg",
+        is_favorite=False,
+        created_at=datetime.datetime(2026, 1, 1, 0, 0, 0),
+        updated_at=datetime.datetime(2026, 1, 1, 0, 0, 0),
+    )
+    meta = models.ImageMetadata(
+        image_id=photo_id,
+        camera_model=camera_model,
+        lens_model=lens_model,
+        focal_length=focal_length,
+        focal_length_35mm=focal_length_35mm,
+        f_number=f_number,
+        iso=iso,
+    )
+    db_session.add(image)
+    db_session.add(meta)
+
 
 def test_get_analytics_stats(client):
     response = client.get("/api/analytics/stats")
@@ -15,3 +57,134 @@ def test_get_analytics_stats(client):
     assert isinstance(data["focal_lengths"], list)
     assert isinstance(data["focal_lengths_35mm"], list)
     assert isinstance(data["apertures"], list)
+
+
+def test_tc_ui_05_analytics_selects_top_15_by_frequency_then_sorts_ascending(client, db_session):
+    """
+    TC-UI-05 (DEFECT-01): Verifies /api/analytics/stats excludes <= 0 values,
+    selects the top 15 most frequent focal lengths/apertures before ascending
+    numeric sorting so sparse low outliers never displace most-used values.
+    """
+    photo_counter = 0
+
+    # Invalid zero and negative legacy rows must be excluded from distributions
+    for invalid_fl, invalid_fl35, invalid_f in [(0.0, 0.0, 0.0), (-24.0, -35.0, -1.4)]:
+        photo_counter += 1
+        _seed_photo_with_metadata(
+            db_session,
+            f"invalid-{photo_counter}",
+            focal_length=invalid_fl,
+            focal_length_35mm=invalid_fl35,
+            f_number=invalid_f,
+        )
+
+    # 16 sparse low-value outliers (count = 1 each): 10mm..25mm, f/0.9..f/2.4
+    for offset in range(16):
+        photo_counter += 1
+        outlier_fl = float(10 + offset)
+        outlier_f = round(0.9 + offset * 0.1, 2)
+        _seed_photo_with_metadata(
+            db_session,
+            f"outlier-{photo_counter}",
+            focal_length=outlier_fl,
+            focal_length_35mm=outlier_fl,
+            f_number=outlier_f,
+        )
+
+    # 3 high-frequency values that exceed the top-15 numerical slice if sorted ASC before LIMIT 15
+    popular_focal_lengths = [(50.0, 20), (85.0, 15), (200.0, 10)]
+    for focal_value, repeat_count in popular_focal_lengths:
+        for _ in range(repeat_count):
+            photo_counter += 1
+            _seed_photo_with_metadata(
+                db_session,
+                f"fl-{int(focal_value)}-{photo_counter}",
+                focal_length=focal_value,
+                focal_length_35mm=focal_value,
+                f_number=None,
+            )
+
+    popular_apertures = [(5.6, 25), (8.0, 18), (11.0, 12)]
+    for aperture_value, repeat_count in popular_apertures:
+        for _ in range(repeat_count):
+            photo_counter += 1
+            _seed_photo_with_metadata(
+                db_session,
+                f"ap-{aperture_value}-{photo_counter}",
+                focal_length=None,
+                focal_length_35mm=None,
+                f_number=aperture_value,
+            )
+
+    db_session.commit()
+
+    response = client.get("/api/analytics/stats")
+    assert response.status_code == 200
+    payload = response.json()
+
+    for key in ("focal_lengths", "focal_lengths_35mm"):
+        items = payload[key]
+        assert len(items) == 15
+        by_name = {item["name"]: item["count"] for item in items}
+        assert "0mm" not in by_name
+        assert "-24mm" not in by_name
+        assert "-35mm" not in by_name
+        assert by_name["50mm"] == 20
+        assert by_name["85mm"] == 15
+        assert by_name["200mm"] == 10
+        numeric_values = [float(item["name"].removesuffix("mm")) for item in items]
+        assert numeric_values == sorted(numeric_values)
+
+    apertures = payload["apertures"]
+    assert len(apertures) == 15
+    aperture_by_name = {item["name"]: item["count"] for item in apertures}
+    assert "f/0.0" not in aperture_by_name
+    assert "f/-1.4" not in aperture_by_name
+    assert aperture_by_name["f/5.6"] == 25
+    assert aperture_by_name["f/8.0"] == 18
+    assert aperture_by_name["f/11.0"] == 12
+    aperture_values = [float(item["name"].removeprefix("f/")) for item in apertures]
+    assert aperture_values == sorted(aperture_values)
+
+
+def test_tc_ui_05_extract_tags_dict_rejects_zero_negative_and_non_finite_exif():
+    """
+    TC-UI-05 (DEFECT-01): Verifies EXIF numeric extraction discards 0, negative,
+    boolean, and NaN/Inf values for aperture, focal length, 35mm focal length, and ISO.
+    """
+    invalid_tags = {
+        "EXIF FNumber": SimpleNamespace(values=[Ratio(0, 1)]),
+        "EXIF FocalLength": SimpleNamespace(values=[Ratio(0, 1)]),
+        "EXIF FocalLengthIn35mmFilm": SimpleNamespace(values=[0]),
+        "EXIF ISOSpeedRatings": SimpleNamespace(values=[0]),
+    }
+    assert _extract_tags_dict(invalid_tags) == {}
+
+    negative_and_non_finite_tags = {
+        "EXIF FNumber": SimpleNamespace(values="-2.8"),
+        "EXIF FocalLength": SimpleNamespace(values="inf"),
+        "EXIF FocalLengthIn35mmFilm": SimpleNamespace(values="inf"),
+        "EXIF ISOSpeedRatings": SimpleNamespace(values=[-100]),
+    }
+    assert _extract_tags_dict(negative_and_non_finite_tags) == {}
+
+    nan_and_bool_tags = {
+        "EXIF FNumber": SimpleNamespace(values="nan"),
+        "EXIF FocalLength": SimpleNamespace(values="-35/1"),
+        "EXIF FocalLengthIn35mmFilm": SimpleNamespace(values=True),
+        "EXIF ISOSpeedRatings": SimpleNamespace(values=True),
+    }
+    assert _extract_tags_dict(nan_and_bool_tags) == {}
+
+    valid_tags = {
+        "EXIF FNumber": SimpleNamespace(values=[Ratio(28, 10)]),
+        "EXIF FocalLength": SimpleNamespace(values=[Ratio(50, 1)]),
+        "EXIF FocalLengthIn35mmFilm": SimpleNamespace(values=[50]),
+        "EXIF ISOSpeedRatings": SimpleNamespace(values=[400]),
+    }
+    assert _extract_tags_dict(valid_tags) == {
+        "f_number": 2.8,
+        "focal_length": 50.0,
+        "focal_length_35mm": 50.0,
+        "iso": 400,
+    }

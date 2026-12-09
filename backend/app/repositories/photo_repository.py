@@ -474,34 +474,80 @@ class PhotoRepository:
         self.db.commit()
         return True
 
-    def _aggregate_field_stats(self, column, limit: int = 10, asc: bool = False, format_fn=None, filter_empty_str: bool = False) -> list[dict]:
-        q = self.db.query(column, func.count(models.ImageMetadata.image_id)).filter(column.isnot(None))
+    def _aggregate_field_stats(
+        self,
+        column,
+        limit: int = 10,
+        asc: bool = False,
+        format_fn=None,
+        filter_empty_str: bool = False,
+        positive_only: bool = False,
+    ) -> list[dict]:
+        count_expr = func.count(models.ImageMetadata.image_id)
+        query = self.db.query(column, count_expr).filter(column.isnot(None))
         if filter_empty_str:
-            q = q.filter(column != "")
-        order_col = column.asc() if asc else func.count(models.ImageMetadata.image_id).desc()
-        rows = q.group_by(column).order_by(order_col).limit(limit).all()
-        
-        result = []
-        for val, count in rows:
-            name = format_fn(val) if format_fn else str(val)
-            result.append({"name": name, "count": count})
-        return result
+            query = query.filter(column != "")
+        if positive_only:
+            query = query.filter(column > 0)
+
+        rows = (
+            query.group_by(column)
+            .order_by(count_expr.desc(), column.asc())
+            .limit(limit)
+            .all()
+        )
+        if asc:
+            # Sort after frequency-based LIMIT so sparse outliers cannot displace top values.
+            rows = sorted(rows, key=lambda row: row[0])
+
+        return [
+            {"name": format_fn(value) if format_fn else str(value), "count": count}
+            for value, count in rows
+        ]
+
+    @staticmethod
+    def _format_focal_length_label(value: float) -> str:
+        if isinstance(value, (int, float)) and float(value).is_integer():
+            return f"{int(value)}mm"
+        return f"{value}mm"
+
+    @staticmethod
+    def _format_aperture_label(value: float) -> str:
+        if isinstance(value, (int, float)):
+            return f"f/{round(value, 2)}"
+        return f"f/{value}"
 
     def get_gear_analytics(self) -> dict:
         """
         Aggregates photo metadata into camera, lens, focal length, and aperture stats.
         """
         total_photos = self.db.query(func.count(models.Image.id)).scalar() or 0
-        fmt_mm = lambda v: f"{int(v) if isinstance(v, (int, float)) and float(v).is_integer() else v}mm"
-        fmt_f = lambda v: f"f/{round(v, 2) if isinstance(v, (int, float)) else v}"
 
         return {
             "total_photos": total_photos,
             "cameras": self._aggregate_field_stats(models.ImageMetadata.camera_model, limit=10, filter_empty_str=True),
             "lenses": self._aggregate_field_stats(models.ImageMetadata.lens_model, limit=10, filter_empty_str=True),
-            "focal_lengths": self._aggregate_field_stats(models.ImageMetadata.focal_length, limit=15, asc=True, format_fn=fmt_mm),
-            "focal_lengths_35mm": self._aggregate_field_stats(models.ImageMetadata.focal_length_35mm, limit=15, asc=True, format_fn=fmt_mm),
-            "apertures": self._aggregate_field_stats(models.ImageMetadata.f_number, limit=15, asc=True, format_fn=fmt_f),
+            "focal_lengths": self._aggregate_field_stats(
+                models.ImageMetadata.focal_length,
+                limit=15,
+                asc=True,
+                format_fn=self._format_focal_length_label,
+                positive_only=True,
+            ),
+            "focal_lengths_35mm": self._aggregate_field_stats(
+                models.ImageMetadata.focal_length_35mm,
+                limit=15,
+                asc=True,
+                format_fn=self._format_focal_length_label,
+                positive_only=True,
+            ),
+            "apertures": self._aggregate_field_stats(
+                models.ImageMetadata.f_number,
+                limit=15,
+                asc=True,
+                format_fn=self._format_aperture_label,
+                positive_only=True,
+            ),
         }
 
     def list_folders(self) -> List[models.IndexedFolder]:

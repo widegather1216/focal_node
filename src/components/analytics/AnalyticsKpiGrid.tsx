@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Camera, Focus, Aperture, Image as ImageIcon } from 'lucide-react';
 import { GearStats } from '../../types/analytics';
+import { formatMostUsedApertureLabel } from '../../utils/analyticsKpi';
 
 interface AnalyticsKpiGridProps {
   stats: Pick<GearStats, 'total_photos' | 'cameras' | 'lenses' | 'apertures'>;
@@ -59,7 +60,7 @@ export const AnalyticsKpiGrid: React.FC<AnalyticsKpiGridProps> = ({ stats }) => 
         <div style={{ minWidth: 0, overflow: 'hidden' }}>
           <div style={kpiLabelStyle}>최다 활용 조리개</div>
           <div className="font-mono" style={{ ...kpiValueStyle, fontSize: '18px' }}>
-            {stats.apertures[0]?.name || 'N/A'}
+            {formatMostUsedApertureLabel(stats.apertures)}
           </div>
         </div>
       </motion.div>
