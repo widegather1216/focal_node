@@ -4,11 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 import { PhotoDetail } from '../types/photo';
-import { resolveAdjacentPhotoId } from '../utils/activePhotoList';
 import { pollAndRecoverCritique } from './useCritiqueStatusPolling';
 import { recoverInterruptedCritique, syncCritiquesOnWakeUp } from '../utils/critiqueStatusHelpers';
 import { usePhotoDetailQuery, useUpdatePhotoMetadataMutation } from './usePhotoDetailQuery';
 import { useToggleFavoriteMutation } from './usePhotosQuery';
+import { hasDomModalDialogOpen, type KeyboardTargetLike, resolveDetailKeyboardAction } from '../utils/photoDetailKeyboard';
 import {
   activeCritiqueAbortControllers,
   clearAllPhotoJobCleanupTimers,
@@ -108,23 +108,23 @@ export function usePhotoDetail() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      const { isFullscreenOpen } = useAppStore.getState();
-      if (!selectedPhotoId || isFullscreenOpen) return;
-
-      const target = event.target as HTMLElement | null;
-      const isTextInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
-      if (editing || isTextInput) return;
-
-      if (event.key === 'Escape') {
-        setSelectedPhotoId(null);
-        return;
-      }
-
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-      const nextPhotoId = resolveAdjacentPhotoId(queryClient, selectedPhotoId, event.key);
-      if (nextPhotoId) setSelectedPhotoId(nextPhotoId);
+      const { isFullscreenOpen, critiqueDocumentPhotoId, isDownloadingModel, activeTab } = useAppStore.getState();
+      const action = resolveDetailKeyboardAction(
+        { key: event.key, defaultPrevented: event.defaultPrevented, target: event.target as KeyboardTargetLike | null },
+        {
+          selectedPhotoId,
+          isFullscreenOpen,
+          critiqueDocumentPhotoId,
+          isDownloadingModel,
+          hasOpenModalDialog: hasDomModalDialogOpen(),
+          editing,
+          activeTab,
+          queryClient,
+        },
+      );
+      if (action.type === 'close') setSelectedPhotoId(null);
+      if (action.type === 'select') setSelectedPhotoId(action.photoId);
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedPhotoId, setSelectedPhotoId, editing, queryClient]);

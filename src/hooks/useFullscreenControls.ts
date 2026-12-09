@@ -2,6 +2,12 @@ import { useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
 import { getActivePhotoList } from '../utils/activePhotoList';
+import {
+  hasBlockingPhotoOverlay,
+  hasDomModalDialogOpen,
+  isEditableKeyboardTarget,
+  type KeyboardTargetLike,
+} from '../utils/photoDetailKeyboard';
 
 export function useFullscreenControls() {
   const { isFullscreenOpen, fullscreenPhotoId, openFullscreen, setSelectedPhotoId, closeFullscreen } = useAppStore();
@@ -16,7 +22,7 @@ export function useFullscreenControls() {
   const queryClient = useQueryClient();
 
   const handlePrevPhoto = () => {
-    const photos = getActivePhotoList(queryClient);
+    const photos = getActivePhotoList(queryClient, useAppStore.getState().activeTab);
     if (!photos.length || !fullscreenPhotoId) return;
     const currentIndex = photos.findIndex((photo) => photo.id === fullscreenPhotoId);
     if (currentIndex > 0) {
@@ -27,7 +33,7 @@ export function useFullscreenControls() {
   };
 
   const handleNextPhoto = () => {
-    const photos = getActivePhotoList(queryClient);
+    const photos = getActivePhotoList(queryClient, useAppStore.getState().activeTab);
     if (!photos.length || !fullscreenPhotoId) return;
     const currentIndex = photos.findIndex((photo) => photo.id === fullscreenPhotoId);
     if (currentIndex !== -1 && currentIndex < photos.length - 1) {
@@ -62,10 +68,20 @@ export function useFullscreenControls() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isFullscreenOpen) return;
+      const { critiqueDocumentPhotoId, isDownloadingModel } = useAppStore.getState();
+      if (
+        !isFullscreenOpen ||
+        e.defaultPrevented ||
+        hasBlockingPhotoOverlay({
+          critiqueDocumentPhotoId,
+          isDownloadingModel,
+          hasOpenModalDialog: hasDomModalDialogOpen(),
+        })
+      ) {
+        return;
+      }
 
-      const target = e.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+      if (isEditableKeyboardTarget(e.target as KeyboardTargetLike | null)) {
         return;
       }
 
