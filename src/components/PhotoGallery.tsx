@@ -15,9 +15,17 @@ import {
   resetVirtualizerScrollPosition,
   syncVirtualizerOnContainerMount,
 } from '../utils/galleryLayout';
+import {
+  shouldAutoFetchNextPage,
+  shouldShowFullPageGalleryError,
+} from '../utils/paginationGuard';
+import { GalleryLoaderRow } from './gallery/GalleryLoaderRow';
+import {
+  GalleryEmptyView,
+  GalleryErrorView,
+  GalleryPendingView,
+} from './gallery/GalleryStatusViews';
 import { PhotoCard } from './gallery/PhotoCard';
-import { LoadingSpinner } from './common/LoadingSpinner';
-import { Loader2, SearchX } from 'lucide-react';
 
 interface PhotoGalleryProps {
   selectedFolder: string | null;
@@ -56,11 +64,13 @@ export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
   );
 
   const {
-    data,
+    data: photoPagesData,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
-    status
+    isFetchNextPageError,
+    refetch,
+    status,
   } = useInfiniteQuery({
     queryKey: ['photos', selectedFolder, effectiveSearchQuery, searchFilters],
     queryFn: async ({ pageParam = 0, signal }) => {
@@ -87,7 +97,7 @@ export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
     enabled: !!apiPort,
   });
 
-  const allPhotos = data ? data.pages.flatMap(page => page) : [];
+  const allPhotos = photoPagesData ? photoPagesData.pages.flatMap((page) => page) : [];
   const rowCount = Math.ceil(allPhotos.length / columnCount);
 
   const virtualizer = useVirtualizer({
@@ -115,104 +125,56 @@ export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
   const virtualItems = virtualizer.getVirtualItems();
 
   useEffect(() => {
-    if (!virtualItems.length) return;
-    const lastItem = virtualItems[virtualItems.length - 1];
-
     if (
-      lastItem &&
-      lastItem.index >= rowCount - 1 &&
-      hasNextPage &&
-      !isFetchingNextPage
+      !shouldAutoFetchNextPage({
+        status,
+        isFetchNextPageError,
+        hasNextPage: Boolean(hasNextPage),
+        isFetchingNextPage,
+        virtualItems,
+        rowCount,
+      })
     ) {
-      fetchNextPage();
+      return;
     }
-  }, [virtualItems, rowCount, hasNextPage, isFetchingNextPage, fetchNextPage]);
+    void fetchNextPage();
+  }, [
+    virtualItems,
+    rowCount,
+    status,
+    isFetchNextPageError,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  ]);
 
-  const handleToggleFavorite = useCallback(async (photoId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const handleRetryNextPage = useCallback(() => {
+    void fetchNextPage();
+  }, [fetchNextPage]);
+
+  const handleRetryInitialLoad = useCallback(() => {
+    void refetch();
+  }, [refetch]);
+
+  const handleToggleFavorite = useCallback(async (photoId: string, event: React.MouseEvent) => {
+    event.stopPropagation();
     try {
       await toggleFavoriteAsync(photoId);
-    } catch (err: unknown) {
-      console.error("Failed to toggle favorite:", err);
+    } catch (toggleError: unknown) {
+      console.error("Failed to toggle favorite:", toggleError);
     }
   }, [toggleFavoriteAsync]);
 
   if (status === 'pending') {
-    return (
-      <div style={{
-        padding: '20px',
-        color: 'var(--text-primary)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        height: '100%',
-        backgroundColor: 'var(--bg-canvas)'
-      }}>
-        {effectiveSearchQuery ? (
-          <LoadingSpinner
-            message={
-              effectiveSearchQuery.startsWith('similar:')
-                ? "유사한 무드 사진을 찾는 중..."
-                : `"${effectiveSearchQuery}" 시각 임베딩 분석 및 검색 중...`
-            }
-          />
-        ) : (
-          <LoadingSpinner message="사진 라이브러리를 불러오는 중..." />
-        )}
-      </div>
-    );
+    return <GalleryPendingView effectiveSearchQuery={effectiveSearchQuery} />;
   }
 
-  if (status === 'error') {
-    return (
-      <div style={{
-        padding: '20px',
-        color: 'var(--accent-focal)',
-        display: 'flex',
-        justifyContent: 'center',
-        alignItems: 'center',
-        height: '100%',
-        backgroundColor: 'var(--bg-canvas)'
-      }}>
-        사진 목록을 불러오는 도중 오류가 발생했습니다.
-      </div>
-    );
+  if (shouldShowFullPageGalleryError(status, isFetchNextPageError, allPhotos.length)) {
+    return <GalleryErrorView onRetry={handleRetryInitialLoad} />;
   }
-  
+
   if (allPhotos.length === 0 && !hasNextPage) {
-    return (
-      <div style={{
-        flex: 1,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        flexDirection: 'column',
-        height: '100%',
-        backgroundColor: 'var(--bg-canvas)',
-        userSelect: 'none'
-      }}>
-        <div style={{
-          width: '56px',
-          height: '56px',
-          borderRadius: '50%',
-          backgroundColor: 'var(--bg-card)',
-          border: '1px solid var(--border-subtle)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          marginBottom: '16px'
-        }}>
-          <SearchX size={24} color="var(--text-muted)" />
-        </div>
-        <h2 style={{ fontSize: '16px', marginBottom: '6px', color: 'var(--text-primary)', fontWeight: 600 }}>
-          일치하는 사진이 없습니다
-        </h2>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', margin: 0 }}>
-          자연어 검색어 또는 EXIF 필터 조건을 변경하거나, 새 사진 폴더를 추가해 보세요.
-        </p>
-      </div>
-    );
+    return <GalleryEmptyView />;
   }
 
   return (
@@ -257,12 +219,12 @@ export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
               }}
             >
               {isLoaderRow ? (
-                hasNextPage ? (
-                  <div style={{ width: '100%', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '12px' }}>
-                    <Loader2 size={14} className="spin" color="var(--accent-focal)" />
-                    <span>추가 사진 불러오는 중...</span>
-                  </div>
-                ) : null
+                <GalleryLoaderRow
+                  hasNextPage={Boolean(hasNextPage)}
+                  isFetchingNextPage={isFetchingNextPage}
+                  isFetchNextPageError={isFetchNextPageError}
+                  onRetryNextPage={handleRetryNextPage}
+                />
               ) : (
                 rowPhotos.map((photo) => (
                   <PhotoCard
