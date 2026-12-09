@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-08 (by `systematic-debugger` — `01_indexing_storage` `DEFECT-19` P1 Resolved)
+> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `01_indexing_storage` `DEFECT-20` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-20` SQLite `commit()` 전 ChromaDB·썸네일 선삭제 및 보상 롤백 누락 해결)*
-- **현재 단계 (Stage)**: `🩹 Debugging (01_indexing_storage DEFECT-20)`
-- **직전 완료 작업**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) `DEFECT-19` (P1) 해결 완료 (`pipeline.py` `ThumbnailStep`·`IndexingPipeline.run`의 신규 생성 썸네일 `created_thumbnail_path` 실패/취소 시 정리 및 기존 썸네일 보존, `indexing_service.py` `_ChunkRunStats`·`_LAST_FILE_ERROR_CTX`·`_commit_chunk_or_cleanup` 기반 전량 실패 시 `status="error"` 전파 및 미커밋 썸네일 정리; `TC-IDX-25` 포함 `pytest` `227 passed`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-21` `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 쓰기 및 대상 폴더 무검증 해결)*
+- **현재 단계 (Stage)**: `🩹 Debugging (01_indexing_storage DEFECT-21)`
+- **직전 완료 작업**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) `DEFECT-20` (P1) 해결 완료 (`atomic_transaction.py` `CompensatingTransactionManager.delete_and_commit` 및 `folder_manager.py` `cleanup_deleted_photo_artifacts`·`purge_photo_records_batch`·`cleanup_zombie_records`·`execute_folder_deletion`의 SQLite `db.commit()` 선행 확정 후 ChromaDB/썸네일 정리·후속 오류 격리 적용; `TC-IDX-26` 포함 `pytest` `228 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"01_indexing_storage 도메인의 DEFECT-20 티켓 해결해줘"` *(`folder_manager.py`·`atomic_transaction.py` SQLite 커밋 전 ChromaDB·썸네일 선삭제 유실 해결)*
+  > `"01_indexing_storage 도메인의 DEFECT-21 티켓 해결해줘"` *(`photos.py` `export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증)*
 
 ---
 
@@ -22,7 +22,7 @@
 | 도메인 | 상태 | 구현 | QA | 티켓 (`🚨D/🧐R`) | 빠른 이동 | 최근 작업 요약 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
-| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `22/30 (73%)` | `5 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-19 (P1) 해결 및 TC-IDX-... |
+| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `23/30 (77%)` | `4 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-20 (P1) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-09]` `[systematic-debugger]` [`01_indexing_storage`]**: `DEFECT-20` (P1) 해결 완료 (`atomic_transaction.py` `CompensatingTransactionManager.delete_and_commit`에서 SQLite `db.commit()`을 선행 확정한 뒤 ChromaDB 벡터를 정리하고 커밋 실패 시 롤백·벡터 보존, 커밋 이후 ChromaDB 실패 시 로깅·격리(`return False`)하도록 교정함. 또한 `folder_manager.py`에 `cleanup_deleted_photo_artifacts`를 신설하고 `purge_photo_records_batch(commit=True)`·`cleanup_zombie_records`·`execute_folder_deletion`이 SQLite 커밋 확정 후(삭제 락 해제 전) ChromaDB/썸네일을 정리하고 개별 `OSError`를 격리하도록 통합함; `TC-IDX-26` 포함 `pytest` `228 passed`).
 
 - **`[2026-12-08]` `[systematic-debugger]` [`01_indexing_storage`]**: `DEFECT-19` (P1) 해결 완료 (`pipeline.py` `ThumbnailStep`·`IndexingPipeline.run`에 `created_thumbnail_path` 추적을 도입해 `AIInferenceStep`·후속 단계 실패/취소 시 해당 실행이 새로 생성한 썸네일만 정리하고 기존 썸네일은 보존하도록 교정했으며, `indexing_service.py`에 `_ChunkRunStats`·`_LAST_FILE_ERROR_CTX`·`_commit_chunk_or_cleanup`을 도입해 성공/스킵 없이 전량 실패 시 `status="error"` 및 `[Indexer] Background indexing failed` 로그를 전파하고 미커밋 청크 중단·배치 커밋 실패 시 고아 썸네일을 정리함; `TC-IDX-25` 포함 `pytest` `227 passed`).
 

@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-20~24 OPEN)`
-- **인수 조건 통과율**: `22 / 30 (73%)`
-- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-21~24 OPEN)`
+- **인수 조건 통과율**: `23 / 30 (77%)`
+- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -70,7 +70,7 @@
 | `TC-IDX-23` | Boundary | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 (`10x5000`/`100x20000` `OSError` 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-17` |
 | `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_backend_hardening.py :: test_tc_idx_24`](../../../backend/tests/test_backend_hardening.py#L3376-L3571) |
 | `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_backend_hardening.py :: test_tc_idx_25`](../../../backend/tests/test_backend_hardening.py#L3571-L3738) |
-| `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `FAIL (DEFECT-20)` | P1 High |
+| `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `PASS (Fixed in DEFECT-20)` | [`test_backend_hardening.py :: test_tc_idx_26`](../../../backend/tests/test_backend_hardening.py#L3770-L3962) |
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `FAIL (DEFECT-21)` | P1 High |
 | `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `FAIL (DEFECT-22)` | P1 High |
 | `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `FAIL (DEFECT-23)` | P1 High |
@@ -146,11 +146,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_25` & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`227 passed`)
 
 ### [DEFECT-20] 멀티 스토어 비원자적 삭제: SQLite `commit()` 전 ChromaDB·썸네일 선삭제 및 보상 롤백 누락
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Data Loss / Multi-Store State Corruption`)
-- **위치**: [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L301-L309), [`atomic_transaction.py`](../../../backend/app/repositories/atomic_transaction.py#L62-L82)
-- **원인 및 실증**: `purge_photo_records_batch`와 `delete_and_commit`이 `db.commit()` 전에 ChromaDB/썸네일을 먼저 삭제함. `OperationalError` 주입 시 SQLite는 롤백 유지되나 벡터/썸네일이 영구 소실됨을 실증.
-- **수정 방향**: SQLite `db.commit()` 성공을 먼저 확정한 뒤 ChromaDB 벡터 및 디스크 썸네일을 정리.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`atomic_transaction.py :: CompensatingTransactionManager.delete_and_commit`](../../../backend/app/repositories/atomic_transaction.py#L62-L87), [`folder_manager.py :: cleanup_deleted_photo_artifacts, purge_photo_records_batch, cleanup_zombie_records, execute_folder_deletion`](../../../backend/app/services/folder_manager.py#L56-L349)
+  - **원인 및 조치**: `CompensatingTransactionManager.delete_and_commit`이 SQLite `db.commit()`을 먼저 확정하고 실패 시 `db.rollback()` 후 재전파하여 ChromaDB 벡터를 보존하도록 교정했으며, 커밋 이후 ChromaDB 삭제 실패는 롤백 없이 로깅·격리(`return False`)하도록 분리함. 또한 `folder_manager.py`에 `cleanup_deleted_photo_artifacts`를 신설하고 `purge_photo_records_batch(..., commit=True)`·`cleanup_zombie_records`·`execute_folder_deletion`(폴더 삭제 슬롯 해제 전 커밋 후 정리)에서 SQLite 커밋 성공 후에만 ChromaDB 및 디스크 썸네일(개별 `OSError` 격리)을 정리하도록 일원화함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "test_tc_idx_26 or test_tc_idx_08 or test_atomic_transaction_delete_and_commit_order or test_indexing_service_deletion_order"` (`7 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`228 passed`)
 
 ### [DEFECT-21] `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 쓰기 및 `destination_folder` 무검증
 - **현재 상태**: 🟡 OPEN
