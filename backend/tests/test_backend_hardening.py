@@ -3567,6 +3567,177 @@ async def test_tc_idx_24_atomic_run_id_and_duplicate_execution_prevention(
         indexing_state_manager.reset_status()
 
 
+@pytest.mark.asyncio
+async def test_tc_idx_25_all_files_fail_sets_error_status_and_cleans_orphan_thumbnails(
+    client, db_session, tmp_path, monkeypatch, capsys
+):
+    """
+    [TC-IDX-25 / DEFECT-19]
+    Verifies that:
+    1. When 100% of attempted files fail during run_indexing_background, status transitions
+       to 'error' (with single-line error_message and '[Indexer] Background indexing failed' log)
+       instead of masking failure as 'idle' / '[Indexer] Background indexing completed.'.
+    2. ThumbnailStep cleans up newly created thumbnails when AIInferenceStep or downstream
+       steps fail or cancel, while preserving thumbnails that already existed beforehand.
+    3. Mixed success + failure still completes as 'idle' with only failed thumbnails cleaned,
+       and mocked 100% 'error' return also transitions to 'error'.
+    """
+    from unittest.mock import MagicMock, patch
+    import chromadb
+    import services.indexing_service as idx_svc
+    import services.pipeline as pipeline_mod
+    from services.indexing_state import indexing_state_manager
+
+    photo_dir = tmp_path / "tc25_photos"
+    photo_dir.mkdir()
+    thumb_dir = tmp_path / "tc25_thumbs"
+    thumb_dir.mkdir()
+    chroma_dir = tmp_path / "tc25_chroma"
+
+    monkeypatch.setattr(photo_service, "THUMBNAIL_CACHE_DIR", str(thumb_dir))
+    monkeypatch.setattr("services.photo.THUMBNAIL_CACHE_DIR", str(thumb_dir))
+
+    img_1 = photo_dir / "fail_1.jpg"
+    img_2 = photo_dir / "fail_2.jpg"
+    Image.new("RGB", (40, 40), color="red").save(str(img_1), format="JPEG")
+    Image.new("RGB", (40, 40), color="green").save(str(img_2), format="JPEG")
+    id_1 = idx_svc.calculate_sha256(str(img_1))
+    id_2 = idx_svc.calculate_sha256(str(img_2))
+
+    chroma_client = chromadb.PersistentClient(path=str(chroma_dir))
+    real_collection = chroma_client.get_or_create_collection(
+        name="photo_embeddings", metadata={"hnsw:space": "cosine"}
+    )
+    monkeypatch.setattr("repositories.vector_repository.get_chroma_collection", lambda: real_collection)
+    monkeypatch.setattr("chroma.get_chroma_collection", lambda: real_collection)
+
+    failing_siglip = MagicMock()
+    failing_siglip.get_image_embedding.side_effect = RuntimeError("SigLIP MPS failure\ndetail line")
+    monkeypatch.setattr(pipeline_mod, "get_siglip_adapter", lambda: failing_siglip)
+
+    indexing_state_manager.reset_status()
+    try:
+        # --- Part 1: 2/2 files fail in background indexing -> status="error" & 0 orphan thumbnails ---
+        run_id = indexing_state_manager.try_start_indexing_run()
+        assert run_id is not None
+        capsys.readouterr()
+
+        await idx_svc.run_indexing_background([str(photo_dir)], run_id=run_id)
+
+        stdout = capsys.readouterr().out
+        assert "[Indexer] Background indexing completed." not in stdout
+        assert "[Indexer] Sync completed." not in stdout
+        assert f"[Indexer] Background indexing failed [run={run_id}]:" in stdout
+        assert "SigLIP MPS failure detail line" in stdout
+
+        status_resp = client.get("/api/index/status")
+        assert status_resp.status_code == 200
+        status_payload = status_resp.json()
+        assert status_payload["status"] == "error"
+        assert status_payload["active_run_in_flight"] is False
+        assert status_payload["error_message"] is not None
+        assert "\n" not in status_payload["error_message"]
+        assert "SigLIP MPS failure detail line" in status_payload["error_message"]
+
+        assert db_session.query(models.Image).count() == 0
+        assert not (thumb_dir / f"{id_1}.jpg").exists()
+        assert not (thumb_dir / f"{id_2}.jpg").exists()
+        assert list(thumb_dir.iterdir()) == []
+
+        # --- Part 2: Direct IndexingPipeline.run cleanup on AI failure & post-thumbnail cancel ---
+        pipeline_res = pipeline_mod.IndexingPipeline().run(str(img_1), image_id=id_1)
+        assert pipeline_res == "error"
+        assert not (thumb_dir / f"{id_1}.jpg").exists()
+
+        # Cancel right after ThumbnailStep (checked before EXIFExtractStep/AIInferenceStep)
+        cancel_checks = {"count": 0}
+
+        def cancel_after_thumbnail() -> bool:
+            cancel_checks["count"] += 1
+            return cancel_checks["count"] >= 3
+
+        cancel_res = pipeline_mod.IndexingPipeline().run(
+            str(img_1), image_id=id_1, should_cancel=cancel_after_thumbnail
+        )
+        assert cancel_res == "cancelled"
+        assert not (thumb_dir / f"{id_1}.jpg").exists()
+
+        # Pre-existing thumbnail must NOT be deleted if it existed prior to ThumbnailStep
+        pre_existing_thumb = thumb_dir / f"{id_1}.jpg"
+        pre_existing_thumb.write_bytes(b"existing-valid-thumb")
+        pre_existing_res = pipeline_mod.IndexingPipeline().run(str(img_1), image_id=id_1)
+        assert pre_existing_res == "error"
+        assert pre_existing_thumb.exists()
+        pre_existing_thumb.unlink()
+
+        # --- Part 3: Mocked index_single_file_sync returning "error" for all files -> status="error" ---
+        indexing_state_manager.reset_status()
+        mock_run_id = indexing_state_manager.try_start_indexing_run()
+        assert mock_run_id is not None
+        capsys.readouterr()
+
+        with patch.object(idx_svc, "scan_directory", return_value=[str(img_1), str(img_2)]), \
+             patch.object(idx_svc, "cleanup_zombie_records"), \
+             patch.object(idx_svc, "index_single_file_sync", return_value="error"):
+            await idx_svc.run_indexing_background([str(photo_dir)], run_id=mock_run_id)
+
+        mock_stdout = capsys.readouterr().out
+        assert "[Indexer] Background indexing completed." not in mock_stdout
+        assert f"[Indexer] Background indexing failed [run={mock_run_id}]:" in mock_stdout
+        assert indexing_state_manager.status == "error"
+        assert indexing_state_manager.get_status_dict()["error_message"]
+
+        # --- Part 4: Partial failure (1 good + 1 fail) -> status="idle", only bad thumbnail cleaned ---
+        good_siglip = MagicMock()
+        good_siglip.get_image_embedding.side_effect = lambda path: (
+            (_ for _ in ()).throw(RuntimeError("Fail img_2 only"))
+            if path == str(img_2)
+            else [0.25] * 8
+        )
+        good_siglip.get_zero_shot_hints.return_value = ["풍경"]
+        mock_gemma = MagicMock()
+        mock_gemma.generate_caption_and_tags.return_value = {
+            "caption": "테스트 캡션",
+            "tags": ["풍경"],
+            "aesthetic_tags": [],
+        }
+        monkeypatch.setattr(pipeline_mod, "get_siglip_adapter", lambda: good_siglip)
+        monkeypatch.setattr(pipeline_mod, "get_gemma_adapter", lambda: mock_gemma)
+
+        indexing_state_manager.reset_status()
+        partial_run_id = indexing_state_manager.try_start_indexing_run()
+        assert partial_run_id is not None
+        await idx_svc.run_indexing_background([str(photo_dir)], run_id=partial_run_id)
+
+        assert indexing_state_manager.status == "idle"
+        assert (thumb_dir / f"{id_1}.jpg").exists()
+        assert not (thumb_dir / f"{id_2}.jpg").exists()
+
+        # --- Part 5: Batch commit failure cleans up newly created uncommitted thumbnails ---
+        (thumb_dir / f"{id_1}.jpg").unlink()
+        db_session.query(models.AIAnalysis).delete()
+        db_session.query(models.ImageMetadata).delete()
+        db_session.query(models.Image).delete()
+        db_session.commit()
+
+        indexing_state_manager.reset_status()
+        commit_fail_run_id = indexing_state_manager.try_start_indexing_run()
+        assert commit_fail_run_id is not None
+
+        with patch("services.photo.register_photos_batch_atomic", side_effect=RuntimeError("Commit boom")), \
+             patch("time.sleep"):
+            await idx_svc.run_indexing_background([str(photo_dir)], run_id=commit_fail_run_id)
+
+        assert indexing_state_manager.status == "error"
+        assert not (thumb_dir / f"{id_1}.jpg").exists()
+        assert not (thumb_dir / f"{id_2}.jpg").exists()
+        assert list(thumb_dir.iterdir()) == []
+    finally:
+        indexing_state_manager.reset_status()
+        import chroma as chroma_mod
+        chroma_mod._evict_shared_system_cache(str(chroma_dir), client=chroma_client)
+
+
 
 
 

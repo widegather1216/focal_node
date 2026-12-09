@@ -8,6 +8,7 @@ cleanup to folder_manager and single-photo reindexing to photo_reindex.
 
 import asyncio
 import contextvars
+from dataclasses import dataclass
 import hashlib
 import logging
 import os
@@ -38,11 +39,29 @@ logger = logging.getLogger("focal_node.indexing_service")
 _ACTIVE_RUN_ID_CTX: contextvars.ContextVar[Optional[int]] = contextvars.ContextVar(
     "active_indexing_run_id", default=None
 )
+_LAST_FILE_ERROR_CTX: contextvars.ContextVar[Optional[Dict[str, Optional[str]]]] = (
+    contextvars.ContextVar("last_indexing_file_error", default=None)
+)
 
 
 def _is_active_run_cancelled(run_id: Optional[int]) -> bool:
     """Returns True when an explicit run_id has been cancelled or superseded."""
     return run_id is not None and indexing_state_manager.is_run_cancelled(run_id)
+
+
+def _record_last_file_error(error_detail: Union[BaseException, str, None]) -> None:
+    """Stores a normalized single-line error in the active worker's context holder."""
+    if error_detail is None:
+        return
+    holder = _LAST_FILE_ERROR_CTX.get()
+    if holder is None:
+        return
+    if isinstance(error_detail, BaseException):
+        holder["message"] = _normalize_indexing_error(error_detail)
+        return
+    normalized = _normalize_error_text(error_detail)
+    if normalized:
+        holder["message"] = normalized
 
 SUPPORTED_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".webp",
@@ -252,13 +271,18 @@ def _run_pipeline_with_cancel_guard(
 ) -> Union[dict, str]:
     from services.pipeline import IndexingPipeline
 
+    pipeline = IndexingPipeline()
     if effective_run_id is None:
-        return IndexingPipeline().run(file_path, image_id=image_id)
-    return IndexingPipeline().run(
-        file_path,
-        image_id=image_id,
-        should_cancel=lambda: _is_active_run_cancelled(effective_run_id),
-    )
+        pipeline_result = pipeline.run(file_path, image_id=image_id)
+    else:
+        pipeline_result = pipeline.run(
+            file_path,
+            image_id=image_id,
+            should_cancel=lambda: _is_active_run_cancelled(effective_run_id),
+        )
+    if pipeline_result == "error":
+        _record_last_file_error(getattr(pipeline, "last_error", None))
+    return pipeline_result
 
 
 def index_single_file_sync(file_path: str, run_id: Optional[int] = None) -> Union[dict, str]:
@@ -296,6 +320,7 @@ def index_single_file_sync(file_path: str, run_id: Optional[int] = None) -> Unio
             pipeline_result["replaces_image_id"] = existing_or_superseded_id
         return pipeline_result
     except Exception as index_err:
+        _record_last_file_error(index_err)
         logger.error("[Indexer] Error indexing file %s: %s", file_path, index_err)
         print(f"[Indexer] Error indexing file {file_path}: {index_err}", flush=True)
         return "error"
@@ -402,10 +427,80 @@ def _log_indexing_progress(file_path: str, file_result: Any, count: int, total: 
     print(f"[Indexing] Progress: {count}/{total} - {file_path} ({status_str})", flush=True)
 
 
+def _normalize_error_text(raw_text: str) -> str:
+    """Formats raw error text into a bounded single-line string."""
+    single_line = " ".join(raw_text.split())
+    return single_line[:500]
+
+
 def _normalize_indexing_error(exc: BaseException) -> str:
     """Formats an indexing exception into a non-empty single-line error message."""
-    single_line = " ".join(str(exc).split())
-    return single_line[:500] if single_line else type(exc).__name__
+    normalized = _normalize_error_text(str(exc))
+    return normalized if normalized else type(exc).__name__
+
+
+@dataclass
+class _ChunkRunStats:
+    """Tracks non-error vs error file outcomes across chunks for terminal status checks."""
+
+    non_error_count: int = 0
+    error_count: int = 0
+    last_error_message: Optional[str] = None
+
+    def record_file_outcome(self, file_result: Any, error_detail: Optional[str]) -> None:
+        if file_result == "cancelled":
+            return
+        if file_result == "error":
+            self.error_count += 1
+            if error_detail:
+                self.last_error_message = error_detail
+            return
+        self.non_error_count += 1
+
+    def merge(self, other: "_ChunkRunStats") -> None:
+        self.non_error_count += other.non_error_count
+        self.error_count += other.error_count
+        if other.last_error_message:
+            self.last_error_message = other.last_error_message
+
+
+def _format_all_failed_error(error_count: int, last_error_message: Optional[str]) -> str:
+    """Builds a single-line error summary when every processed file failed."""
+    prefix = f"All {error_count} file(s) failed to index"
+    if not last_error_message:
+        return f"{prefix}."
+    return _normalize_error_text(f"{prefix}: {last_error_message}")
+
+
+def _cleanup_single_uncommitted_thumbnail(file_result: Any) -> None:
+    """Deletes a newly created thumbnail when its pipeline item will not be committed."""
+    if not isinstance(file_result, dict):
+        return
+    thumb_path = file_result.get("_created_thumbnail_path")
+    if not thumb_path:
+        return
+    try:
+        os.remove(thumb_path)
+    except FileNotFoundError:
+        logger.debug("[Indexer] Uncommitted thumbnail already absent: %s", thumb_path)
+    except OSError as remove_err:
+        logger.warning("[Indexer] Failed to remove uncommitted thumbnail %s: %s", thumb_path, remove_err)
+
+
+def _cleanup_uncommitted_batch_thumbnails(batch_items: list[Any]) -> None:
+    """Deletes newly created thumbnails for an aborted or failed chunk batch."""
+    for item in batch_items:
+        _cleanup_single_uncommitted_thumbnail(item)
+
+
+def _cleanup_completed_task_thumbnails(tasks: list[asyncio.Task]) -> None:
+    """Cleans up thumbnails from chunk tasks that finished before gather was aborted."""
+    for task in tasks:
+        if task.cancelled() or task.exception() is not None:
+            continue
+        outcome = task.result()
+        file_result = outcome[0] if isinstance(outcome, tuple) else outcome
+        _cleanup_single_uncommitted_thumbnail(file_result)
 
 
 async def _process_single_indexing_file(
@@ -414,26 +509,30 @@ async def _process_single_indexing_file(
     total_files: int,
     counter: list[int],
     run_id: Optional[int] = None,
-) -> Any:
+) -> Tuple[Any, Optional[str]]:
     """Handles concurrency, pause/cancel checking, and progress updates for a single file."""
     if indexing_state_manager.is_run_cancelled(run_id):
-        return "cancelled"
+        return "cancelled", None
 
     async with semaphore:
         if not await indexing_state_manager.wait_if_paused(run_id):
-            return "cancelled"
+            return "cancelled", None
 
+        error_holder: Dict[str, Optional[str]] = {"message": None}
         ctx_token = _ACTIVE_RUN_ID_CTX.set(run_id)
+        err_token = _LAST_FILE_ERROR_CTX.set(error_holder)
         try:
             file_result = await asyncio.to_thread(index_single_file_sync, file_path)
         finally:
+            _LAST_FILE_ERROR_CTX.reset(err_token)
             _ACTIVE_RUN_ID_CTX.reset(ctx_token)
         if indexing_state_manager.is_run_cancelled(run_id):
-            return "cancelled"
+            _cleanup_single_uncommitted_thumbnail(file_result)
+            return "cancelled", None
         counter[0] += 1
         indexing_state_manager.update_progress(counter[0], total_files, file_path, run_id=run_id)
         _log_indexing_progress(file_path, file_result, counter[0], total_files)
-        return file_result
+        return file_result, error_holder["message"]
 
 
 async def _cancel_pending_chunk_tasks(tasks: list[asyncio.Task]) -> None:
@@ -445,13 +544,33 @@ async def _cancel_pending_chunk_tasks(tasks: list[asyncio.Task]) -> None:
         await asyncio.gather(*pending, return_exceptions=True)
 
 
+async def _commit_chunk_or_cleanup(chunk_results: list[Any], run_id: Optional[int]) -> None:
+    """Commits successful chunk items atomically or cleans newly created thumbnails on abort/failure."""
+    if indexing_state_manager.is_run_cancelled(run_id):
+        _cleanup_uncommitted_batch_thumbnails(chunk_results)
+        return
+
+    raw_batch_items = [item for item in chunk_results if isinstance(item, dict)]
+    if not raw_batch_items:
+        return
+
+    batch_items = _deduplicate_batch_items(raw_batch_items)
+    try:
+        await asyncio.to_thread(_commit_batch_with_retry, batch_items, run_id=run_id)
+    except BaseException:
+        _cleanup_uncommitted_batch_thumbnails(raw_batch_items)
+        raise
+    if indexing_state_manager.is_run_cancelled(run_id):
+        _cleanup_uncommitted_batch_thumbnails(raw_batch_items)
+
+
 async def _process_indexing_chunk(
     chunk_files: list[str],
     semaphore: asyncio.Semaphore,
     total_files: int,
     counter: list[int],
     run_id: Optional[int],
-) -> None:
+) -> _ChunkRunStats:
     """Processes a single chunk of files concurrently and commits the batch atomically."""
     tasks = [
         asyncio.create_task(
@@ -460,18 +579,20 @@ async def _process_indexing_chunk(
         for file_path in chunk_files
     ]
     try:
-        chunk_results = await asyncio.gather(*tasks)
+        chunk_outcomes = await asyncio.gather(*tasks)
     except BaseException:
         await _cancel_pending_chunk_tasks(tasks)
+        _cleanup_completed_task_thumbnails(tasks)
         raise
 
-    if indexing_state_manager.is_run_cancelled(run_id):
-        return
+    chunk_stats = _ChunkRunStats()
+    chunk_results: list[Any] = []
+    for file_result, error_detail in chunk_outcomes:
+        chunk_results.append(file_result)
+        chunk_stats.record_file_outcome(file_result, error_detail)
 
-    raw_batch_items = [item for item in chunk_results if isinstance(item, dict)]
-    if raw_batch_items:
-        batch_items = _deduplicate_batch_items(raw_batch_items)
-        await asyncio.to_thread(_commit_batch_with_retry, batch_items, run_id=run_id)
+    await _commit_chunk_or_cleanup(chunk_results, run_id)
+    return chunk_stats
 
 
 def _finalize_indexing_status(
@@ -523,18 +644,28 @@ async def _prepare_and_scan_for_run(
     return files
 
 
-async def _execute_indexing_chunks(files: list[str], active_run_id: int) -> None:
-    """Executes chunked concurrent file indexing with pause checks between chunks."""
+async def _execute_indexing_chunks(files: list[str], active_run_id: int) -> Optional[str]:
+    """Executes chunked concurrent file indexing and returns an error when all files fail."""
     semaphore = asyncio.Semaphore(4)
     counter = [0]
     chunk_size = 100
     total_files = len(files)
+    run_stats = _ChunkRunStats()
     for start_idx in range(0, total_files, chunk_size):
         if not await _wait_if_paused(active_run_id):
             break
         chunk_files = files[start_idx : start_idx + chunk_size]
-        await _process_indexing_chunk(chunk_files, semaphore, total_files, counter, active_run_id)
+        chunk_stats = await _process_indexing_chunk(
+            chunk_files, semaphore, total_files, counter, active_run_id
+        )
+        run_stats.merge(chunk_stats)
         await asyncio.sleep(0.01)
+
+    if indexing_state_manager.is_run_cancelled(active_run_id):
+        return None
+    if run_stats.error_count > 0 and run_stats.non_error_count == 0:
+        return _format_all_failed_error(run_stats.error_count, run_stats.last_error_message)
+    return None
 
 
 async def run_indexing_background(folder_paths: list[str], run_id: Optional[int] = None) -> None:
@@ -550,7 +681,7 @@ async def run_indexing_background(folder_paths: list[str], run_id: Optional[int]
     try:
         files = await _prepare_and_scan_for_run(folder_paths, active_run_id)
         if files:
-            await _execute_indexing_chunks(files, active_run_id)
+            error_message = await _execute_indexing_chunks(files, active_run_id)
     except Exception as exc:
         error_message = _normalize_indexing_error(exc)
         logger.error("[Indexer] Background task error: %s", error_message, exc_info=True)
