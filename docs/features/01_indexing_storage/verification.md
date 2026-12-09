@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-22~24 OPEN)`
-- **인수 조건 통과율**: `24 / 30 (80%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-23~24 OPEN)`
+- **인수 조건 통과율**: `25 / 30 (83%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -72,7 +72,7 @@
 | `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_backend_hardening.py :: test_tc_idx_25`](../../../backend/tests/test_backend_hardening.py#L3571-L3738) |
 | `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `PASS (Fixed in DEFECT-20)` | [`test_backend_hardening.py :: test_tc_idx_26`](../../../backend/tests/test_backend_hardening.py#L3770-L3962) |
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `PASS (Fixed in DEFECT-21)` | [`test_backend_hardening.py :: test_tc_idx_27`](../../../backend/tests/test_backend_hardening.py#L3965-L4192) |
-| `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `FAIL (DEFECT-22)` | P1 High |
+| `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `PASS (Fixed in DEFECT-22)` | [`test_backend_hardening.py :: test_tc_idx_28`](../../../backend/tests/test_backend_hardening.py#L4184-L4307) |
 | `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `FAIL (DEFECT-23)` | P1 High |
 | `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `FAIL (DEFECT-24)` | P2 Medium-High |
 
@@ -160,11 +160,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k "tc_idx_27 or tc_idx_16 or tc_idx_14" -q` (`6 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`229 passed`)
 
 ### [DEFECT-22] `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 무검증으로 CWD 오등록 및 삭제 불가 레코드 삽입
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Data Corruption / Boundary Validation Gap`)
-- **위치**: [`indexing.py`](../../../backend/app/api/indexing.py#L15-L49)
-- **원인 및 실증**: `start([''])` → CWD 등록(`202`), `start(['relative_folder'])`/`\x00` 포함 경로가 `indexed_folders`에 삽입되어 `DELETE /api/folders`에서 `400`으로 삭제 불가 상태가 됨을 실증.
-- **수정 방향**: `try_start_indexing` 전 공백/`\x00`/상대경로/비디렉터리 경로 `400 Bad Request` 거부.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`path.py :: validate_index_folder_path`](../../../backend/app/utils/path.py#L129-L143), [`indexing.py :: _validate_and_normalize_folder_paths, _register_indexed_folders, start_indexing, sync_database`](../../../backend/app/api/indexing.py#L19-L88)
+  - **원인 및 조치**: `utils/path.py`에 `validate_index_folder_path`를 신설해 공백/빈 문자열, `\x00` NUL 바이트, 상대 경로, `.`/`..` 트래버설 세그먼트, 미존재 경로, 일반 파일 및 끊긴/파일 심볼릭 링크를 `ValueError`로 차단하고, 유효 디렉터리 및 유효 리프 심볼릭 링크 디렉터리(`GOTCHA-06`)는 `resolve_path_without_leaf_symlink` + NFC 정규화(`os.path.isdir` 모킹 호환 유지)로 처리함. `api/indexing.py` `start_indexing`에서 `try_start_indexing_run()` 호출 전 `_validate_and_normalize_folder_paths`로 전체 `folder_paths`를 선검증·중복 제거하여 무효 입력 시 런 선점·DB 삽입 없이 `400 Bad Request`를 반환하도록 교정하고, `sync_database`도 `resolve_path_without_leaf_symlink`로 정규화를 일원화함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_28 -q` (`1 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`230 passed`)
 
 ### [DEFECT-23] 폴더 삭제 시 `critique_status_manager`·React Query(`['critiques']`/`['photoDetail']`)·Zustand 선택/중첩 `selectedFolder` 좀비 잔존
 - **현재 상태**: 🟡 OPEN
