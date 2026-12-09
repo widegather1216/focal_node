@@ -1,7 +1,7 @@
 ---
 domain: 01_indexing_storage
 title: Indexing Pipeline, Storage & RAW Media
-status: debugging
+status: implementing
 depends_on: [00_core_foundation]
 exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, IndexingPipeline, MediaStreamingAPI]
 ---
@@ -10,9 +10,9 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 # 💾 [01_indexing_storage] Indexing Pipeline, Storage & RAW Media
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🛠️ Implementing (0/4)`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `26/30 (87%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `27/30 (90%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,10 +46,8 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-23 (P1) 해결 및 TC-IDX-29 회귀 검증 통과`
-- **해결 내역 (`DEFECT-23`, `🟢 RESOLVED`)**:
-  - [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L132) `_clear_critique_statuses`·`cleanup_deleted_photo_artifacts`·`purge_photo_records_batch`·`delete_photo_atomic_sync` 및 [`critique_status.py`](../../../backend/app/services/critique_status.py#L259-L287) `_reset_locked`·`clear` 적용으로 SQLite 커밋 이후 삭제 대상 `photo_ids`의 인메모리 비평 상태를 초기화해 재인덱싱 후 구 비평 부활을 차단함. 프론트엔드 [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts)·[`useAppStore.ts`](../../../src/store/useAppStore.ts#L293-L304)·[`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L132-L143) 연동으로 `['photoDetail']` 제거, `['critiques']`·`['photos']`·`['analyticsStats']` 무효화, Zustand 선택/뷰어 상태 및 디렉터리 경계 기반 중첩 `selectedFolder` 정리를 완료함 (`pytest` `231 passed`, `node --test tests/frontend/*.test.mjs` `65 passed`, `npx tsc --noEmit && npm run build` `PASS`).
-- **미해결 결함 (`DEFECT-24`, `🟡 OPEN`)**:
-  - `DEFECT-24` (`P2`): [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287)·[`folder_manager.py`](../../../backend/app/services/folder_manager.py#L134-L176) 중복 해시 덮어쓰기 잔존 및 `GOTCHA-06` 위반.
+- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-30 회귀 검증 통과`
+- **해결 내역 (`DEFECT-24`, `🟢 RESOLVED`)**:
+  - [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L244-L335) `_cleanup_superseded_photo`·`_resolve_hash_conflict`·`index_single_file_sync`에 `superseded_image_id != image_id` 원자적 정리를 추가해 중복 해시 덮어쓰기 시 구 `OLD_HASH_A`의 SQLite/ChromaDB/썸네일/비평 상태를 커밋 후 일괄 정리하고 타겟 레코드(`HASH_B`)와 커밋 실패 롤백을 보존함. [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L132-L171) `normalize_path_for_comparison`·`to_folder_prefix_pair`·`belongs_to_any_folder`를 [`utils/path.py`](../../../backend/app/utils/path.py#L10-L39) `normalize_path_preserving_leaf_symlink`·`to_slash_bounded_prefix` 기반으로 통일해 `GOTCHA-06` 리프 심볼릭 링크 경계를 복구함 (`TC-IDX-30` 2종 포함 `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` `233 passed`).
 - **다음 세션 포커스 및 추천 프롬프트**:
-  - `DEFECT-24` 해결 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-24 티켓 해결해줘"` (전체 `DEFECT-01~23` & `REFACTOR-01~02` 해결 내역은 [`verification.md`](./verification.md) 참조).
+  - `DEFECT-01~24` & `REFACTOR-01~02` 전수 해결 완료 (`0 / 0` open). Active Iteration 개발 재개: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"` (전체 해결 내역은 [`verification.md`](./verification.md) 참조).

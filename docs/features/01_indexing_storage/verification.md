@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-24 OPEN)`
-- **인수 조건 통과율**: `26 / 30 (87%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🛠️ Implementing (DEFECT-01~24 전수 해결)`
+- **인수 조건 통과율**: `27 / 30 (90%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -74,7 +74,7 @@
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `PASS (Fixed in DEFECT-21)` | [`test_backend_hardening.py :: test_tc_idx_27`](../../../backend/tests/test_backend_hardening.py#L3965-L4192) |
 | `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `PASS (Fixed in DEFECT-22)` | [`test_backend_hardening.py :: test_tc_idx_28`](../../../backend/tests/test_backend_hardening.py#L4184-L4307) |
 | `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `PASS (Fixed in DEFECT-23)` | [`test_backend_hardening.py :: test_tc_idx_29`](../../../backend/tests/test_backend_hardening.py#L4309-L4446) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs) |
-| `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `FAIL (DEFECT-24)` | P2 Medium-High |
+| `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `PASS (Fixed in DEFECT-24)` | [`test_backend_hardening.py :: test_tc_idx_30`](../../../backend/tests/test_backend_hardening.py#L4449-L4722) |
 
 ---
 
@@ -174,11 +174,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`231 passed`), `node --test tests/frontend/*.test.mjs` (`65 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-24] 중복 해시 덮어쓰기 시 구 레코드 영구 잔존 및 `belongs_to_any_folder`의 `GOTCHA-06` 위반
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟡 P2 Medium-High (`Multi-Store Data Drift / Zombie Record`)
-- **위치**: [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L91-L130)
-- **원인 및 실증**: 기존 파일이 다른 기존 해시와 동일 바이트로 덮어써질 때 `skipped_duplicate_hash` 분기가 구 `OLD_HASH_A` 레코드를 정리하지 않고 잔존시키며, `belongs_to_any_folder`가 `os.path.realpath`를 사용해 미등록 폴더의 리프 심볼릭 링크를 좀비 GC에서 누락함을 실증.
-- **수정 방향**: `existing_or_superseded_id != image_id`인 경우 구 레코드 원자적 정리, `folder_manager` 비교를 `utils/path.py`로 통일.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`indexing_service.py :: _cleanup_superseded_photo, _resolve_hash_conflict, index_single_file_sync`](../../../backend/app/services/indexing_service.py#L244-L335), [`folder_manager.py :: normalize_path_for_comparison, to_folder_prefix_pair, _matches_folder_prefix, belongs_to_any_folder`](../../../backend/app/services/folder_manager.py#L132-L171)
+  - **원인 및 조치**: `_resolve_hash_conflict`에 `superseded_image_id` 인자와 `_cleanup_superseded_photo`를 추가해 수정된 파일의 새 해시가 타 경로 기존 레코드(`HASH_B`)와 충돌해 `"skipped_duplicate_hash"`로 분기될 때 `superseded_image_id != image_id`인 구 `OLD_HASH_A`를 `purge_photo_records_batch(..., commit=True)`로 SQLite 커밋 선행 확정 후 ChromaDB·썸네일·비평 상태까지 원자적으로 정리(커밋 실패 시 롤백 및 아티팩트 보존, 타겟 `HASH_B` 비침범)하도록 교정함. 또한 `folder_manager.py`의 `normalize_path_for_comparison`·`to_folder_prefix_pair`·`belongs_to_any_folder`가 `os.path.realpath` 대신 `utils/path.py`의 `normalize_path_preserving_leaf_symlink`·`to_slash_bounded_prefix` 및 디렉터리(`parent_dir`, `os.path.dirname(file_path)`) 경계 비교를 사용하도록 일원화해 `GOTCHA-06` 리프 심볼릭 링크 비확장 규약을 복구함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_30 -v` (`2 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`233 passed`)
 
 ---
 
