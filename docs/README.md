@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-01` P1 Resolved)
+> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-02` P1 Resolved · 전 도메인 미해결 결함 `0 / 0` 달성)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(P1 `DEFECT-02` 해결 대기)*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-02)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-01` (P1) 해결 완료 (`photo_repository.py` `_aggregate_field_stats`에 `positive_only=True`·`count_expr.desc(), column.asc()` 선행 `LIMIT 15` 추출 후 `asc=True` Python 오름차순 정렬을 적용하고, `image.py` `_parse_positive_ratio`·`_parse_positive_int` 및 `math.isfinite()`/`bool` 가드로 `<= 0`·비유한 EXIF 유입을 차단했으며, `analyticsKpi.ts` `selectMostUsedAperture`·`formatMostUsedApertureLabel`과 `AnalyticsKpiGrid.tsx` 연동을 통해 최다 빈도 조리개 최빈값 표기를 교정함; `TC-UI-05` 포함 `pytest` `236 passed`, `node --test` `76 passed`, `tsc && vite build` `PASS`)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0`)*
+- **현재 단계 (Stage)**: `🛠️ Implementing (04_studio_ui_analytics Step 3~4)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-02` (P1) 해결 완료 (`activePhotoList.ts`에서 `useAppStore` 직접 의존성을 제거하고 `getPrioritizedQueryEntries`로 `findAll({ queryKey, type: 'active' })`·`isActive()` 활성 쿼리 최우선 선택, `getObserversCount() > 0` 관측 쿼리 차순위, settled 빈 결과 시 비활성 캐시 폴백 차단 및 언마운트 시 캐시 폴백을 적용함. `photoDetailKeyboard.ts`를 신설해 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`resolveDetailKeyboardAction`을 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동해 `CritiqueDocumentModal`(`critiqueDocumentPhotoId`)·`ModelDownloadModal`·`aria-modal` 활성 시 `Escape`/`Arrow` 가로채기를 차단함; `TC-UI-06` 포함 `node --test tests/frontend/*.test.mjs` `81 passed`, `npx tsc --noEmit && npm run build` `PASS`, 전 5개 도메인 Open `D/R` `0 / 0` 달성)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인의 DEFECT-02 티켓 해결해줘"` *(비활성 캐시 오선택 탐색 고장 및 `CritiqueDocumentModal` 활성 시 `Escape`/`Arrow` 키 가로채기 차단)*
+  > `"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"` *(통계 차트 클릭 갤러리 드릴다운 `applyAnalyticsDrilldown` 구현 및 `GearDonutCharts`/`ExifBarCharts` 연동)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `16/21 (76%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `4/6 (67%)` | `1 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-01 (P1) 해결 및 TC-UI-0... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `5/6 (83%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-02 (P1) 해결 및 TC-UI-0... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-09]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-02` (P1) 해결 완료 (`src/utils/activePhotoList.ts`에서 `useAppStore` 직접 의존성을 제거하고 `getPrioritizedQueryEntries`를 신설해 `findAll({ queryKey, type: 'active' })`·`isActive()` 활성 쿼리를 최우선 선택, settled 빈 결과 시 비활성 캐시 폴백 차단, `getObserversCount() > 0` 차순위 및 언마운트 시 캐시 폴백을 `['critiques']`·`['photos']`에 공통 적용함. `src/utils/photoDetailKeyboard.ts`를 신설해 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`hasDomModalDialogOpen`·`resolveDetailKeyboardAction`을 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동하여 `CritiqueDocumentModal`(`critiqueDocumentPhotoId !== null`)·`ModelDownloadModal`·`ScoringGuideModal`(`aria-modal`) 활성 시 `Escape`/`ArrowLeft`/`ArrowRight` 가로채기를 차단함; `TC-UI-06` 포함 `node --test tests/frontend/*.test.mjs` `81 passed`, `npx tsc --noEmit && npm run build` `PASS`, `04_studio_ui_analytics` `implementing` 복귀 및 전 도메인 Open `D/R` `0 / 0` 달성).
 
 - **`[2026-12-09]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-01` (P1) 해결 완료 (`backend/app/repositories/photo_repository.py` `_aggregate_field_stats`에 `positive_only=True`·`count_expr.desc(), column.asc()` 선행 `LIMIT 15` 후 `asc=True` Python 정렬을 적용하고 `_format_focal_length_label`/`_format_aperture_label`로 분리했으며, `backend/app/utils/image.py`에 `_parse_positive_ratio`·`_parse_positive_int` 및 `math.isfinite()`/`bool` 가드를 추가해 `<= 0`·`NaN`/`Inf` EXIF(`f_number`, `focal_length`, `focal_length_35mm`, `iso`) 유입을 차단함. 프론트엔드는 `src/utils/analyticsKpi.ts`(`selectMostUsedAperture`·`formatMostUsedApertureLabel`)를 신설하고 `AnalyticsKpiGrid.tsx`에 연동해 오름차순 `apertures` 배열에서도 최다 빈도 조리개를 정확히 표시하도록 교정함; `TC-UI-05` 포함 `pytest` `236 passed`, `node --test` `76 passed`, `npx tsc --noEmit && npm run build` `PASS`).
 

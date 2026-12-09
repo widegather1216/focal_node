@@ -46,10 +46,13 @@ flowchart TD
   - `[기존]` [`api.ts`](../../../src/services/api.ts): 강타입 FastAPI HTTP 클라이언트
   - `[수정]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): `activeTab`, `selectedPhotoId` 및 `applyAnalyticsDrilldown` 액션 추가
   - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 유틸리티
-  - `[신설]` [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts): 최다 활용 조리개(`selectMostUsedAperture` / `formatMostUsedApertureLabel`) 계산 유틸리티
+  - `[수정]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성(`type: 'active'` / `isActive()`)·관측(`getObserversCount()`) 우선 사진/비평 목록 및 인접 ID 탐색 유틸리티
+  - `[신설]` [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts): `DetailPanel`/`FullscreenViewer` 키보드 가드(`CritiqueDocumentModal`·`ModelDownloadModal`·`aria-modal` 차단) 및 액션 결정 유틸리티
+  - `[기존]` [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts): 최다 활용 조리개(`selectMostUsedAperture` / `formatMostUsedApertureLabel`) 계산 유틸리티
   - `[기존]` [`formatters.ts`](../../../src/utils/formatters.ts): 파일 크기, 날짜, 시간 포맷팅 유틸리티
   - `[기존]` [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts): 장비 통계 TanStack Query 훅
-  - `[기존]` [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts): 풀스크린 줌/패닝/키보드 네비게이션 제어 훅
+  - `[수정]` [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts): 풀스크린 줌/패닝/키보드 네비게이션 및 모달 오버레이 가드 제어 훅
+  - `[수정]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 데이터/메타데이터/키보드 탐색 제어 훅
   - `[기존]` [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts): 즐겨찾기 낙관적 업데이트 뮤테이션 훅
   - `[기존]` [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): 반응형 가상화 그리드 계산 및 무한 스크롤
   - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너

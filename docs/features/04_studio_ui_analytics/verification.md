@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-02 OPEN)`
-- **인수 조건 통과율**: `4 / 6 (67%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🛠️ Implementing (0 Open Tickets)`
+- **인수 조건 통과율**: `5 / 6 (83%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -40,7 +40,7 @@
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
 | `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `⏳ Pending` | `[To-Be]` |
 | `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
-| `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `FAIL (DEFECT-02)` | P1 High |
+| `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `PASS (Fixed in DEFECT-02)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
 
 ---
 
@@ -54,11 +54,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`236 passed`), `node --test tests/frontend/*.test.mjs` (`76 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-02] `getActivePhotoList` 비활성 캐시 오선택 탐색 고장 및 `CritiqueDocumentModal` 활성 시 `usePhotoDetail` 전역 키 가로채기
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`State Desync / Global Event Collision`)
-- **위치**: [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts#L36-L80), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L103-L131)
-- **원인 및 실증**: `getActivePhotoList`가 비활성 캐시까지 순회해 더 큰 `dataUpdatedAt`을 오선택하므로 폴더 복귀/느린 응답 도착 시 `findIndex === -1`(`indexOf_A1: -1` 실증)으로 이전/다음 탐색이 고장나며, `usePhotoDetail` `keydown` 리스너가 `critiqueDocumentPhotoId` 활성 여부를 검사하지 않아 모달 열람 중 `Escape`/`Arrow`를 가로챔.
-- **수정 방향**: `queryClient.getQueryCache().findAll({ queryKey, type: 'active' })`로 활성 쿼리만 우선 조회하고, `usePhotoDetail.ts` 가드에 `critiqueDocumentPhotoId` 검사 추가.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`activePhotoList.ts :: getPrioritizedQueryEntries`](../../../src/utils/activePhotoList.ts#L84-L110), [`photoDetailKeyboard.ts :: resolveDetailKeyboardAction`](../../../src/utils/photoDetailKeyboard.ts#L76-L99), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L109-L130), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L19-L80)
+  - **원인 및 조치**: `activePhotoList.ts`에서 `useAppStore` 직접 임포트를 제거하고 `getPrioritizedQueryEntries`를 신설해 `queryClient.getQueryCache().findAll({ queryKey, type: 'active' })` + `isActive()` 활성 쿼리를 최우선 선택하고(`entries` 또는 settled `data !== undefined` 시 비활성 캐시 폴백 차단), `getObserversCount() > 0` 관측 쿼리를 차순위로 두며 언마운트/비관측 상태에서만 비어 있지 않은 캐시로 폴백하도록 교정함(`['critiques']`/`['photos']` 공통 적용). 또한 `photoDetailKeyboard.ts`에 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`canHandlePhotoDetailKeyboardEvent`·`resolveDetailKeyboardAction`을 신설하고 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동해 `critiqueDocumentPhotoId !== null`·`isDownloadingModel`·`[role="dialog"][aria-modal="true"]`·`defaultPrevented` 시 `Escape`/`ArrowLeft`/`ArrowRight` 가로채기를 차단함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`81 passed`, `TC-UI-06.1~06.5` 포함), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ---
 
