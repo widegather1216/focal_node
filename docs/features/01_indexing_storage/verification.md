@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-19~24 OPEN)`
-- **인수 조건 통과율**: `21 / 30 (70%)`
-- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-20~24 OPEN)`
+- **인수 조건 통과율**: `22 / 30 (73%)`
+- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -69,7 +69,7 @@
 | `TC-IDX-22` | Boundary | 내보내기 중 전체 선택 해제 시 피드백 누수 차단 (요청 abort 및 이전 배너 잔류 차단) | `-` | `PASS` | Fixed in `DEFECT-16` |
 | `TC-IDX-23` | Boundary | 초장축 세로 파노라마 썸네일 JPEG 65,500px 상한 방어 (`10x5000`/`100x20000` `OSError` 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-17` |
 | `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_backend_hardening.py :: test_tc_idx_24`](../../../backend/tests/test_backend_hardening.py#L3376-L3571) |
-| `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `FAIL (DEFECT-19)` | P1 High |
+| `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_backend_hardening.py :: test_tc_idx_25`](../../../backend/tests/test_backend_hardening.py#L3571-L3738) |
 | `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `FAIL (DEFECT-20)` | P1 High |
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `FAIL (DEFECT-21)` | P1 High |
 | `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `FAIL (DEFECT-22)` | P1 High |
@@ -139,11 +139,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_24` & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests` (`226 passed`)
 
 ### [DEFECT-19] 백그라운드 인덱싱 파일 전량 실패 시 거짓 완료(`status="idle"`, `indexing-completed`) 위장 및 썸네일 고아 잔존
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Silent Degradation / False Success`)
-- **위치**: [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L264-L301), [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L448-L493), [`pipeline.py`](../../../backend/app/services/pipeline.py#L33-L90)
-- **원인 및 실증**: 2/2 파일이 `RuntimeError`로 실패해도 `_process_indexing_chunk`가 `"error"` 항목을 폐기해 `error_message=None, status='idle'`, `Background indexing completed` 출력 및 `ThumbnailStep` 고아 썸네일 잔존 실증.
-- **수정 방향**: 청크 실패 건수/마지막 오류를 누적해 성공 없이 전량 실패 시 `status="error"` 전파, `AIInferenceStep` 실패 시 신규 썸네일 정리.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`pipeline.py :: ThumbnailStep, IndexingPipeline.run`](../../../backend/app/services/pipeline.py#L62-L182), [`indexing_service.py :: _ChunkRunStats, _process_indexing_chunk, _execute_indexing_chunks`](../../../backend/app/services/indexing_service.py#L442-L689)
+  - **원인 및 조치**: `_ChunkRunStats`와 `_LAST_FILE_ERROR_CTX`를 도입해 런 전체의 성공/스킵 건수 대 실패 건수 및 단일 라인 오류 메시지를 집계하고, 성공/스킵 없이 전량 실패 시(`error_count > 0 and non_error_count == 0`, 미취소) `status="error"`와 `[Indexer] Background indexing failed [run=...]`을 전파하도록 교정함. 또한 `PipelineContext.created_thumbnail_path`로 해당 실행이 신규 생성한 썸네일만 추적하여 `AIInferenceStep`·후속 단계 실패/취소 및 미커밋 청크 중단·배치 커밋 실패 시 고아 썸네일을 즉시 정리(기존 썸네일은 보존)함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_25` & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`227 passed`)
 
 ### [DEFECT-20] 멀티 스토어 비원자적 삭제: SQLite `commit()` 전 ChromaDB·썸네일 선삭제 및 보상 롤백 누락
 - **현재 상태**: 🟡 OPEN
