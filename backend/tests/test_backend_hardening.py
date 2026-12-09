@@ -4181,12 +4181,129 @@ def test_tc_idx_27_export_security_symlink_and_destination_validation(
         os.rmdir(tmp_subdir)
 
 
+def test_tc_idx_28_start_indexing_path_validation(client, db_session, tmp_path, monkeypatch):
+    """
+    TC-IDX-28 (DEFECT-22):
+    Verifies POST /api/index/start strictly validates and normalizes all folder_paths
+    BEFORE calling try_start_indexing_run(), rejecting empty lists, empty/whitespace
+    strings, NUL bytes, relative/traversal paths, nonexistent paths, regular files,
+    and dangling/file symlinks with 400 Bad Request, while accepting valid directories,
+    valid symlinked directories (GOTCHA-06), and mocked os.path.isdir paths.
+    """
+    from unittest.mock import MagicMock
+    import api.indexing as indexing_api
+    from services.indexing_state import indexing_state_manager
 
+    indexing_state_manager.reset_status()
+    initial_run_id = indexing_state_manager.current_run_id
 
+    valid_dir = tmp_path / "valid_photos"
+    valid_dir.mkdir()
+    outside_dir = tmp_path / "outside_dir"
+    outside_dir.mkdir()
+    regular_file = tmp_path / "not_a_dir.jpg"
+    regular_file.write_bytes(b"jpeg")
 
+    dangling_link = tmp_path / "dangling_link"
+    os.symlink(str(tmp_path / "missing_target"), str(dangling_link))
+    file_link = tmp_path / "file_link"
+    os.symlink(str(regular_file), str(file_link))
+    dir_link = tmp_path / "symlink_photos"
+    os.symlink(str(valid_dir), str(dir_link))
 
+    bg_spy = MagicMock()
+    monkeypatch.setattr(indexing_api, "run_indexing_background", bg_spy)
 
+    start_calls = []
+    orig_try_start = indexing_state_manager.try_start_indexing_run
 
+    def spy_try_start():
+        start_calls.append(True)
+        return orig_try_start()
+
+    monkeypatch.setattr(indexing_state_manager, "try_start_indexing_run", spy_try_start)
+
+    invalid_payloads = [
+        [],
+        [""],
+        ["   "],
+        ["\t\n"],
+        ["relative_folder"],
+        ["./relative_folder"],
+        ["../relative_folder"],
+        ["."],
+        [".."],
+        [str(valid_dir) + "\x00evil"],
+        ["bad\x00path"],
+        [str(tmp_path / "nonexistent_folder")],
+        [str(regular_file)],
+        [str(dangling_link)],
+        [str(file_link)],
+        [f"{valid_dir}/../outside_dir"],
+        [f"{valid_dir}/."],
+        [str(valid_dir), ""],
+        [str(valid_dir), "relative_folder"],
+        [str(valid_dir), str(regular_file)],
+    ]
+
+    for bad_paths in invalid_payloads:
+        resp = client.post("/api/index/start", json={"folder_paths": bad_paths})
+        assert resp.status_code == 400, f"Expected 400 for {bad_paths!r}, got {resp.status_code}: {resp.text}"
+        assert indexing_state_manager.status == "idle"
+        assert indexing_state_manager.current_run_id == initial_run_id
+        assert db_session.query(models.IndexedFolder).count() == 0
+
+    assert start_calls == [], f"try_start_indexing_run must not be called on invalid payloads, got {len(start_calls)} calls"
+    assert bg_spy.call_count == 0
+
+    # 1. Valid directory with trailing slash and duplicate entry deduplicates cleanly
+    valid_resp = client.post(
+        "/api/index/start",
+        json={"folder_paths": [str(valid_dir), str(valid_dir) + "/"]},
+    )
+    assert valid_resp.status_code == 202
+    assert len(start_calls) == 1
+    assert bg_spy.call_count == 1
+    scheduled_paths = bg_spy.call_args.args[0]
+    assert scheduled_paths == [os.path.realpath(str(valid_dir))]
+    assert db_session.query(models.IndexedFolder).count() == 1
+    indexing_state_manager.reset_status()
+
+    # 2. Valid symlinked directory (GOTCHA-06): accepted without expanding leaf symlink & deletable
+    bg_spy.reset_mock()
+    link_resp = client.post("/api/index/start", json={"folder_paths": [str(dir_link) + "/"]})
+    assert link_resp.status_code == 202
+    assert bg_spy.call_count == 1
+    expected_link_path = os.path.join(os.path.realpath(str(tmp_path)), "symlink_photos")
+    assert bg_spy.call_args.args[0] == [expected_link_path]
+    indexing_state_manager.reset_status()
+
+    del_link_resp = client.delete("/api/folders", params={"path": str(dir_link)})
+    assert del_link_resp.status_code == 200
+
+    # 3. Mocked os.path.isdir compatibility for synthetic paths
+    bg_spy.reset_mock()
+    synthetic_path = "/synthetic_mocked_photos/album"
+    orig_isdir = os.path.isdir
+    with monkeypatch.context() as scoped_patch:
+        scoped_patch.setattr(
+            os.path,
+            "isdir",
+            lambda candidate: candidate == synthetic_path or orig_isdir(candidate),
+        )
+        mock_resp = client.post("/api/index/start", json={"folder_paths": [synthetic_path]})
+    assert mock_resp.status_code == 202
+    assert bg_spy.call_args.args[0] == [synthetic_path]
+    indexing_state_manager.reset_status()
+
+    # 4. Invalid path while already processing still fails validation before try_start_indexing_run
+    calls_before_active_check = len(start_calls)
+    assert indexing_state_manager.try_start_indexing_run() is not None
+    active_invalid_resp = client.post("/api/index/start", json={"folder_paths": [""]})
+    assert active_invalid_resp.status_code == 400
+    assert "non-empty" in active_invalid_resp.json()["detail"]
+    assert len(start_calls) == calls_before_active_check + 1
+    indexing_state_manager.reset_status()
 
 
 

@@ -124,3 +124,20 @@ def sanitize_export_filename(raw_file_name: str) -> str:
     if base_name in ("", ".", "..") or base_name != raw_file_name:
         raise ValueError("Invalid export file name")
     return base_name
+
+
+def validate_index_folder_path(folder_path: str) -> str:
+    """Validates and normalizes an indexing folder path while preserving leaf symlinks."""
+    if not isinstance(folder_path, str) or not folder_path.strip():
+        raise ValueError("Folder path must be a non-empty path.")
+    if "\x00" in folder_path:
+        raise ValueError("Folder path must not contain null bytes.")
+    if not os.path.isabs(folder_path):
+        raise ValueError(f"Folder path must be an absolute path: {folder_path}")
+    if _has_traversal_segments(folder_path):
+        raise ValueError(f"Folder path must not contain relative traversal segments: {folder_path}")
+
+    resolved_path = resolve_path_without_leaf_symlink(folder_path)
+    if not os.path.isdir(resolved_path) and not os.path.isdir(folder_path):
+        raise ValueError(f"Folder path does not exist or is not a directory: {folder_path}")
+    return unicodedata.normalize("NFC", resolved_path)
