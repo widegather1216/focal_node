@@ -12,7 +12,7 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `25/30 (83%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `26/30 (87%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -28,7 +28,7 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 
 ### ✅ Current Baseline (As-Is 기구현 완료)
 - [x] 로컬 폴더 등록/삭제 및 SHA-256 원자적 해싱
-  - 📂 구현: [`indexing.py`](../../../backend/app/api/indexing.py), [`folders.py`](../../../backend/app/api/folders.py), [`indexing_service.py`](../../../backend/app/services/indexing_service.py), [`folder_manager.py`](../../../backend/app/services/folder_manager.py) | 🧪 테스트: [`test_api_indexing.py`](../../../backend/tests/test_api_indexing.py), [`test_api_folders.py`](../../../backend/tests/test_api_folders.py) (`PASS`)
+  - 📂 구현: [`indexing.py`](../../../backend/app/api/indexing.py), [`folders.py`](../../../backend/app/api/folders.py), [`indexing_service.py`](../../../backend/app/services/indexing_service.py), [`folder_manager.py`](../../../backend/app/services/folder_manager.py), [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx), [`useAppStore.ts`](../../../src/store/useAppStore.ts) | 🧪 테스트: [`test_api_indexing.py`](../../../backend/tests/test_api_indexing.py), [`test_api_folders.py`](../../../backend/tests/test_api_folders.py), [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs) (`PASS`)
 - [x] EXIF 메타데이터 추출 및 360px sRGB JPEG 썸네일 디스크 캐싱
   - 📂 구현: [`image.py`](../../../backend/app/utils/image.py), [`photo.py`](../../../backend/app/services/photo.py), [`photo_reindex.py`](../../../backend/app/services/photo_reindex.py) | 🧪 테스트: [`test_api_photos.py`](../../../backend/tests/test_api_photos.py) (`PASS`)
 - [x] SigLIP 2 768차원 임베딩/제로샷 힌트 추출, Gemma 4 캡션/태그 생성 및 ChromaDB + SQLite WAL 보상 트랜잭션
@@ -46,11 +46,10 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-22 (P1) 해결 및 TC-IDX-28 회귀 검증 통과`
-- **해결 내역 (`DEFECT-22`, `🟢 RESOLVED`)**:
-  - [`path.py`](../../../backend/app/utils/path.py#L129-L143) `validate_index_folder_path` 및 [`indexing.py`](../../../backend/app/api/indexing.py#L19-L88) `_validate_and_normalize_folder_paths`·`_register_indexed_folders`·`start_indexing`·`sync_database` 적용으로 `try_start_indexing_run()` 선점 전 공백/`\x00`/상대·트래버설 경로/미존재·비디렉터리 경로를 `400 Bad Request`로 차단하고 리프 심볼릭 링크(`GOTCHA-06`)·`os.path.isdir` 모킹 호환을 보장하며 `TC-IDX-28` 추가 완료 (`HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` `230 passed`).
-- **미해결 결함 (`DEFECT-23~24`, `🟡 OPEN`)**:
-  - `DEFECT-23` (`P1`): [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71)·[`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L131-L137) 폴더 삭제 시 비평 캐시/Zustand/중첩 `selectedFolder` 좀비 잔존.
-  - `DEFECT-24` (`P2`): [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287)·[`folder_manager.py`](../../../backend/app/services/folder_manager.py#L91-L130) 중복 해시 덮어쓰기 잔존 및 `GOTCHA-06` 위반.
+- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-23 (P1) 해결 및 TC-IDX-29 회귀 검증 통과`
+- **해결 내역 (`DEFECT-23`, `🟢 RESOLVED`)**:
+  - [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L132) `_clear_critique_statuses`·`cleanup_deleted_photo_artifacts`·`purge_photo_records_batch`·`delete_photo_atomic_sync` 및 [`critique_status.py`](../../../backend/app/services/critique_status.py#L259-L287) `_reset_locked`·`clear` 적용으로 SQLite 커밋 이후 삭제 대상 `photo_ids`의 인메모리 비평 상태를 초기화해 재인덱싱 후 구 비평 부활을 차단함. 프론트엔드 [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts)·[`useAppStore.ts`](../../../src/store/useAppStore.ts#L293-L304)·[`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L132-L143) 연동으로 `['photoDetail']` 제거, `['critiques']`·`['photos']`·`['analyticsStats']` 무효화, Zustand 선택/뷰어 상태 및 디렉터리 경계 기반 중첩 `selectedFolder` 정리를 완료함 (`pytest` `231 passed`, `node --test tests/frontend/*.test.mjs` `65 passed`, `npx tsc --noEmit && npm run build` `PASS`).
+- **미해결 결함 (`DEFECT-24`, `🟡 OPEN`)**:
+  - `DEFECT-24` (`P2`): [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287)·[`folder_manager.py`](../../../backend/app/services/folder_manager.py#L134-L176) 중복 해시 덮어쓰기 잔존 및 `GOTCHA-06` 위반.
 - **다음 세션 포커스 및 추천 프롬프트**:
-  - `DEFECT-23~24` 순차 해결 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-23 티켓 해결해줘"` (전체 `DEFECT-01~22` & `REFACTOR-01~02` 해결 내역은 [`verification.md`](./verification.md) 참조).
+  - `DEFECT-24` 해결 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-24 티켓 해결해줘"` (전체 `DEFECT-01~23` & `REFACTOR-01~02` 해결 내역은 [`verification.md`](./verification.md) 참조).

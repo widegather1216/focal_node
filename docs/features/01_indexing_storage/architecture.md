@@ -60,6 +60,7 @@ flowchart LR
   - `[기존]` [`api.ts`](../../../src/services/api.ts): `exportPhotos` SSE 스트림 클라이언트 및 `AbortSignal` 지원
   - `[기존]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): `selectedPhotoIds` 원자적 선택/부분 해제(`deselectPhotoIds`) 상태 관리
   - `[기존]` [`exportStream.ts`](../../../src/utils/exportStream.ts): WHATWG SSE 청크 파서(`AbortSignal` 취소 방어), `ExportResult` 정규화 및 결과 판정 순수 유틸리티
+  - `[기존]` [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts): 폴더 삭제 시 디렉터리 경계 기반 중첩 `selectedFolder` 판별, Zustand 선택 정리 및 React Query 캐시 무효화/제거 유틸리티
   - `[기존]` [`photoExport.ts`](../../../src/utils/photoExport.ts): 내보내기 수명주기 컨트롤러(선택 해제 시 abort/세대 무효화, `partial` 피드백 보존)
   - `[기존]` [`photoFavorite.ts`](../../../src/utils/photoFavorite.ts): 즐겨찾기 토글 직렬화 큐, `['photos']`/`['photoDetail']` 양방향 캐시 동기화 및 롤백 오케스트레이터
   - `[기존]` [`photoReindex.ts`](../../../src/utils/photoReindex.ts): 사진별 재분석 상태 전이, React Query 캐시 동기화 및 사진 전환 격리 오케스트레이터

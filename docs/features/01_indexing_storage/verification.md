@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-23~24 OPEN)`
-- **인수 조건 통과율**: `25 / 30 (83%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-24 OPEN)`
+- **인수 조건 통과율**: `26 / 30 (87%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -73,7 +73,7 @@
 | `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `PASS (Fixed in DEFECT-20)` | [`test_backend_hardening.py :: test_tc_idx_26`](../../../backend/tests/test_backend_hardening.py#L3770-L3962) |
 | `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `PASS (Fixed in DEFECT-21)` | [`test_backend_hardening.py :: test_tc_idx_27`](../../../backend/tests/test_backend_hardening.py#L3965-L4192) |
 | `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `PASS (Fixed in DEFECT-22)` | [`test_backend_hardening.py :: test_tc_idx_28`](../../../backend/tests/test_backend_hardening.py#L4184-L4307) |
-| `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `FAIL (DEFECT-23)` | P1 High |
+| `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `PASS (Fixed in DEFECT-23)` | [`test_backend_hardening.py :: test_tc_idx_29`](../../../backend/tests/test_backend_hardening.py#L4309-L4446) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs) |
 | `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `FAIL (DEFECT-24)` | P2 Medium-High |
 
 ---
@@ -167,11 +167,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k test_tc_idx_28 -q` (`1 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`230 passed`)
 
 ### [DEFECT-23] 폴더 삭제 시 `critique_status_manager`·React Query(`['critiques']`/`['photoDetail']`)·Zustand 선택/중첩 `selectedFolder` 좀비 잔존
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Multi-Store Cache Pollution / Zombie State`)
-- **위치**: [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L131-L137), [`useAppStore.ts`](../../../src/store/useAppStore.ts#L210-L242)
-- **원인 및 실증**: 2-Lens 교차 실증(`MEM_STATUS_AFTER_FOLDER_DELETE_WITH_FK: completed`). 백엔드 폴더 삭제 시 인메모리 `critique_status_manager`를 비우지 않아 재인덱싱 후 구 비평이 부활하며, 프론트엔드 `FolderList`가 `['critiques']`/`['photoDetail']`/Zustand 선택 ID 및 하위 `selectedFolder`를 정리하지 않음.
-- **수정 방향**: 백엔드 삭제 대상 `photo_ids`에 `critique_status_manager.clear(pid)` 적용, 프론트엔드 `['critiques']`/`['photoDetail']`/선택 상태 및 하위 `selectedFolder` 정리.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`folder_manager.py :: _clear_critique_statuses, cleanup_deleted_photo_artifacts, purge_photo_records_batch, delete_photo_atomic_sync`](../../../backend/app/services/folder_manager.py#L56-L132), [`critique_status.py :: _reset_locked, clear`](../../../backend/app/services/critique_status.py#L259-L287), [`folderDeletion.ts :: isSameOrNestedFolderPath, applyFolderDeletionToStoreState, executeFolderRemoval`](../../../src/utils/folderDeletion.ts), [`useAppStore.ts :: removeFolder`](../../../src/store/useAppStore.ts#L293-L304), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L132-L143)
+  - **원인 및 조치**: 백엔드 `cleanup_deleted_photo_artifacts` 및 `delete_photo_atomic_sync`의 SQLite 커밋 이후 경로에 `_clear_critique_statuses`를 추가해 삭제된 모든 `photo_ids`의 인메모리 `critique_status_manager`를 초기화(미등록 ID 조기 반환으로 타 사진 활성 실행 보존)하고 `purge_photo_records_batch`에서 자식 테이블(`AIAnalysis`·`ImageMetadata`) 선삭제를 보강함. 프론트엔드는 `folderDeletion.ts`에 NFC·말단 슬래시·디렉터리 경계(`/a2` 오탐 차단) 기반 `isSameOrNestedFolderPath`와 `applyFolderDeletionToStoreState`·`executeFolderRemoval`을 분리해 `useAppStore.removeFolder`에서 `selectedPhotoId`·`selectedPhotoIds`·`isFullscreenOpen`·`fullscreenPhotoId`·`critiqueDocumentPhotoId` 및 하위 폴더 목록을 정리하고, `FolderList.tsx`가 중첩 `selectedFolder` 초기화와 `['photoDetail']` 제거 + `['photos']`·`['analyticsStats']`·`['critiques']` 무효화를 수행하도록 교정함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`231 passed`), `node --test tests/frontend/*.test.mjs` (`65 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-24] 중복 해시 덮어쓰기 시 구 레코드 영구 잔존 및 `belongs_to_any_folder`의 `GOTCHA-06` 위반
 - **현재 상태**: 🟡 OPEN

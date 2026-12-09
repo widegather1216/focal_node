@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `01_indexing_storage` `DEFECT-22` P1 Resolved)
+> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `01_indexing_storage` `DEFECT-23` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P1 High `DEFECT-23` 폴더 삭제 시 `critique_status_manager`·React Query·Zustand 선택/중첩 `selectedFolder` 정리)*
-- **현재 단계 (Stage)**: `🩹 Debugging (01_indexing_storage DEFECT-23)`
-- **직전 완료 작업**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) `DEFECT-22` (P1) 해결 완료 (`utils/path.py` `validate_index_folder_path` 신설 및 `api/indexing.py` `_validate_and_normalize_folder_paths`·`_register_indexed_folders`·`start_indexing`·`sync_database` 정비로 `try_start_indexing_run()` 선점 전 공백/`\x00`/상대·트래버설 경로/비디렉터리 경로 `400` 차단 및 `GOTCHA-06` 리프 심볼릭 링크 보존 적용; `TC-IDX-28` 포함 `pytest` `230 passed`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) ([Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md)) *(P2 Medium-High `DEFECT-24` 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` `GOTCHA-06` 통일)*
+- **현재 단계 (Stage)**: `🩹 Debugging (01_indexing_storage DEFECT-24)`
+- **직전 완료 작업**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) `DEFECT-23` (P1) 해결 완료 (`folder_manager.py` `_clear_critique_statuses`·`cleanup_deleted_photo_artifacts`·`purge_photo_records_batch`·`delete_photo_atomic_sync` 및 `critique_status.py` `_reset_locked`·`clear` 적용으로 커밋 후 인메모리 비평 상태 초기화 보장, `src/utils/folderDeletion.ts` 신설 및 `useAppStore.ts`·`FolderList.tsx` 연동으로 Zustand 선택/뷰어·중첩 `selectedFolder`·`['photoDetail']`/`['critiques']` 정리 완료; `TC-IDX-29` 포함 `pytest` `231 passed`, `node --test` `65 passed`, `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"01_indexing_storage 도메인의 DEFECT-23 티켓 해결해줘"` *(폴더 삭제 시 비평 상태·React Query·Zustand 선택/중첩 `selectedFolder` 정리)*
+  > `"01_indexing_storage 도메인의 DEFECT-24 티켓 해결해줘"` *(중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` `GOTCHA-06` 준수)*
 
 ---
 
@@ -22,7 +22,7 @@
 | 도메인 | 상태 | 구현 | QA | 티켓 (`🚨D/🧐R`) | 빠른 이동 | 최근 작업 요약 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
-| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `25/30 (83%)` | `2 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-22 (P1) 해결 및 TC-IDX-... |
+| [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `26/30 (87%)` | `1 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-23 (P1) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `14/21 (67%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록 |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-09]` `[systematic-debugger]` [`01_indexing_storage`]**: `DEFECT-23` (P1) 해결 완료 (`folder_manager.py`에 `_clear_critique_statuses`를 신설하고 `cleanup_deleted_photo_artifacts`·`delete_photo_atomic_sync`의 SQLite 커밋 확정 이후 경로에 연동해 삭제된 `photo_ids`의 인메모리 `critique_status_manager`를 초기화(미등록 ID 조기 반환 `clear`/`_reset_locked`로 타 사진 실행 보존)하고 `purge_photo_records_batch`의 자식 테이블 선삭제를 보강함. 프론트엔드는 `src/utils/folderDeletion.ts`를 신설해 NFC·말단 슬래시·디렉터리 경계(`/a2` 오탐 차단) 기반 `isSameOrNestedFolderPath`와 `applyFolderDeletionToStoreState`·`executeFolderRemoval`을 분리하고 `useAppStore.ts`·`FolderList.tsx`에 연동해 Zustand 선택/뷰어 상태, 중첩 `selectedFolder`, `['photoDetail']` 캐시 제거 및 `['photos']`·`['analyticsStats']`·`['critiques']` 무효화를 일원화함; `TC-IDX-29` 포함 `pytest` `231 passed`, `node --test` `65 passed`, `tsc && vite build` `PASS`).
 
 - **`[2026-12-09]` `[systematic-debugger]` [`01_indexing_storage`]**: `DEFECT-22` (P1) 해결 완료 (`utils/path.py`에 `validate_index_folder_path`를 신설해 공백/빈 문자열/`\x00`/상대 경로/`.`·`..` 트래버설/미존재 경로/일반 파일/끊긴·파일 심볼릭 링크를 차단하고 유효 디렉터리 및 리프 심볼릭 링크 디렉터리(`GOTCHA-06`)는 `resolve_path_without_leaf_symlink` + NFC 정규화(`os.path.isdir` 모킹 호환)로 정규화함. `api/indexing.py` `start_indexing`이 `try_start_indexing_run()` 호출 전 `_validate_and_normalize_folder_paths`로 선검증·중복 제거하여 런 선점/DB 삽입 없이 `400`을 반환하고, `sync_database`도 `resolve_path_without_leaf_symlink`를 사용하도록 통일함; `TC-IDX-28` 포함 `pytest` `230 passed`).
 
