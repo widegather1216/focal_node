@@ -12,7 +12,7 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `23/30 (77%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `24/30 (80%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,13 +46,12 @@ exposes: [PhotoRepository, VectorRepository, CompensatingTransactionManager, Ind
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-20 (P1) 해결 및 TC-IDX-26 회귀 검증 통과`
-- **해결 내역 (`DEFECT-20`, `🟢 RESOLVED`)**:
-  - [`atomic_transaction.py`](../../../backend/app/repositories/atomic_transaction.py#L62-L87) `CompensatingTransactionManager.delete_and_commit` 및 [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L349) `cleanup_deleted_photo_artifacts`·`purge_photo_records_batch`·`cleanup_zombie_records`·`execute_folder_deletion`을 SQLite `db.commit()` 확정 후 ChromaDB/썸네일 정리(후속 오류 격리 및 `OperationalError` 시 벡터/썸네일 100% 보존) 구조로 교정하고, `TC-IDX-26` 추가 및 삭제 순서 테스트 갱신 완료 (`HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` `228 passed`).
-- **미해결 결함 (`DEFECT-21~24`, `🟡 OPEN`)**:
-  - `DEFECT-21` (`P1`): [`photos.py`](../../../backend/app/api/photos.py#L221-L240) `export` 댕글링 심볼릭 링크 경로 탈출 쓰기 및 대상 폴더 무검증.
+- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-21 (P1) 해결 및 TC-IDX-27 회귀 검증 통과`
+- **해결 내역 (`DEFECT-21`, `🟢 RESOLVED`)**:
+  - [`path.py`](../../../backend/app/utils/path.py#L53-L126) `validate_export_destination_dir`·`sanitize_export_filename`·`is_blocked_system_directory` 및 [`photos.py`](../../../backend/app/api/photos.py#L88-L314) `_prepare_export_items_sync`·`_resolve_unique_dest_path`(`os.path.lexists`)·`_open_unique_export_target`(`O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW`)·`_write_export_fd_from_source` 적용으로 댕글링/라이브 심볼릭 링크 탈출, TOCTOU 덮어쓰기, 보호 시스템/앱번들 경로, 파일명 트래버설/제어문자를 차단하고 `TC-IDX-27` 추가 완료 (`HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` `229 passed`).
+- **미해결 결함 (`DEFECT-22~24`, `🟡 OPEN`)**:
   - `DEFECT-22` (`P1`): [`indexing.py`](../../../backend/app/api/indexing.py#L15-L49) `POST /api/index/start` 공백/상대/`\x00` 경로 CWD 오등록·삭제 불가 레코드 삽입.
   - `DEFECT-23` (`P1`): [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L56-L71)·[`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L131-L137) 폴더 삭제 시 비평 캐시/Zustand/중첩 `selectedFolder` 좀비 잔존.
   - `DEFECT-24` (`P2`): [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L272-L287)·[`folder_manager.py`](../../../backend/app/services/folder_manager.py#L91-L130) 중복 해시 덮어쓰기 잔존 및 `GOTCHA-06` 위반.
 - **다음 세션 포커스 및 추천 프롬프트**:
-  - `DEFECT-21~24` 순차 해결 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-21 티켓 해결해줘"` (전체 `DEFECT-01~20` & `REFACTOR-01~02` 해결 내역은 [`verification.md`](./verification.md) 참조).
+  - `DEFECT-22~24` 순차 해결 (`systematic-debugger`): `"01_indexing_storage 도메인의 DEFECT-22 티켓 해결해줘"` (전체 `DEFECT-01~21` & `REFACTOR-01~02` 해결 내역은 [`verification.md`](./verification.md) 참조).

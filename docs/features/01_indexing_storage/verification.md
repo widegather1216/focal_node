@@ -2,9 +2,9 @@
 
 # 🧪 [01_indexing_storage] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-21~24 OPEN)`
-- **인수 조건 통과율**: `23 / 30 (77%)`
-- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-22~24 OPEN)`
+- **인수 조건 통과율**: `24 / 30 (80%)`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -71,7 +71,7 @@
 | `TC-IDX-24` | Boundary | `start_indexing`/`sync_database` `run_id` 원자적 반환 및 동일 `run_id` 동시 실행 차단 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_backend_hardening.py :: test_tc_idx_24`](../../../backend/tests/test_backend_hardening.py#L3376-L3571) |
 | `TC-IDX-25` | Negative | 백그라운드 인덱싱 파일 전량 실패 시 `status="error"` 전파 및 실패 썸네일 고아 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_backend_hardening.py :: test_tc_idx_25`](../../../backend/tests/test_backend_hardening.py#L3571-L3738) |
 | `TC-IDX-26` | Boundary | 멀티 스토어 삭제(`purge_photo_records_batch`, `delete_and_commit`) SQLite 커밋 확정 후 ChromaDB/썸네일 정리 | `-` | `PASS (Fixed in DEFECT-20)` | [`test_backend_hardening.py :: test_tc_idx_26`](../../../backend/tests/test_backend_hardening.py#L3770-L3962) |
-| `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `FAIL (DEFECT-21)` | P1 High |
+| `TC-IDX-27` | Security | `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 차단 및 대상 폴더 검증 | `-` | `PASS (Fixed in DEFECT-21)` | [`test_backend_hardening.py :: test_tc_idx_27`](../../../backend/tests/test_backend_hardening.py#L3965-L4192) |
 | `TC-IDX-28` | Negative | `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 `400 Bad Request` 거부 | `AC-01` | `FAIL (DEFECT-22)` | P1 High |
 | `TC-IDX-29` | Boundary | 폴더 삭제 시 `critique_status_manager`·`['critiques']`/`['photoDetail']`·Zustand 선택/중첩 `selectedFolder` 일괄 정리 | `-` | `FAIL (DEFECT-23)` | P1 High |
 | `TC-IDX-30` | Boundary | 중복 해시 덮어쓰기 구 레코드 정리 및 `belongs_to_any_folder` 리프 심볼릭 링크 비확장(`GOTCHA-06`) 준수 | `-` | `FAIL (DEFECT-24)` | P2 Medium-High |
@@ -153,11 +153,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py backend/tests/test_concurrency_hardening.py -k "test_tc_idx_26 or test_tc_idx_08 or test_atomic_transaction_delete_and_commit_order or test_indexing_service_deletion_order"` (`7 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`228 passed`)
 
 ### [DEFECT-21] `POST /api/photos/export` 댕글링 심볼릭 링크 경로 탈출 쓰기 및 `destination_folder` 무검증
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Security / Symlink Escape`)
-- **위치**: [`photos.py`](../../../backend/app/api/photos.py#L86-L89), [`photos.py`](../../../backend/app/api/photos.py#L221-L240)
-- **원인 및 실증**: `_resolve_unique_dest_path`의 `os.path.exists`가 댕글링 심볼릭 링크(`dest/IMG.jpg -> /outside/escaped.txt`)에 `False`를 반환해 `shutil.copy2`가 대상 폴더 외부 파일을 생성함을 실증. `destination_folder` 보호 시스템 경로/앱 번들 차단 및 `basename` 정제도 누락.
-- **수정 방향**: `os.path.lexists` 검사, `os.path.basename` 정제, 보호 경로 차단 및 `O_CREAT | O_EXCL | O_NOFOLLOW` 쓰기 적용.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`path.py :: is_blocked_system_directory, validate_export_destination_dir, sanitize_export_filename`](../../../backend/app/utils/path.py#L53-L126), [`photos.py :: _prepare_export_items_sync, _resolve_unique_dest_path, _open_unique_export_target, _copy_export_file_sync`](../../../backend/app/api/photos.py#L88-L314)
+  - **원인 및 조치**: `utils/path.py`에 `validate_export_destination_dir`(공백/NUL/상대경로/`.·..` 트래버설/리프 심볼릭 링크 차단 후 `os.path.realpath` 검증 및 루트·시스템·`.app` 번들 경로 거부)와 `sanitize_export_filename`(경로 구분자/제어문자/`""`/`.`/`..` 거부 및 `os.path.basename` 일치 검증)을 신설함. `photos.py` `_resolve_unique_dest_path`를 `os.path.lexists`로 교체해 댕글링 심볼릭 링크 충돌 회피를 보장하고, `_open_unique_export_target` 및 `_write_export_fd_from_source`에 `os.open(..., os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW)` 원자적 생성·`fd` 기반 메타데이터 보존(`flush` 후 `chmod`/`utime`)·실패 시 부분 파일 정리를 적용해 TOCTOU 덮어쓰기 및 심볼릭 링크 탈출을 원천 차단함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_backend_hardening.py -k "tc_idx_27 or tc_idx_16 or tc_idx_14" -q` (`6 passed`) & `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`229 passed`)
 
 ### [DEFECT-22] `POST /api/index/start` 빈 문자열·상대 경로·NUL 바이트 무검증으로 CWD 오등록 및 삭제 불가 레코드 삽입
 - **현재 상태**: 🟡 OPEN
