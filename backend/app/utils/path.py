@@ -48,3 +48,79 @@ def is_path_within_folder(
     if not normalized_candidate:
         return False
     return normalized_candidate == normalized_root or normalized_candidate.startswith(bounded_prefix)
+
+
+BLOCKED_EXPORT_SYSTEM_PREFIXES = (
+    "/system",
+    "/library",
+    "/usr",
+    "/bin",
+    "/sbin",
+    "/etc",
+    "/private/etc",
+    "/dev",
+    "/cores",
+    "/applications",
+    "/var/root",
+    "/var/db",
+    "/var/log",
+    "/private/var/root",
+    "/private/var/db",
+    "/private/var/log",
+    "/private/var/vm",
+)
+
+
+def _matches_blocked_prefix(normalized_lower: str) -> bool:
+    return any(
+        normalized_lower == prefix or normalized_lower.startswith(prefix + os.sep)
+        for prefix in BLOCKED_EXPORT_SYSTEM_PREFIXES
+    )
+
+
+def is_blocked_system_directory(canonical_path: str) -> bool:
+    """Returns True if canonical_path targets root, a protected OS dir, or an app bundle."""
+    normalized_lower = canonical_path.rstrip("/").lower() or os.sep
+    if normalized_lower == os.sep or _matches_blocked_prefix(normalized_lower):
+        return True
+    return any(segment.endswith(".app") for segment in normalized_lower.split(os.sep) if segment)
+
+
+def _has_traversal_segments(raw_path: str) -> bool:
+    return any(segment in (".", "..") for segment in raw_path.replace("\\", "/").split("/"))
+
+
+def validate_export_destination_dir(destination_folder: str) -> str:
+    """Validates and resolves an export destination to an existing non-symlink safe directory."""
+    if not isinstance(destination_folder, str) or not destination_folder.strip():
+        raise ValueError("Destination folder must be a non-empty path")
+    if "\x00" in destination_folder or not os.path.isabs(destination_folder):
+        raise ValueError("Destination folder must be a valid absolute path")
+    if _has_traversal_segments(destination_folder):
+        raise ValueError("Destination folder must not contain relative traversal segments")
+
+    trimmed_path = destination_folder.rstrip("/\\") or os.sep
+    if os.path.islink(trimmed_path):
+        raise ValueError("Destination folder cannot be a symbolic link")
+
+    canonical_dir = os.path.realpath(trimmed_path)
+    if not os.path.exists(canonical_dir) or not os.path.isdir(canonical_dir):
+        raise ValueError("Invalid destination folder")
+    if is_blocked_system_directory(canonical_dir):
+        raise ValueError("Refusing to export into a protected system or application directory")
+    return canonical_dir
+
+
+def sanitize_export_filename(raw_file_name: str) -> str:
+    """Validates that an export file name is a single safe basename without control chars."""
+    if not isinstance(raw_file_name, str) or not raw_file_name.strip():
+        raise ValueError("Export file name cannot be empty")
+    if "/" in raw_file_name or "\\" in raw_file_name:
+        raise ValueError("Export file name must not contain path separators")
+    if any(ord(char_item) < 32 or ord(char_item) == 127 for char_item in raw_file_name):
+        raise ValueError("Export file name must not contain control characters")
+
+    base_name = os.path.basename(raw_file_name)
+    if base_name in ("", ".", "..") or base_name != raw_file_name:
+        raise ValueError("Invalid export file name")
+    return base_name

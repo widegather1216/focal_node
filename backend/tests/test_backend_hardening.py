@@ -1868,7 +1868,7 @@ def test_tc_idx_16_export_sse_failure_and_partial_contracts(client, db_session, 
         raise PermissionError("read-only destination")
 
     with monkeypatch.context() as scoped_patch:
-        scoped_patch.setattr(shutil, "copy2", fail_copy)
+        scoped_patch.setattr(shutil, "copyfileobj", fail_copy)
         perm_fail_resp = client.post(
             "/api/photos/export",
             json={"photo_ids": ["tc16_ok_1"], "destination_folder": str(export_dir)},
@@ -3960,6 +3960,226 @@ def test_tc_idx_26_post_commit_deletion_preserves_vectors_and_thumbnails_on_sqli
         assert not thumb_b.exists()
     finally:
         chroma_mod._evict_shared_system_cache(str(chroma_dir), client=chroma_client)
+
+
+def test_tc_idx_27_export_security_symlink_and_destination_validation(
+    client, db_session, tmp_path, monkeypatch
+):
+    """
+    TC-IDX-27 (DEFECT-21):
+    Verifies POST /api/photos/export and export helpers block dangling/live symlink
+    destination escapes, symlink/relative/blocked-system/app-bundle destination folders,
+    and malicious file_name traversal/control characters, while preserving safe exports.
+    """
+    import uuid
+    import api.photos as api_photos
+
+    source_dir = tmp_path / "source_photos"
+    source_dir.mkdir()
+    export_dir = tmp_path / "safe_export"
+    export_dir.mkdir()
+    outside_dir = tmp_path / "outside_secret"
+    outside_dir.mkdir()
+
+    src_photo = source_dir / "IMG_001.jpg"
+    src_bytes = b"VALID_JPEG_BYTES_TC27"
+    src_photo.write_bytes(src_bytes)
+    os.utime(src_photo, (1700000000, 1700000000))
+
+    unicode_photo = source_dir / "한글 사진.jpg"
+    unicode_photo.write_bytes(b"UNICODE_JPEG_BYTES")
+
+    db_session.add_all([
+        models.Image(
+            id="tc27_valid",
+            parent_dir=str(source_dir),
+            file_path=str(src_photo),
+            file_name="IMG_001.jpg",
+            file_size=len(src_bytes),
+            file_mtime=1700000000.0,
+            mime_type="image/jpeg",
+        ),
+        models.Image(
+            id="tc27_unicode",
+            parent_dir=str(source_dir),
+            file_path=str(unicode_photo),
+            file_name="한글 사진.jpg",
+            file_size=18,
+            file_mtime=time.time(),
+            mime_type="image/jpeg",
+        ),
+    ])
+    db_session.commit()
+
+    # 1. Dangling symlink in destination must NOT create target outside export_dir
+    escaped_dangling_target = outside_dir / "dangling_escaped.txt"
+    dangling_link = export_dir / "IMG_001.jpg"
+    os.symlink(str(escaped_dangling_target), str(dangling_link))
+
+    # Live symlink in destination must NOT overwrite target outside export_dir
+    live_target = outside_dir / "live_preserved.txt"
+    live_target.write_text("DO_NOT_OVERWRITE", encoding="utf-8")
+    live_link = export_dir / "IMG_001 (1).jpg"
+    os.symlink(str(live_target), str(live_link))
+
+    resp_symlink_skip = client.post(
+        "/api/photos/export",
+        json={"photo_ids": ["tc27_valid"], "destination_folder": str(export_dir)},
+    )
+    assert resp_symlink_skip.status_code == 200
+    done_symlink = dict(_parse_export_sse_events(resp_symlink_skip.text))["done"]
+    assert done_symlink["status"] == "success"
+    assert done_symlink["exported_count"] == 1
+    assert not escaped_dangling_target.exists()
+    assert live_target.read_text(encoding="utf-8") == "DO_NOT_OVERWRITE"
+    assert os.path.islink(dangling_link)
+    assert os.path.islink(live_link)
+
+    expected_dest_file = export_dir / "IMG_001 (2).jpg"
+    assert expected_dest_file.exists() and not expected_dest_file.is_symlink()
+    assert expected_dest_file.read_bytes() == src_bytes
+    assert int(expected_dest_file.stat().st_mtime) == 1700000000
+
+    # 2. TOCTOU simulation: even if _resolve_unique_dest_path returns a symlink path,
+    #    atomic O_CREAT | O_EXCL | O_NOFOLLOW open must refuse to follow or overwrite it.
+    toctou_target = outside_dir / "toctou_escaped.txt"
+    toctou_link = export_dir / "TOCTOU_RACE.jpg"
+    os.symlink(str(toctou_target), str(toctou_link))
+    with monkeypatch.context() as scoped_patch:
+        scoped_patch.setattr(
+            api_photos,
+            "_resolve_unique_dest_path",
+            lambda _dest, _name: (str(toctou_link), "TOCTOU_RACE.jpg"),
+        )
+        toctou_resp = client.post(
+            "/api/photos/export",
+            json={"photo_ids": ["tc27_valid"], "destination_folder": str(export_dir)},
+        )
+        assert toctou_resp.status_code == 200
+        toctou_done = dict(_parse_export_sse_events(toctou_resp.text))["done"]
+        assert toctou_done["status"] == "failed"
+        assert toctou_done["exported_count"] == 0
+        assert not toctou_target.exists()
+
+    # 3. Symlink destination_folder, relative, traversal, file, blocked system, and .app dirs -> 400
+    symlink_dest = tmp_path / "symlink_export_dir"
+    os.symlink(str(outside_dir), str(symlink_dest))
+    app_bundle_dir = tmp_path / "FocalNode.app" / "Contents" / "Resources"
+    app_bundle_dir.mkdir(parents=True)
+    regular_file_dest = tmp_path / "not_a_dir.txt"
+    regular_file_dest.write_text("file", encoding="utf-8")
+
+    invalid_destinations = [
+        "",
+        "   ",
+        str(export_dir) + "\x00evil",
+        "relative_export_dir",
+        "./relative_export_dir",
+        f"{export_dir}/../outside_secret",
+        f"{export_dir}/./subdir",
+        str(tmp_path / "nonexistent_dir"),
+        str(regular_file_dest),
+        str(symlink_dest),
+        str(symlink_dest) + "/",
+        "/",
+        "/System",
+        "/System/Library",
+        "/Library",
+        "/usr",
+        "/bin",
+        "/sbin",
+        "/etc",
+        "/private/etc",
+        "/Applications",
+        "/private/var/root",
+        str(app_bundle_dir),
+    ]
+    for bad_dest in invalid_destinations:
+        bad_resp = client.post(
+            "/api/photos/export",
+            json={"photo_ids": ["tc27_valid"], "destination_folder": bad_dest},
+        )
+        assert bad_resp.status_code == 400, f"Expected 400 for destination {bad_dest!r}, got {bad_resp.status_code}"
+    assert list(outside_dir.iterdir()) == [live_target]
+
+    # 4. Malicious file_name traversal / control chars / dot segments rejected safely
+    bad_names = [
+        "../../escaped_traversal.jpg",
+        "../escaped_parent.jpg",
+        "/tmp/absolute_escape.jpg",
+        "sub/nested.jpg",
+        "..\\win_escape.jpg",
+        "..",
+        ".",
+        "",
+        "   ",
+        "bad\x00name.jpg",
+        "bad\nname.jpg",
+    ]
+    bad_photo_id = "tc27_bad_name_row"
+    bad_src_photo = source_dir / "bad_name_src.jpg"
+    bad_src_photo.write_bytes(src_bytes)
+    bad_row = models.Image(
+        id=bad_photo_id,
+        parent_dir=str(source_dir),
+        file_path=str(bad_src_photo),
+        file_name="placeholder.jpg",
+        file_size=len(src_bytes),
+        file_mtime=time.time(),
+        mime_type="image/jpeg",
+    )
+    db_session.add(bad_row)
+    db_session.commit()
+
+    for bad_name in bad_names:
+        with pytest.raises(ValueError):
+            api_photos._resolve_unique_dest_path(str(export_dir), bad_name)
+
+        bad_row.file_name = bad_name
+        db_session.commit()
+
+        bad_name_resp = client.post(
+            "/api/photos/export",
+            json={"photo_ids": [bad_photo_id], "destination_folder": str(export_dir)},
+        )
+        assert bad_name_resp.status_code == 200
+        bad_name_done = dict(_parse_export_sse_events(bad_name_resp.text))["done"]
+        assert bad_name_done["status"] == "failed", f"Expected failed for file_name={bad_name!r}"
+        assert bad_name_done["exported_count"] == 0
+        assert bad_name_done["failed_count"] == 1
+
+    assert not (tmp_path / "escaped_traversal.jpg").exists()
+    assert not (tmp_path / "escaped_parent.jpg").exists()
+
+    # 5. Valid Unicode filename export and macOS /tmp ancestor-symlink real directory both succeed
+    clean_export_dir = tmp_path / "clean_export"
+    clean_export_dir.mkdir()
+    valid_resp = client.post(
+        "/api/photos/export",
+        json={"photo_ids": ["tc27_unicode"], "destination_folder": str(clean_export_dir)},
+    )
+    assert valid_resp.status_code == 200
+    valid_done = dict(_parse_export_sse_events(valid_resp.text))["done"]
+    assert valid_done["status"] == "success"
+    assert valid_done["exported_count"] == 1
+    assert (clean_export_dir / "한글 사진.jpg").read_bytes() == b"UNICODE_JPEG_BYTES"
+
+    tmp_subdir = f"/tmp/focal_node_tc27_{uuid.uuid4().hex}"
+    os.makedirs(tmp_subdir, exist_ok=True)
+    try:
+        tmp_resp = client.post(
+            "/api/photos/export",
+            json={"photo_ids": ["tc27_valid"], "destination_folder": tmp_subdir},
+        )
+        assert tmp_resp.status_code == 200
+        tmp_done = dict(_parse_export_sse_events(tmp_resp.text))["done"]
+        assert tmp_done["status"] == "success"
+        assert os.path.isfile(os.path.join(tmp_subdir, "IMG_001.jpg"))
+    finally:
+        for entry in os.listdir(tmp_subdir):
+            os.unlink(os.path.join(tmp_subdir, entry))
+        os.rmdir(tmp_subdir)
+
 
 
 

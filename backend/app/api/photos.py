@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import shutil
@@ -18,6 +19,7 @@ from database import get_db
 import schemas
 from repositories.photo_repository import PhotoRepository
 from utils.image import is_raw_image
+from utils.path import sanitize_export_filename, validate_export_destination_dir
 from services.indexing_service import reindex_single_photo_inplace
 
 logger = logging.getLogger("focal_node.photos_api")
@@ -85,8 +87,10 @@ async def _decode_raw_original(photo_id: str, file_path: str, mime_type: str) ->
 
 def _prepare_export_items_sync(photo_ids: List[str], dest_folder: str) -> list[dict]:
     """Validates export destination directory and fetches plain file records in a worker thread."""
-    if not os.path.exists(dest_folder) or not os.path.isdir(dest_folder):
-        raise HTTPException(status_code=400, detail="Invalid destination folder")
+    try:
+        validate_export_destination_dir(dest_folder)
+    except ValueError as val_err:
+        raise HTTPException(status_code=400, detail=str(val_err))
 
     unique_ids = list(dict.fromkeys(photo_ids))
     with database.SessionLocal() as db:
@@ -218,25 +222,94 @@ def patch_photo_metadata(
     except Exception as err:
         raise HTTPException(status_code=500, detail=f"Failed to update metadata: {str(err)}")
 
+_MAX_EXPORT_OPEN_ATTEMPTS = 64
+_EXPORT_FILE_MODE = 0o644
+
+
 def _resolve_unique_dest_path(dest_folder: str, file_name: str) -> tuple[str, str]:
-    base, ext = os.path.splitext(file_name)
-    final_name = file_name
+    safe_name = sanitize_export_filename(file_name)
+    base_name, extension = os.path.splitext(safe_name)
+    final_name = safe_name
     counter = 1
     target_path = os.path.join(dest_folder, final_name)
-    while os.path.exists(target_path):
-        final_name = f"{base} ({counter}){ext}"
+    while os.path.lexists(target_path):
+        final_name = f"{base_name} ({counter}){extension}"
         target_path = os.path.join(dest_folder, final_name)
         counter += 1
     return target_path, final_name
 
-def _copy_export_file_sync(item_dict: dict, dest_folder: str) -> tuple[bool, str, Optional[str]]:
-    src_path = item_dict.get("file_path")
-    src_name = item_dict.get("file_name", "unknown")
-    if not src_path or not os.path.isfile(src_path):
-        return False, src_name, f"File not found: {src_path or src_name}"
 
-    target_path, final_name = _resolve_unique_dest_path(dest_folder, src_name)
-    shutil.copy2(src_path, target_path)
+def _open_unique_export_target(dest_folder: str, file_name: str) -> tuple[int, str, str]:
+    """Atomically creates a non-symlink destination file without overwriting existing entries."""
+    open_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    for _ in range(_MAX_EXPORT_OPEN_ATTEMPTS):
+        target_path, final_name = _resolve_unique_dest_path(dest_folder, file_name)
+        try:
+            dest_fd = os.open(target_path, open_flags, _EXPORT_FILE_MODE)
+            return dest_fd, target_path, final_name
+        except FileExistsError:
+            continue
+        except OSError as open_err:
+            if open_err.errno == errno.ELOOP:
+                continue
+            raise
+    raise FileExistsError(f"Could not allocate unique export path for {file_name}")
+
+
+def _preserve_export_metadata(src_path: str, dest_fd: int) -> None:
+    """Applies source file mode and timestamps onto the open destination descriptor."""
+    src_stat = os.stat(src_path)
+    try:
+        os.chmod(dest_fd, stat.S_IMODE(src_stat.st_mode))
+    except OSError as chmod_err:
+        logger.debug("Skipping chmod on exported file descriptor: %s", chmod_err)
+    try:
+        os.utime(dest_fd, ns=(src_stat.st_atime_ns, src_stat.st_mtime_ns))
+    except OSError as utime_err:
+        logger.debug("Skipping utime on exported file descriptor: %s", utime_err)
+
+
+def _cleanup_partial_export_file(target_path: str) -> None:
+    """Removes a partially written regular export file without following symlinks."""
+    if os.path.islink(target_path) or not os.path.lexists(target_path):
+        return
+    try:
+        os.unlink(target_path)
+    except OSError as cleanup_err:
+        logger.warning("Failed to clean up partial export file %s: %s", target_path, cleanup_err)
+
+
+def _write_export_fd_from_source(src_path: str, dest_fd: int, target_path: str) -> None:
+    """Copies source file contents into an exclusively created destination file descriptor."""
+    dest_handle = None
+    try:
+        dest_handle = os.fdopen(dest_fd, "wb")
+        with dest_handle:
+            with open(src_path, "rb") as src_handle:
+                shutil.copyfileobj(src_handle, dest_handle)
+            dest_handle.flush()
+            _preserve_export_metadata(src_path, dest_handle.fileno())
+    except Exception:
+        if dest_handle is None:
+            try:
+                os.close(dest_fd)
+            except OSError as close_err:
+                logger.debug("Ignoring close error after fdopen failure: %s", close_err)
+        _cleanup_partial_export_file(target_path)
+        raise
+
+
+def _copy_export_file_sync(item_dict: dict, dest_folder: str) -> tuple[bool, str, Optional[str]]:
+    validated_dest = validate_export_destination_dir(dest_folder)
+    src_path = item_dict.get("file_path")
+    raw_name = item_dict.get("file_name")
+    display_name = raw_name if isinstance(raw_name, str) and raw_name else "unknown"
+    if not src_path or not os.path.isfile(src_path):
+        return False, display_name, f"File not found: {src_path or display_name}"
+
+    sanitized_name = sanitize_export_filename(raw_name if isinstance(raw_name, str) else "")
+    dest_fd, target_path, final_name = _open_unique_export_target(validated_dest, sanitized_name)
+    _write_export_fd_from_source(src_path, dest_fd, target_path)
     return True, final_name, None
 
 
