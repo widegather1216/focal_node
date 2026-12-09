@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
+  MAX_ISO_FILTER_VALUE,
+  clampIsoFilterValue,
   countActiveSearchFilters,
   hasActiveSearchFilters,
+  parseIsoFilterInput,
+  parseNumericFilterInput,
   sanitizeSearchFilters,
   toggleFavoriteFilter,
 } from '../../src/utils/searchFilters.ts';
@@ -87,3 +92,69 @@ test('TC-SRC-12.4: countActiveSearchFilters and hasActiveSearchFilters ignore po
   assert.equal(resolvePhotoGalleryEndpoint('', { is_favorite: true }), 'searchPhotos');
   assert.equal(resolvePhotoGalleryEndpoint('sunset', pollutedFilters), 'searchPhotos');
 });
+
+test('TC-SRC-21.1: parseIsoFilterInput and clampIsoFilterValue clamp oversized, negative, decimal, and scientific notation inputs', () => {
+  assert.equal(MAX_ISO_FILTER_VALUE, 2_147_483_647);
+  assert.equal(parseIsoFilterInput(''), undefined);
+  assert.equal(parseIsoFilterInput('   '), undefined);
+  assert.equal(parseIsoFilterInput('abc'), undefined);
+  assert.equal(parseIsoFilterInput('1e400'), undefined);
+  assert.equal(parseIsoFilterInput('800'), 800);
+  assert.equal(parseIsoFilterInput('100.9'), 100);
+  assert.equal(parseIsoFilterInput('1e4'), 10_000);
+  assert.equal(parseIsoFilterInput('-50'), 0);
+  assert.equal(parseIsoFilterInput('99999999999999999999'), 2_147_483_647);
+  assert.equal(parseIsoFilterInput('1e20'), 2_147_483_647);
+  assert.equal(clampIsoFilterValue(Number.NaN), undefined);
+  assert.equal(clampIsoFilterValue(Number.POSITIVE_INFINITY), undefined);
+  assert.equal(parseNumericFilterInput('1.4'), 1.4);
+  assert.equal(parseNumericFilterInput('1e400'), undefined);
+});
+
+test('TC-SRC-21.2: sanitizeSearchFilters clamps ISO bounds to 32-bit int and normalizes reversed iso_min > iso_max range', () => {
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      iso_min: 99_999_999_999_999_999_999,
+      iso_max: 2_147_483_648,
+    }),
+    {
+      iso_min: 2_147_483_647,
+      iso_max: 2_147_483_647,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      iso_min: -100,
+      iso_max: 400.8,
+    }),
+    {
+      iso_min: 0,
+      iso_max: 400,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      iso_min: 1600,
+      iso_max: 400,
+    }),
+    {
+      iso_min: 400,
+      iso_max: 1600,
+    },
+  );
+});
+
+test('TC-SRC-21.3: SearchFilterMenu and FilterRangeInput wire integer ISO input bounds and sanitization helpers', () => {
+  const menuSource = readFileSync(new URL('../../src/components/SearchFilterMenu.tsx', import.meta.url), 'utf8');
+  const rangeInputSource = readFileSync(new URL('../../src/components/filter/FilterRangeInput.tsx', import.meta.url), 'utf8');
+
+  assert.equal(menuSource.includes('parseIsoFilterInput'), true);
+  assert.equal(menuSource.includes('parseNumericFilterInput'), true);
+  assert.equal(menuSource.includes('MAX_ISO_FILTER_VALUE'), true);
+  assert.equal(rangeInputSource.includes('min?: number'), true);
+  assert.equal(rangeInputSource.includes('max?: number'), true);
+  assert.equal(rangeInputSource.includes('step?:'), true);
+});
+

@@ -969,4 +969,73 @@ async def test_tc_src_17_search_isolates_worker_sessions_on_cancellation_and_avo
         wal_engine.dispose()
 
 
+def test_tc_src_21_rejects_oversized_and_out_of_range_pagination_and_iso_bounds(
+    client, db_session, monkeypatch
+):
+    _seed_photo(db_session, "bound_photo_1", "bound1.jpg", "Harbor light", '["harbor"]', iso=400)
+    collection = _build_mock_chroma_collection(
+        count_val=1, embeddings=[[0.2] * 768], query_ids=["bound_photo_1"]
+    )
+    monkeypatch.setattr("repositories.vector_repository.get_chroma_collection", lambda: collection)
+
+    oversized_int = 99_999_999_999_999_999_999
+    over_int32 = 2_147_483_648
+
+    invalid_photo_queries = [
+        {"limit": oversized_int, "offset": 0},
+        {"limit": 10, "offset": oversized_int},
+        {"limit": 501, "offset": 0},
+        {"limit": 0, "offset": 0},
+        {"limit": -1, "offset": 0},
+        {"limit": 10, "offset": -1},
+        {"limit": 10, "offset": over_int32},
+    ]
+    for params in invalid_photo_queries:
+        resp = client.get("/api/photos", params=params)
+        assert resp.status_code == 422, f"Expected 422 for GET /api/photos {params}, got {resp.status_code}"
+
+    invalid_search_payloads = [
+        {"offset": oversized_int},
+        {"offset": over_int32},
+        {"filters": {"iso_min": oversized_int}},
+        {"filters": {"iso_max": oversized_int}},
+        {"filters": {"iso_min": over_int32}},
+        {"filters": {"iso_max": over_int32}},
+        {"filters": {"iso_min": -1}},
+        {"filters": {"iso_max": -5}},
+        {"filters": {"iso_min": 100.5}},
+    ]
+    for payload in invalid_search_payloads:
+        search_resp = client.post("/api/search", json=payload)
+        assert search_resp.status_code == 422, f"Expected 422 for POST /api/search {payload}, got {search_resp.status_code}"
+
+        similar_payload = {"photo_id": "bound_photo_1", **payload}
+        similar_resp = client.post("/api/search/similar", json=similar_payload)
+        assert similar_resp.status_code == 422, f"Expected 422 for POST /api/search/similar {similar_payload}, got {similar_resp.status_code}"
+
+    valid_photos_resp = client.get("/api/photos", params={"limit": 500, "offset": 2_147_483_647})
+    assert valid_photos_resp.status_code == 200
+    assert valid_photos_resp.json() == []
+
+    valid_search_resp = client.post(
+        "/api/search",
+        json={"filters": {"iso_min": 0, "iso_max": 2_147_483_647}, "limit": 500, "offset": 0},
+    )
+    assert valid_search_resp.status_code == 200
+    assert [item["id"] for item in valid_search_resp.json()] == ["bound_photo_1"]
+
+    valid_similar_resp = client.post(
+        "/api/search/similar",
+        json={
+            "photo_id": "bound_photo_1",
+            "filters": {"iso_min": 0, "iso_max": 2_147_483_647},
+            "limit": 500,
+            "offset": 2_147_483_647,
+        },
+    )
+    assert valid_similar_resp.status_code == 200
+    assert valid_similar_resp.json() == []
+
+
+
 

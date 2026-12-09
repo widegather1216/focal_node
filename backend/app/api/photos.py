@@ -7,7 +7,7 @@ import asyncio
 import logging
 import threading
 import weakref
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse, FileResponse
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -118,8 +118,8 @@ router = APIRouter(prefix="/api/photos", tags=["photos"])
 
 @router.get("", response_model=List[schemas.PhotoListResponse])
 def get_photos(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(default=50, ge=1, le=schemas.MAX_PAGINATION_LIMIT),
+    offset: int = Query(default=0, ge=0, le=schemas.MAX_SQLITE_INT32),
     parent_dir: Optional[str] = None,
     db: Session = Depends(get_db)
 ):

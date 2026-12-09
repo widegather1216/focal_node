@@ -4,6 +4,8 @@ from typing import Any, List, Optional
 from pydantic import BaseModel, Field, field_validator
 
 _DATE_ONLY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+MAX_PAGINATION_LIMIT = 500
+MAX_SQLITE_INT32 = 2_147_483_647
 
 
 def normalize_date_filter_bound(raw_value: Any, *, end_of_day: bool) -> Any:
@@ -97,8 +99,8 @@ class SearchFilter(BaseModel):
     is_favorite: Optional[bool] = None
     camera_model: Optional[str] = None
     lens_model: Optional[str] = None
-    iso_min: Optional[int] = None
-    iso_max: Optional[int] = None
+    iso_min: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
+    iso_max: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
     f_number_min: Optional[float] = None
     f_number_max: Optional[float] = None
     focal_length_min: Optional[float] = None
@@ -127,15 +129,15 @@ class SearchRequest(BaseModel):
     query: Optional[str] = None
     filters: Optional[SearchFilter] = None
     parent_dir: Optional[str] = None
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=MAX_PAGINATION_LIMIT)
+    offset: int = Field(default=0, ge=0, le=MAX_SQLITE_INT32)
 
 class SimilarSearchRequest(BaseModel):
     photo_id: str
     filters: Optional[SearchFilter] = None
     parent_dir: Optional[str] = None
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=MAX_PAGINATION_LIMIT)
+    offset: int = Field(default=0, ge=0, le=MAX_SQLITE_INT32)
 
 class CritiqueRequest(BaseModel):
     photo_id: str

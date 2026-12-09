@@ -1,5 +1,7 @@
 import type { SearchFilters } from '../types/photo';
 
+export const MAX_ISO_FILTER_VALUE = 2_147_483_647;
+
 function isActiveFilterValue(filterValue: unknown): boolean {
   if (filterValue === undefined || filterValue === null) {
     return false;
@@ -13,6 +15,74 @@ function isActiveFilterValue(filterValue: unknown): boolean {
   return typeof filterValue === 'boolean';
 }
 
+export function clampIsoFilterValue(rawValue: number): number | undefined {
+  if (!Number.isFinite(rawValue)) {
+    return undefined;
+  }
+  const integerValue = Math.trunc(rawValue);
+  if (integerValue < 0) {
+    return 0;
+  }
+  if (integerValue > MAX_ISO_FILTER_VALUE) {
+    return MAX_ISO_FILTER_VALUE;
+  }
+  return integerValue;
+}
+
+export function parseNumericFilterInput(rawInput: string): number | undefined {
+  const trimmed = rawInput.trim();
+  if (trimmed === '') {
+    return undefined;
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function parseIsoFilterInput(rawInput: string): number | undefined {
+  const parsed = parseNumericFilterInput(rawInput);
+  if (parsed === undefined) {
+    return undefined;
+  }
+  return clampIsoFilterValue(parsed);
+}
+
+function applyClampedIsoField(
+  target: SearchFilters,
+  field: 'iso_min' | 'iso_max',
+): void {
+  const rawValue = target[field];
+  if (rawValue === undefined) {
+    return;
+  }
+  const clamped = clampIsoFilterValue(rawValue);
+  if (clamped === undefined) {
+    delete target[field];
+    return;
+  }
+  target[field] = clamped;
+}
+
+function normalizeIsoFilterRange(filters: SearchFilters): SearchFilters {
+  if (filters.iso_min === undefined && filters.iso_max === undefined) {
+    return filters;
+  }
+  const normalized: SearchFilters = { ...filters };
+  applyClampedIsoField(normalized, 'iso_min');
+  applyClampedIsoField(normalized, 'iso_max');
+  if (
+    normalized.iso_min !== undefined &&
+    normalized.iso_max !== undefined &&
+    normalized.iso_min > normalized.iso_max
+  ) {
+    return {
+      ...normalized,
+      iso_min: normalized.iso_max,
+      iso_max: normalized.iso_min,
+    };
+  }
+  return normalized;
+}
+
 export function sanitizeSearchFilters(
   filters: SearchFilters | null | undefined,
 ): SearchFilters {
@@ -22,7 +92,8 @@ export function sanitizeSearchFilters(
   const activeEntries = Object.entries(filters).filter(([, filterValue]) =>
     isActiveFilterValue(filterValue),
   );
-  return Object.fromEntries(activeEntries) as SearchFilters;
+  const activeFilters = Object.fromEntries(activeEntries) as SearchFilters;
+  return normalizeIsoFilterRange(activeFilters);
 }
 
 export function toggleFavoriteFilter(

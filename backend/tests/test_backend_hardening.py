@@ -3293,9 +3293,10 @@ def test_tc_idx_19_list_photos_subfolders_nfd_and_pagination(client, db_session,
     assert all_resp.status_code == 200
     assert len(all_resp.json()) == 9
 
-    # 5. Edge guards: whitespace parent_dir and limit<=0 return [], empty parent_dir returns all
+    # 5. Edge guards: whitespace parent_dir returns [], limit<=0 is rejected (422) at HTTP boundary and [] in repository, empty parent_dir returns all
     assert client.get("/api/photos", params={"parent_dir": "   ", "limit": 50, "offset": 0}).json() == []
-    assert client.get("/api/photos", params={"parent_dir": root_nfc, "limit": 0, "offset": 0}).json() == []
+    assert client.get("/api/photos", params={"parent_dir": root_nfc, "limit": 0, "offset": 0}).status_code == 422
+    assert PhotoRepository(db_session).list_photos(limit=0, offset=0, parent_dir=root_nfc) == []
     assert len(client.get("/api/photos", params={"parent_dir": "", "limit": 50, "offset": 0}).json()) == 9
 
     # 6. Parent symlink resolution (/var -> /private/var on macOS) and parity with folder_manager

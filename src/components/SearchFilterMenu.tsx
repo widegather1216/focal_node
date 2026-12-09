@@ -1,17 +1,16 @@
 import { useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { SearchFilters } from '../types/photo';
-import { countActiveSearchFilters, sanitizeSearchFilters } from '../utils/searchFilters';
+import {
+  MAX_ISO_FILTER_VALUE,
+  countActiveSearchFilters,
+  parseIsoFilterInput,
+  parseNumericFilterInput,
+  sanitizeSearchFilters,
+} from '../utils/searchFilters';
 import { SlidersHorizontal, X } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { FilterRangeInput } from './filter/FilterRangeInput';
-
-function parseNumericValue(val: string): number | undefined {
-  const trimmed = val.trim();
-  if (trimmed === '') return undefined;
-  const num = Number(trimmed);
-  return isNaN(num) ? undefined : num;
-}
 
 export function SearchFilterMenu() {
   const { searchFilters, setSearchFilters, clearSearchFilters } = useAppStore();
@@ -144,24 +143,27 @@ export function SearchFilterMenu() {
               label="ISO 범위"
               minValue={localFilters.iso_min ?? ''}
               maxValue={localFilters.iso_max ?? ''}
-              onMinChange={val => setLocalFilters({...localFilters, iso_min: parseNumericValue(val)})}
-              onMaxChange={val => setLocalFilters({...localFilters, iso_max: parseNumericValue(val)})}
+              min={0}
+              max={MAX_ISO_FILTER_VALUE}
+              step={1}
+              onMinChange={val => setLocalFilters({...localFilters, iso_min: parseIsoFilterInput(val)})}
+              onMaxChange={val => setLocalFilters({...localFilters, iso_max: parseIsoFilterInput(val)})}
             />
 
             <FilterRangeInput
               label="조리개 (ƒ/)"
               minValue={localFilters.f_number_min ?? ''}
               maxValue={localFilters.f_number_max ?? ''}
-              onMinChange={val => setLocalFilters({...localFilters, f_number_min: parseNumericValue(val)})}
-              onMaxChange={val => setLocalFilters({...localFilters, f_number_max: parseNumericValue(val)})}
+              onMinChange={val => setLocalFilters({...localFilters, f_number_min: parseNumericFilterInput(val)})}
+              onMaxChange={val => setLocalFilters({...localFilters, f_number_max: parseNumericFilterInput(val)})}
             />
 
             <FilterRangeInput
               label="화각 (mm)"
               minValue={localFilters.focal_length_min ?? ''}
               maxValue={localFilters.focal_length_max ?? ''}
-              onMinChange={val => setLocalFilters({...localFilters, focal_length_min: parseNumericValue(val)})}
-              onMaxChange={val => setLocalFilters({...localFilters, focal_length_max: parseNumericValue(val)})}
+              onMinChange={val => setLocalFilters({...localFilters, focal_length_min: parseNumericFilterInput(val)})}
+              onMaxChange={val => setLocalFilters({...localFilters, focal_length_max: parseNumericFilterInput(val)})}
             />
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>

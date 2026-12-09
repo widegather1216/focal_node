@@ -6,6 +6,9 @@ interface FilterRangeInputProps {
   maxPlaceholder?: string;
   minValue?: number | string;
   maxValue?: number | string;
+  min?: number;
+  max?: number;
+  step?: number | 'any';
   onMinChange: (val: string) => void;
   onMaxChange: (val: string) => void;
 }
@@ -16,6 +19,9 @@ export const FilterRangeInput: React.FC<FilterRangeInputProps> = ({
   maxPlaceholder = '최대',
   minValue = '',
   maxValue = '',
+  min,
+  max,
+  step,
   onMinChange,
   onMaxChange
 }) => {
@@ -29,6 +35,9 @@ export const FilterRangeInput: React.FC<FilterRangeInputProps> = ({
           type="number" 
           placeholder={minPlaceholder}
           value={minValue}
+          min={min}
+          max={max}
+          step={step}
           onChange={(e) => onMinChange(e.target.value)}
           className="font-mono"
           style={{
@@ -47,6 +56,9 @@ export const FilterRangeInput: React.FC<FilterRangeInputProps> = ({
           type="number" 
           placeholder={maxPlaceholder}
           value={maxValue}
+          min={min}
+          max={max}
+          step={step}
           onChange={(e) => onMaxChange(e.target.value)}
           className="font-mono"
           style={{
