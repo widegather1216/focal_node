@@ -12,7 +12,7 @@ exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `14/21 (67%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `15/21 (71%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -44,16 +44,15 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-01 / deep-bug-hunter / DEFECT-13~14 (P1 2) 발견 및 등록`
-- **신규 발견 결함 (`DEFECT-13~14`, `🟡 OPEN`)**:
-  - `DEFECT-13` (`P1`): [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L117-L129) 페이지네이션 `useEffect`에 `status === 'success' && !isFetchNextPageError` 가드 누락으로 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주.
+- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-13 (P1) 해결 및 TC-SRC-20 회귀 검증 완료`
+- **해결 내역 (`DEFECT-13`, `🟢 RESOLVED`)**:
+  - [`paginationGuard.ts`](../../../src/utils/paginationGuard.ts) 신설(`shouldAutoFetchNextPage`, `shouldShowFullPageGalleryError`, `resolveGalleryLoaderState`), [`GalleryLoaderRow.tsx`](../../../src/components/gallery/GalleryLoaderRow.tsx)·[`GalleryStatusViews.tsx`](../../../src/components/gallery/GalleryStatusViews.tsx) 분리, [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx) `isFetchNextPageError` 추출 및 `status === 'success' && !isFetchNextPageError` 가드·수동 재시도 UI 연결 완료.
+- **잔여 미해결 결함 (`DEFECT-14`, `🟡 OPEN`)**:
   - `DEFECT-14` (`P1`): [`schemas.py`](../../../backend/app/schemas.py#L100-L138)·[`photos.py`](../../../backend/app/api/photos.py#L116-L118)·[`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L9-L14) 64비트 정수 상한 미검증으로 인한 SQLite `OverflowError` 500 크래시.
-- **Recent Commits (2026-11-18)**:
-  - `044e2fb` - `fix(search-ui): guard virtualizer offset observer against stale 150ms fallback timers`
-- **Working Tree State**: 🟢 Clean (`DEFECT-01~12` 전수 해결, `DEFECT-13~14` 신규 등록)
+- **Working Tree State**: 🛠️ Modified (Uncommitted — `DEFECT-13` 프론트엔드 코드·테스트·위키 반영)
 - **검증 완료된 테스트 실행 명령어**:
-  - `node --test tests/frontend/*.test.mjs` (`43 passed`)
+  - `node --test tests/frontend/paginationGuard.test.mjs` (`5 passed`, `TC-SRC-20.1~5`)
+  - `node --test tests/frontend/*.test.mjs` (`70 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
-  - `./venv/bin/pytest backend/tests/test_api_search.py -v` (`18 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-13~14` 해결 (`systematic-debugger`): `"02_search_curation 도메인의 DEFECT-13 티켓 해결해줘"`. 해결 후 Active Iteration Step 1(`SmartAlbum` DB/스키마 및 `SearchFilter` 확장) 재개.
+  - `DEFECT-14` 해결 (`systematic-debugger`): `"02_search_curation 도메인의 DEFECT-14 티켓 해결해줘"`. 해결 후 Active Iteration Step 1(`SmartAlbum` DB/스키마 및 `SearchFilter` 확장) 재개.

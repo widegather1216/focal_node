@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-13~14 OPEN)`
-- **인수 조건 통과율**: `14 / 21 (67%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-14 OPEN)`
+- **인수 조건 통과율**: `15 / 21 (71%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -55,7 +55,7 @@
 | `TC-SRC-17` | Boundary | `SearchService` 스레드 세션 격리 및 `AbortSignal` 전달 (취소 경합 및 fetch 취소) | `-` | `PASS` | Fixed in `DEFECT-10` |
 | `TC-SRC-18` | Boundary | `PhotoGallery` 검색/필터/폴더 전환 시 `useVirtualizer` `scrollOffset` 초기화 | `-` | `PASS` | Fixed in `DEFECT-11` |
 | `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
-| `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `FAIL (DEFECT-13)` | P1 High |
+| `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `PASS` | Fixed in `DEFECT-13` ([`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs)) |
 | `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `FAIL (DEFECT-14)` | P1 High |
 
 ---
@@ -147,11 +147,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`43 passed`, `TC-SRC-19` 3종 Red ➔ Green 포함), `npx tsc --noEmit && npm run build` (`PASS`), `./venv/bin/pytest backend/tests/test_api_search.py -v` (`18 passed`)
 
 ### [DEFECT-13] `PhotoGallery` 페이지네이션 `useEffect` 에러 가드 누락으로 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Framework Runtime Invariant / Infinite Request Loop`)
-- **위치**: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L58-L64), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L117-L129), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L167-L181)
-- **원인 및 실증**: `@tanstack/query-core` + `@tanstack/virtual-core` 실증(`calls: 6`, `status: 'error'`, `hasNextPage: true`, `isFetchNextPageError: true`). `useEffect`가 `status === 'success' && !isFetchNextPageError`를 검사하지 않아 1페이지 이후 오류 화면 렌더링 중에도 `fetchNextPage()`가 무한 루프(검색 시 SigLIP 2 MPS 추론 반복)를 유발함.
-- **수정 방향**: `useInfiniteQuery`에서 `isFetchNextPageError`를 추출하고 `useEffect` 조건에 `status === 'success' && !isFetchNextPageError` 가드를 추가.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`paginationGuard.ts`](../../../src/utils/paginationGuard.ts#L1-L76), [`GalleryLoaderRow.tsx`](../../../src/components/gallery/GalleryLoaderRow.tsx#L1-L82), [`GalleryStatusViews.tsx`](../../../src/components/gallery/GalleryStatusViews.tsx#L1-L114), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L18-L249), [`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs#L1-L464)
+  - **원인 및 조치**: `PhotoGallery`의 `useInfiniteQuery`에서 `isFetchNextPageError`를 추출하지 않고 자동 페이지네이션 `useEffect`가 `lastItem.index >= rowCount - 1 && hasNextPage && !isFetchingNextPage`만 검사하여, 1페이지 이후 `fetchNextPage()` 실패 시 `status === 'error'`와 `isFetchNextPageError === true`로 전이된 상태에서도 `hasNextPage === true` 및 가상 스크롤 센티넬 행 잔존으로 `fetchNextPage()` 무한 루프가 발생하던 결함을 확인함. 순수 판정 유틸 [`paginationGuard.ts`](../../../src/utils/paginationGuard.ts#L1-L76)에 `shouldAutoFetchNextPage`(`status === 'success' && !isFetchNextPageError` 선행 가드), `shouldShowFullPageGalleryError`(초기/빈 결과 오류만 전체 오류 화면으로 분리해 기로드 사진 보존), `resolveGalleryLoaderState`를 신설하고, [`GalleryLoaderRow.tsx`](../../../src/components/gallery/GalleryLoaderRow.tsx#L1-L82)와 [`GalleryStatusViews.tsx`](../../../src/components/gallery/GalleryStatusViews.tsx#L1-L114)로 수동 `다시 시도` UI를 분리해 [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L1-L249)가 249줄·얕은 중첩을 유지하며 실패 후 무한 루프를 차단하고 수동 재시도 성공 시에만 자동 페이지네이션을 재개하도록 교정함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/paginationGuard.test.mjs` (`5 passed`, `TC-SRC-20.1~5` Red ➔ Green 포함), `node --test tests/frontend/*.test.mjs` (`70 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-14] `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 미검증 `OverflowError` 500 크래시
 - **현재 상태**: 🟡 OPEN
