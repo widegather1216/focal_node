@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-01~02 OPEN)`
-- **인수 조건 통과율**: `3 / 6 (50%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-02 OPEN)`
+- **인수 조건 통과율**: `4 / 6 (67%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -39,7 +39,7 @@
 | `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
 | `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `⏳ Pending` | `[To-Be]` |
-| `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `FAIL (DEFECT-01)` | P1 High |
+| `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
 | `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `FAIL (DEFECT-02)` | P1 High |
 
 ---
@@ -47,11 +47,11 @@
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
 ### [DEFECT-01] `get_gear_analytics()` 빈도 집계 전 오름차순 `LIMIT 15` 절삭 및 `AnalyticsKpiGrid` "최다 활용 조리개" 오표시
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Data Loss / Seam Contract Mismatch`)
-- **위치**: [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L472-L500), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx#L60-L63), [`image.py`](../../../backend/app/utils/image.py#L274-L280)
-- **원인 및 실증**: 2-Lens 교차 실증. `_aggregate_field_stats`가 `ORDER BY column ASC LIMIT 15`를 빈도 집계 전에 실행해 다용 화각(`50mm`)·조리개(`f/5.6`, `f/11`)가 차트에서 영구 절삭되며(`PROBE_ANALYTICS_HAS_50MM: False`), `AnalyticsKpiGrid`가 `stats.apertures[0]?.name`을 표시해 항상 최소 f값(1장뿐인 `f/1.4` 또는 `f/0.0`)을 "최다 활용 조리개"로 오표시함.
-- **수정 방향**: `column > 0` 필터 후 `COUNT(*) DESC LIMIT 15`로 상위 15개 빈도 항목을 먼저 추출한 뒤 `asc=True` 정렬하고, `AnalyticsKpiGrid`는 `count` 최댓값 항목을 선택.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`photo_repository.py :: PhotoRepository._aggregate_field_stats`](../../../backend/app/repositories/photo_repository.py#L477-L551), [`image.py :: _parse_positive_ratio`](../../../backend/app/utils/image.py#L256-L317), [`analyticsKpi.ts :: selectMostUsedAperture`](../../../src/utils/analyticsKpi.ts#L1-L40), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx#L60-L66)
+  - **원인 및 조치**: `_aggregate_field_stats`에 `positive_only=True`(`column > 0`)를 추가하고 SQL 단계에서 `count_expr.desc(), column.asc()` 순으로 상위 `LIMIT 15`를 먼저 추출한 뒤 `asc=True`일 때 Python에서 수치 오름차순 정렬하도록 교정해 희소 이상치의 다용 화각/조리개 절삭을 차단함. 또한 `image.py`에 `_parse_positive_ratio`·`_parse_positive_int` 및 `math.isfinite()`/`bool` 가드를 적용해 `<= 0`·`NaN`/`Inf` EXIF 유입을 차단했고, `analyticsKpi.ts`의 `selectMostUsedAperture`/`formatMostUsedApertureLabel`을 신설해 `AnalyticsKpiGrid.tsx`가 `stats.apertures[0]` 대신 `count` 최댓값 조리개를 표시하도록 수정함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`236 passed`), `node --test tests/frontend/*.test.mjs` (`76 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-02] `getActivePhotoList` 비활성 캐시 오선택 탐색 고장 및 `CritiqueDocumentModal` 활성 시 `usePhotoDetail` 전역 키 가로채기
 - **현재 상태**: 🟡 OPEN
