@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Folder, Trash2, Library } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { executeFolderRemoval } from '../../utils/folderDeletion';
 
 interface FolderItem {
   path: string;
@@ -129,12 +130,13 @@ export const FolderList: React.FC<FolderListProps> = ({
                   return;
                 }
                 try {
-                  await removeFolder(folder.path);
-                  queryClient.invalidateQueries({ queryKey: ['photos'] });
-                  queryClient.invalidateQueries({ queryKey: ['analyticsStats'] });
-                  if (selectedFolder === folder.path) {
-                    onSelectFolder(null);
-                  }
+                  await executeFolderRemoval({
+                    folderPath: folder.path,
+                    selectedFolder,
+                    removeFolder,
+                    queryClient,
+                    onSelectFolder,
+                  });
                 } catch (err) {
                   const message = err instanceof Error ? err.message : '폴더 삭제에 실패했습니다.';
                   alert(`폴더 삭제 실패: ${message}`);

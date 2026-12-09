@@ -13,7 +13,7 @@ from typing import Callable, List, Optional
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
-from models import Image as DBImage, IndexedFolder
+from models import AIAnalysis, Image as DBImage, ImageMetadata, IndexedFolder
 from repositories.atomic_transaction import CompensatingTransactionManager
 from repositories.vector_repository import VectorRepository
 from services.indexing_state import indexing_state_manager
@@ -53,12 +53,23 @@ def remove_cached_thumbnail(
         logger.warning("Failed to remove thumbnail cache %s: %s", thumbnail_path, os_err)
 
 
+def _clear_critique_statuses(photo_ids: List[str]) -> None:
+    """Clears in-memory critique status entries for deleted photo IDs."""
+    from services.critique_status import critique_status_manager
+
+    for photo_id in photo_ids:
+        try:
+            critique_status_manager.clear(photo_id)
+        except Exception as clear_err:
+            logger.warning("Failed to clear critique status for %s: %s", photo_id, clear_err)
+
+
 def cleanup_deleted_photo_artifacts(
     photo_ids: List[str],
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
 ) -> None:
-    """Removes ChromaDB embeddings and cached thumbnails strictly after SQLite commit."""
+    """Removes ChromaDB embeddings, thumbnails, and critique status strictly after SQLite commit."""
     if not photo_ids:
         return
     active_vector_repo = vector_repository or _default_vector_repo
@@ -70,6 +81,7 @@ def cleanup_deleted_photo_artifacts(
 
     for photo_id in photo_ids:
         remove_cached_thumbnail(photo_id, thumbnail_path_fn=thumbnail_path_fn)
+    _clear_critique_statuses(photo_ids)
 
 
 def purge_photo_records_batch(
@@ -84,6 +96,8 @@ def purge_photo_records_batch(
         return
     for offset in range(0, len(photo_ids), 900):
         id_chunk = photo_ids[offset : offset + 900]
+        db.query(AIAnalysis).filter(AIAnalysis.image_id.in_(id_chunk)).delete(synchronize_session=False)
+        db.query(ImageMetadata).filter(ImageMetadata.image_id.in_(id_chunk)).delete(synchronize_session=False)
         db.query(DBImage).filter(DBImage.id.in_(id_chunk)).delete(synchronize_session=False)
     if not commit:
         return
@@ -114,6 +128,7 @@ def delete_photo_atomic_sync(
     tx_manager = CompensatingTransactionManager(db, active_vector_repo)
     tx_manager.delete_and_commit([image_id])
     remove_cached_thumbnail(image_id, thumbnail_path_fn=thumbnail_path_fn)
+    _clear_critique_statuses([image_id])
 
 
 def normalize_path_for_comparison(path: str) -> str:

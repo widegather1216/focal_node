@@ -4306,4 +4306,145 @@ def test_tc_idx_28_start_indexing_path_validation(client, db_session, tmp_path, 
     indexing_state_manager.reset_status()
 
 
+def test_tc_idx_29_folder_and_photo_deletion_clears_critique_status_manager(
+    client, db_session, tmp_path, monkeypatch
+):
+    """
+    TC-IDX-29 (DEFECT-23):
+    Verifies folder deletion, batch purge, and single-photo atomic deletion clear
+    critique_status_manager strictly post-commit so stale in-memory critiques never
+    resurrect after re-indexing, while preserving unrelated folders' critique status.
+    """
+    from unittest.mock import MagicMock, patch
+    from sqlalchemy.exc import OperationalError
+    import services.folder_manager as folder_mgr
+    from services.critique_status import critique_status_manager
+
+    monkeypatch.setattr(folder_mgr, "_default_vector_repo", MagicMock())
+    monkeypatch.setattr("services.indexing_service.vector_repo", MagicMock())
+
+    folder_a = str(tmp_path / "folder_a")
+    folder_b = str(tmp_path / "folder_b")
+    os.makedirs(folder_a, exist_ok=True)
+    os.makedirs(folder_b, exist_ok=True)
+
+    photo_a1 = "tc29_photo_a1"
+    photo_a2 = "tc29_photo_a2"
+    photo_b1 = "tc29_photo_b1"
+    photo_c1 = "tc29_photo_c1"
+
+    db_session.add_all([models.IndexedFolder(path=folder_a), models.IndexedFolder(path=folder_b)])
+    for folder_dir, pid, fname in (
+        (folder_a, photo_a1, "a1.jpg"),
+        (folder_a, photo_a2, "a2.jpg"),
+        (folder_b, photo_b1, "b1.jpg"),
+        (folder_b, photo_c1, "c1.jpg"),
+    ):
+        file_path = os.path.join(folder_dir, fname)
+        with open(file_path, "wb") as handle:
+            handle.write(b"fake-jpg")
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir=folder_dir,
+                file_path=file_path,
+                file_name=fname,
+                file_size=8,
+                file_mtime=time.time(),
+                mime_type="image/jpeg",
+                is_favorite=False,
+            )
+        )
+        db_session.add(
+            models.AIAnalysis(
+                image_id=pid,
+                caption="test",
+                tags="[]",
+                aesthetic_tags="[]",
+                critique=f"Saved critique for {pid}",
+            )
+        )
+    db_session.commit()
+
+    # Populate in-memory critique_status_manager entries
+    critique_status_manager.reset(photo_a1)
+    critique_status_manager.update(
+        photo_a1, 4, 4, "비평 완료", 100, status="completed", critique=f"Saved critique for {photo_a1}"
+    )
+    a2_run_id = critique_status_manager.reset(photo_a2)
+    critique_status_manager.update(photo_a2, 2, 4, "비평 작성 중", 50, status="processing", run_id=a2_run_id)
+    critique_status_manager.reset(photo_b1)
+    critique_status_manager.update(
+        photo_b1, 4, 4, "비평 완료", 100, status="completed", critique=f"Saved critique for {photo_b1}"
+    )
+    critique_status_manager.reset(photo_c1)
+    critique_status_manager.update(
+        photo_c1, 4, 4, "비평 완료", 100, status="completed", critique=f"Saved critique for {photo_c1}"
+    )
+
+    try:
+        # 1. Failed SQLite commit must NOT clear critique_status_manager
+        with patch.object(
+            db_session,
+            "commit",
+            side_effect=OperationalError("COMMIT", {}, Exception("database is locked")),
+        ):
+            with pytest.raises(OperationalError):
+                folder_mgr.remove_folder_data(folder_a, db=db_session)
+        assert critique_status_manager.get(photo_a1)["status"] == "completed"
+        assert critique_status_manager.get(photo_a2)["status"] == "processing"
+
+        # 2. Successful DELETE /api/folders clears photo_a1 and photo_a2, leaving folder_b intact
+        del_resp = client.delete("/api/folders", params={"path": folder_a})
+        assert del_resp.status_code == 200
+        status_a1 = critique_status_manager.get(photo_a1)
+        assert status_a1["status"] == "idle"
+        assert status_a1["critique"] is None
+        status_a2 = critique_status_manager.get(photo_a2)
+        assert status_a2["status"] == "idle"
+        assert not critique_status_manager.is_active_run(photo_a2, a2_run_id)
+        # Stale worker from old run_id must be rejected
+        critique_status_manager.update(
+            photo_a2, 4, 4, "비평 완료", 100, status="completed", run_id=a2_run_id, critique="Zombie"
+        )
+        assert critique_status_manager.get(photo_a2)["status"] == "idle"
+        # Unrelated folder_b photo remains intact
+        assert critique_status_manager.get(photo_b1)["status"] == "completed"
+
+        # 3. Re-indexing photo_a1 without critique must NOT resurrect old cached critique
+        db_session.add(
+            models.Image(
+                id=photo_a1,
+                parent_dir=folder_a,
+                file_path=os.path.join(folder_a, "a1.jpg"),
+                file_name="a1.jpg",
+                file_size=8,
+                file_mtime=time.time(),
+                mime_type="image/jpeg",
+                is_favorite=False,
+            )
+        )
+        db_session.add(models.AIAnalysis(image_id=photo_a1, caption="reindexed", tags="[]", aesthetic_tags="[]"))
+        db_session.commit()
+        reindexed_status_a1 = critique_status_manager.get(photo_a1)
+        assert reindexed_status_a1["status"] == "idle"
+        assert reindexed_status_a1["critique"] is None
+
+        # 4. Single-photo atomic delete clears critique_status_manager post-commit
+        folder_mgr.delete_photo_atomic_sync(db_session, photo_b1, vector_repository=MagicMock())
+        status_b1 = critique_status_manager.get(photo_b1)
+        assert status_b1["status"] == "idle"
+        assert status_b1["critique"] is None
+
+        # 5. Batch purge with commit=True clears critique_status_manager post-commit
+        folder_mgr.purge_photo_records_batch(db_session, [photo_c1], vector_repository=MagicMock(), commit=True)
+        status_c1 = critique_status_manager.get(photo_c1)
+        assert status_c1["status"] == "idle"
+        assert status_c1["critique"] is None
+    finally:
+        for pid in (photo_a1, photo_a2, photo_b1, photo_c1):
+            critique_status_manager.clear(pid)
+
+
+
 

@@ -256,24 +256,35 @@ class CritiqueStatusManager:
     def start_run(self, photo_id: str) -> int:
         return self.reset(photo_id)
 
+    def _reset_locked(self, photo_id: str) -> int:
+        previous_run_id = self._active_run_ids.get(photo_id)
+        if previous_run_id is not None:
+            previous_event = self._run_cancel_events.get(previous_run_id)
+            if previous_event is not None:
+                previous_event.set()
+        self._run_seq += 1
+        new_run_id = self._run_seq
+        self._active_run_ids[photo_id] = new_run_id
+        self._run_cancel_events[new_run_id] = threading.Event()
+        self._cancelled_ids.discard(photo_id)
+        self._statuses.pop(photo_id, None)
+        self._evict_stale_runs_locked()
+        return new_run_id
+
     def reset(self, photo_id: str) -> int:
         with self._lock:
-            previous_run_id = self._active_run_ids.get(photo_id)
-            if previous_run_id is not None:
-                previous_event = self._run_cancel_events.get(previous_run_id)
-                if previous_event is not None:
-                    previous_event.set()
-            self._run_seq += 1
-            new_run_id = self._run_seq
-            self._active_run_ids[photo_id] = new_run_id
-            self._run_cancel_events[new_run_id] = threading.Event()
-            self._cancelled_ids.discard(photo_id)
-            self._statuses.pop(photo_id, None)
-            self._evict_stale_runs_locked()
-            return new_run_id
+            return self._reset_locked(photo_id)
 
     def clear(self, photo_id: str) -> None:
-        self.reset(photo_id)
+        with self._lock:
+            has_state = (
+                photo_id in self._statuses
+                or photo_id in self._cancelled_ids
+                or photo_id in self._active_run_ids
+            )
+            if not has_state:
+                return
+            self._reset_locked(photo_id)
 
 
 critique_status_manager = CritiqueStatusManager()

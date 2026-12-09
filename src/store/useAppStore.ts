@@ -7,6 +7,7 @@ import {
   abortCritiqueControllerForPhoto,
   activeCritiqueAbortControllers,
 } from '../utils/critiqueRequestHelpers';
+import { applyFolderDeletionToStoreState } from '../utils/folderDeletion';
 
 export type { SearchFilters };
 
@@ -298,7 +299,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       }
       throw error;
     }
-    set((state) => ({ folders: state.folders.filter((folder) => folder.path !== path) }));
+    set((state) => applyFolderDeletionToStoreState(state, path));
     await get().fetchFolders();
   },
 }));
