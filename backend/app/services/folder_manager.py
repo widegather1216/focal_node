@@ -53,22 +53,50 @@ def remove_cached_thumbnail(
         logger.warning("Failed to remove thumbnail cache %s: %s", thumbnail_path, os_err)
 
 
+def cleanup_deleted_photo_artifacts(
+    photo_ids: List[str],
+    vector_repository: Optional[VectorRepository] = None,
+    thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
+) -> None:
+    """Removes ChromaDB embeddings and cached thumbnails strictly after SQLite commit."""
+    if not photo_ids:
+        return
+    active_vector_repo = vector_repository or _default_vector_repo
+    try:
+        active_vector_repo.delete(photo_ids)
+    except Exception as vector_err:
+        # SQLite commit is already durable; isolate ChromaDB errors so thumbnails still clean up.
+        logger.error("Failed to delete ChromaDB vectors after SQLite commit: %s", vector_err)
+
+    for photo_id in photo_ids:
+        remove_cached_thumbnail(photo_id, thumbnail_path_fn=thumbnail_path_fn)
+
+
 def purge_photo_records_batch(
     db: Session,
     photo_ids: List[str],
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
+    commit: bool = True,
 ) -> None:
-    """Deletes SQLite rows, disk thumbnails, and ChromaDB embeddings (before SQLite commit)."""
+    """Deletes SQLite image rows in chunks, then cleans ChromaDB/thumbnails after commit."""
     if not photo_ids:
         return
-    active_vector_repo = vector_repository or _default_vector_repo
     for offset in range(0, len(photo_ids), 900):
         id_chunk = photo_ids[offset : offset + 900]
         db.query(DBImage).filter(DBImage.id.in_(id_chunk)).delete(synchronize_session=False)
-        for photo_id in id_chunk:
-            remove_cached_thumbnail(photo_id, thumbnail_path_fn=thumbnail_path_fn)
-    active_vector_repo.delete(photo_ids)
+    if not commit:
+        return
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    cleanup_deleted_photo_artifacts(
+        photo_ids,
+        vector_repository=vector_repository,
+        thumbnail_path_fn=thumbnail_path_fn,
+    )
 
 
 def delete_photo_atomic_sync(
@@ -170,7 +198,6 @@ def cleanup_zombie_records(
             purge_photo_records_batch(
                 active_db, zombie_ids, vector_repository=vector_repository, thumbnail_path_fn=thumbnail_path_fn
             )
-            active_db.commit()
         else:
             print("[Indexer] No SQLite zombie/unindexed records found.", flush=True)
         print("[Indexer] Zombie cleanup completed.", flush=True)
@@ -302,11 +329,21 @@ def execute_folder_deletion(
         if image_ids:
             print(f"[Indexer] Removing {len(image_ids)} images for folder {folder_path}", flush=True)
             purge_photo_records_batch(
-                active_db, image_ids, vector_repository=vector_repository, thumbnail_path_fn=thumbnail_path_fn
+                active_db,
+                image_ids,
+                vector_repository=vector_repository,
+                thumbnail_path_fn=thumbnail_path_fn,
+                commit=False,
             )
         for folder_record in folders_to_delete:
             active_db.delete(folder_record)
         active_db.commit()
+        if image_ids:
+            cleanup_deleted_photo_artifacts(
+                image_ids,
+                vector_repository=vector_repository,
+                thumbnail_path_fn=thumbnail_path_fn,
+            )
     finally:
         if acquired_slot:
             active_state_manager.release_folder_deletion()

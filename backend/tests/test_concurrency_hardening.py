@@ -199,8 +199,9 @@ def test_vector_repository_thread_safe_lock():
 
 def test_atomic_transaction_delete_and_commit_order():
     """
-    Verifies that delete_and_commit deletes from ChromaDB BEFORE committing SQLite session,
-    and rolls back SQLite if ChromaDB delete raises.
+    Verifies that delete_and_commit commits SQLite BEFORE deleting from ChromaDB,
+    rolls back SQLite without touching ChromaDB if db.commit() raises, and isolates
+    post-commit ChromaDB delete failures without rolling back SQLite.
     """
     from repositories.atomic_transaction import CompensatingTransactionManager
 
@@ -215,19 +216,33 @@ def test_atomic_transaction_delete_and_commit_order():
     success = mgr.delete_and_commit(["id_123"])
 
     assert success is True
-    assert call_order == ["chroma_delete", "sqlite_commit"]
+    assert call_order == ["sqlite_commit", "chroma_delete"]
     assert not mock_db.rollback.called
 
-    # If ChromaDB delete raises, SQLite commit must NOT be called and rollback must happen
-    mock_vector_repo.delete.side_effect = RuntimeError("ChromaDB I/O failure")
+    # If SQLite commit raises, ChromaDB delete must NOT be called and rollback must happen
     mock_db.reset_mock()
+    mock_vector_repo.reset_mock()
     call_order.clear()
+    mock_db.commit.side_effect = RuntimeError("SQLite OperationalError")
 
-    with pytest.raises(RuntimeError, match="ChromaDB I/O failure"):
+    with pytest.raises(RuntimeError, match="SQLite OperationalError"):
         mgr.delete_and_commit(["id_123"])
 
-    assert "sqlite_commit" not in call_order
+    assert "chroma_delete" not in call_order
+    assert not mock_vector_repo.delete.called
     assert mock_db.rollback.called
+
+    # If ChromaDB delete raises AFTER SQLite commit succeeds, SQLite must NOT be rolled back
+    mock_db.reset_mock()
+    mock_vector_repo.reset_mock()
+    call_order.clear()
+    mock_db.commit.side_effect = lambda: call_order.append("sqlite_commit")
+    mock_vector_repo.delete.side_effect = RuntimeError("ChromaDB I/O failure")
+
+    cleanup_ok = mgr.delete_and_commit(["id_123"])
+    assert cleanup_ok is False
+    assert call_order == ["sqlite_commit"]
+    assert not mock_db.rollback.called
 
 
 @pytest.mark.asyncio
@@ -330,13 +345,13 @@ def test_decode_raw_to_pil_min_dimension():
 
 def test_indexing_service_deletion_order():
     """
-    Verifies that remove_folder_data and cleanup_zombie_records delete from
-    ChromaDB before committing SQLite deletions, ensuring Rule 2.2 integrity.
+    Verifies that remove_folder_data and cleanup_zombie_records commit SQLite
+    deletions BEFORE cleaning ChromaDB and thumbnails, and leave ChromaDB/thumbnails
+    untouched if SQLite commit raises.
     """
     from services.indexing_service import remove_folder_data, cleanup_zombie_records
-    import models
 
-    # 1. Test remove_folder_data
+    # 1. Test remove_folder_data commits SQLite first, then deletes ChromaDB
     call_order = []
     mock_db = MagicMock()
     mock_db.query.return_value.all.side_effect = [
@@ -350,14 +365,30 @@ def test_indexing_service_deletion_order():
 
         remove_folder_data("/fake/folder", db=mock_db)
 
-        assert call_order == ["chroma_delete", "sqlite_commit"]
+        assert call_order == ["sqlite_commit", "chroma_delete"]
 
-    # 2. Test cleanup_zombie_records
+    # 2. Test remove_folder_data preserves ChromaDB & thumbnails when SQLite commit fails
+    mock_db.reset_mock()
+    mock_db.query.return_value.all.side_effect = [
+        [MagicMock(path="/fake/folder")],
+        [("img_1", "/fake/folder/photo.jpg", "/fake/folder")],
+    ]
+    mock_db.commit.side_effect = RuntimeError("SQLite commit failed")
+
+    with patch("services.indexing_service.vector_repo") as mock_vector, \
+         patch("services.folder_manager.remove_cached_thumbnail") as mock_rm_thumb:
+        with pytest.raises(RuntimeError, match="SQLite commit failed"):
+            remove_folder_data("/fake/folder", db=mock_db)
+        assert mock_db.rollback.called
+        assert not mock_vector.delete.called
+        assert not mock_rm_thumb.called
+
+    # 3. Test cleanup_zombie_records commits SQLite first, then deletes ChromaDB
     call_order.clear()
     mock_db.reset_mock()
     mock_db.query.return_value.all.side_effect = [
         [],  # indexed_folders
-        [("img_zombie", "/nonexistent/path/z.jpg", "/nonexistent/path")]  # all_images
+        [("img_zombie", "/nonexistent/path/z.jpg", "/nonexistent/path")],  # all_images
     ]
     mock_db.commit.side_effect = lambda: call_order.append("sqlite_commit")
 
@@ -367,7 +398,24 @@ def test_indexing_service_deletion_order():
 
         cleanup_zombie_records(db=mock_db)
 
-        assert call_order == ["chroma_delete", "sqlite_commit"]
+        assert call_order == ["sqlite_commit", "chroma_delete"]
+
+    # 4. Test cleanup_zombie_records preserves ChromaDB & thumbnails when SQLite commit fails
+    mock_db.reset_mock()
+    mock_db.query.return_value.all.side_effect = [
+        [],
+        [("img_zombie", "/nonexistent/path/z.jpg", "/nonexistent/path")],
+    ]
+    mock_db.commit.side_effect = RuntimeError("SQLite zombie commit failed")
+
+    with patch("services.indexing_service.vector_repo") as mock_vector, \
+         patch("services.folder_manager.remove_cached_thumbnail") as mock_rm_thumb, \
+         patch("os.path.exists", return_value=False):
+        with pytest.raises(RuntimeError, match="SQLite zombie commit failed"):
+            cleanup_zombie_records(db=mock_db)
+        assert mock_db.rollback.called
+        assert not mock_vector.delete.called
+        assert not mock_rm_thumb.called
 
 
 def test_tc_cf_08_gemma_defers_unload_while_active_and_unloads_on_last_release(monkeypatch):

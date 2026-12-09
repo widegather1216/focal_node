@@ -61,22 +61,27 @@ class CompensatingTransactionManager:
 
     def delete_and_commit(self, image_ids: List[str]) -> bool:
         """
-        Deletes database records from SQLite and ChromaDB atomically.
-        ChromaDB deletion is executed first; if successful, SQLite deletion is committed.
-        If either operation fails, SQLite is rolled back cleanly.
+        Commits pending SQLite deletions first, then removes vectors from ChromaDB.
+        If SQLite commit fails, rolls back SQLite and leaves ChromaDB embeddings intact.
+        Post-commit ChromaDB cleanup errors are logged without rolling back SQLite.
         """
         if not image_ids:
             return True
 
         try:
-            # 1. Delete from ChromaDB
-            self.vector_repo.delete(image_ids)
-
-            # 2. Commit SQLite Deletions
             self.db.commit()
-            return True
-
-        except Exception as err:
-            logger.error(f"[CompensatingTx] Atomic deletion failed: {err}")
+        except Exception as commit_err:
+            logger.error(f"[CompensatingTx] SQLite deletion commit failed: {commit_err}")
             self.db.rollback()
-            raise err
+            raise commit_err
+
+        try:
+            self.vector_repo.delete(image_ids)
+        except Exception as vector_err:
+            # SQLite deletion is already committed; avoid rolling back or masking commit success.
+            logger.error(
+                f"[CompensatingTx] Post-commit ChromaDB deletion failed for {len(image_ids)} ids: {vector_err}"
+            )
+            return False
+
+        return True

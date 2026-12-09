@@ -314,13 +314,14 @@ def test_tc_idx_07_get_embedding_by_id_ndarray_and_boundary():
 
 def test_tc_idx_08_vector_repository_delete_raises_and_compensating_tx_rollbacks():
     """
-    [TC-IDX-08 / DEFECT-02]
+    [TC-IDX-08 / DEFECT-02 + DEFECT-20]
     Verifies that:
     1. VectorRepository.delete re-raises exceptions when ChromaDB collection.delete fails,
        rather than silently catching/swallowing them.
-    2. CompensatingTransactionManager.delete_and_commit catches this re-raised exception,
-       prevents SQLite commit, and invokes SQLite rollback cleanly to prevent zombie vectors.
-    3. Normal successful deletion invokes ChromaDB delete and commits SQLite transaction.
+    2. CompensatingTransactionManager.delete_and_commit commits SQLite first; if SQLite commit
+       fails, SQLite rolls back without touching ChromaDB; if post-commit ChromaDB delete fails,
+       it logs the failure and returns False without rolling back the committed SQLite tx.
+    3. Normal successful deletion commits SQLite transaction and invokes ChromaDB delete.
     """
     from unittest.mock import MagicMock, patch
     from repositories.vector_repository import VectorRepository
@@ -336,18 +337,33 @@ def test_tc_idx_08_vector_repository_delete_raises_and_compensating_tx_rollbacks
         with pytest.raises(RuntimeError, match="ChromaDB connection lost"):
             repo.delete(["photo_err_1", "photo_err_2"])
 
-    # 2. End-to-end integration with CompensatingTransactionManager.delete_and_commit
-    # When ChromaDB fails, SQLite commit must NOT be called and rollback MUST be called.
-    mock_coll.delete.side_effect = RuntimeError("ChromaDB I/O disk failure")
+    # 2a. When SQLite commit fails, SQLite rollback MUST run and ChromaDB delete must NOT be called
+    mock_coll.reset_mock()
+    mock_coll.delete.side_effect = None
     mock_db.reset_mock()
+    mock_db.commit.side_effect = RuntimeError("SQLite commit failure")
 
     with patch.object(VectorRepository, "collection", new_callable=lambda: mock_coll):
         mgr = CompensatingTransactionManager(db_session=mock_db, vector_repo=repo)
-        with pytest.raises(RuntimeError, match="ChromaDB I/O disk failure"):
+        with pytest.raises(RuntimeError, match="SQLite commit failure"):
             mgr.delete_and_commit(["orphan_photo_hash"])
 
-        assert not mock_db.commit.called, "SQLite commit must NOT be called when ChromaDB delete fails!"
-        assert mock_db.rollback.called, "SQLite rollback MUST be invoked to prevent zombie vectors!"
+        assert mock_db.rollback.called
+        assert not mock_coll.delete.called
+
+    # 2b. When ChromaDB fails AFTER SQLite commit succeeds, SQLite must NOT be rolled back
+    mock_coll.reset_mock()
+    mock_coll.delete.side_effect = RuntimeError("ChromaDB I/O disk failure")
+    mock_db.reset_mock()
+    mock_db.commit.side_effect = None
+
+    with patch.object(VectorRepository, "collection", new_callable=lambda: mock_coll):
+        mgr = CompensatingTransactionManager(db_session=mock_db, vector_repo=repo)
+        cleanup_ok = mgr.delete_and_commit(["orphan_photo_hash"])
+
+        assert cleanup_ok is False
+        assert mock_db.commit.called
+        assert not mock_db.rollback.called
 
     # 3. Successful deletion path
     mock_coll.reset_mock()
@@ -2404,12 +2420,25 @@ def test_tc_idx_17_canonical_match_symlink_guards_and_indexing_conflict(client, 
         finally:
             indexing_state_manager.reset_status()
 
-        # F. ChromaDB failure rolls back SQLite and returns 500 instead of false 200
-        mock_vector.delete.side_effect = RuntimeError("Chroma delete failure")
-        err_resp = client.delete("/api/folders", params={"path": str(folder_b)})
+        # F. SQLite commit failure rolls back SQLite, preserves ChromaDB, and returns 500;
+        #    post-commit ChromaDB failure is isolated without rolling back committed SQLite delete.
+        from sqlalchemy.exc import OperationalError
+
+        with patch.object(
+            db_session,
+            "commit",
+            side_effect=OperationalError("COMMIT", {}, Exception("SQLite delete failure")),
+        ):
+            err_resp = client.delete("/api/folders", params={"path": str(folder_b)})
         assert err_resp.status_code == 500
         assert db_session.query(models.IndexedFolder).filter_by(path=str(folder_b)).first() is not None
         assert db_session.query(models.Image).filter_by(id="tc17_folder_b_shortcut").first() is not None
+
+        mock_vector.delete.side_effect = RuntimeError("Chroma delete failure")
+        post_commit_resp = client.delete("/api/folders", params={"path": str(folder_b)})
+        assert post_commit_resp.status_code == 200
+        assert db_session.query(models.IndexedFolder).filter_by(path=str(folder_b)).first() is None
+        assert db_session.query(models.Image).filter_by(id="tc17_folder_b_shortcut").first() is None
 
 
 def test_tc_cf_10_chroma_self_healing_evicts_only_corrupted_system(tmp_path):
@@ -3736,6 +3765,202 @@ async def test_tc_idx_25_all_files_fail_sets_error_status_and_cleans_orphan_thum
         indexing_state_manager.reset_status()
         import chroma as chroma_mod
         chroma_mod._evict_shared_system_cache(str(chroma_dir), client=chroma_client)
+
+
+def test_tc_idx_26_post_commit_deletion_preserves_vectors_and_thumbnails_on_sqlite_failure(
+    db_session, tmp_path, monkeypatch
+):
+    """
+    TC-IDX-26 (DEFECT-20):
+    Verifies that purge_photo_records_batch, remove_folder_data, delete_photo_atomic_sync,
+    and CompensatingTransactionManager.delete_and_commit commit SQLite BEFORE removing
+    ChromaDB embeddings and disk thumbnails, so SQLite OperationalError preserves all
+    vectors and thumbnails intact, while post-commit cleanup isolates ChromaDB/thumbnail errors.
+    """
+    from unittest.mock import MagicMock, patch
+    from sqlalchemy.exc import OperationalError
+    import chromadb
+    from chromadb.config import Settings
+    import chroma as chroma_mod
+    from repositories.atomic_transaction import CompensatingTransactionManager
+    from repositories.vector_repository import VectorRepository
+    import services.folder_manager as folder_mgr
+
+    chroma_dir = tmp_path / "chroma_tc26"
+    chroma_client = chromadb.PersistentClient(
+        path=str(chroma_dir),
+        settings=Settings(anonymized_telemetry=False),
+    )
+    collection = chroma_client.get_or_create_collection(
+        name="photo_embeddings",
+        metadata={"hnsw:space": "cosine"},
+    )
+    monkeypatch.setattr("repositories.vector_repository.get_chroma_collection", lambda: collection)
+    monkeypatch.setattr("chroma.get_chroma_collection", lambda: collection)
+
+    thumb_dir = tmp_path / "thumbs_tc26"
+    thumb_dir.mkdir()
+    thumb_fn = lambda pid: str(thumb_dir / f"{pid}.jpg")
+
+    folder_path = str(tmp_path / "tc26_folder")
+    os.makedirs(folder_path, exist_ok=True)
+    photo_id_1 = "tc26_photo_1"
+    photo_id_2 = "tc26_photo_2"
+
+    db_session.add(models.IndexedFolder(path=folder_path))
+    for idx, pid in enumerate((photo_id_1, photo_id_2), start=1):
+        img_file = os.path.join(folder_path, f"p{idx}.jpg")
+        with open(img_file, "wb") as handle:
+            handle.write(b"fake-jpg")
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir=folder_path,
+                file_path=img_file,
+                file_name=f"p{idx}.jpg",
+                file_size=8,
+                file_mtime=time.time(),
+                mime_type="image/jpeg",
+                is_favorite=False,
+            )
+        )
+        (thumb_dir / f"{pid}.jpg").write_bytes(b"thumb")
+        collection.upsert(
+            ids=[pid],
+            embeddings=[[float(idx), 0.5, 0.25]],
+            metadatas=[{"camera_model": "TestCam"}],
+        )
+    db_session.commit()
+
+    vector_repo = VectorRepository()
+
+    try:
+        # 1. CompensatingTransactionManager.delete_and_commit on SQLite OperationalError
+        mock_db = MagicMock()
+        mock_db.commit.side_effect = OperationalError("COMMIT", {}, Exception("database is locked"))
+        tx_mgr = CompensatingTransactionManager(db_session=mock_db, vector_repo=vector_repo)
+        with pytest.raises(OperationalError):
+            tx_mgr.delete_and_commit([photo_id_1])
+        assert mock_db.rollback.called
+        assert collection.get(ids=[photo_id_1])["ids"] == [photo_id_1]
+
+        # 2. purge_photo_records_batch on SQLite OperationalError preserves SQLite, ChromaDB, and thumbnails
+        with patch.object(
+            db_session,
+            "commit",
+            side_effect=OperationalError("COMMIT", {}, Exception("disk I/O error")),
+        ):
+            with pytest.raises(OperationalError):
+                folder_mgr.purge_photo_records_batch(
+                    db_session,
+                    [photo_id_1],
+                    vector_repository=vector_repo,
+                    thumbnail_path_fn=thumb_fn,
+                )
+        db_session.rollback()
+        assert db_session.query(models.Image).filter(models.Image.id == photo_id_1).first() is not None
+        assert collection.get(ids=[photo_id_1])["ids"] == [photo_id_1]
+        assert (thumb_dir / f"{photo_id_1}.jpg").exists()
+
+        # 3. remove_folder_data on SQLite OperationalError preserves IndexedFolder, Images, ChromaDB, and thumbnails
+        with patch.object(
+            db_session,
+            "commit",
+            side_effect=OperationalError("COMMIT", {}, Exception("database is locked")),
+        ):
+            with pytest.raises(OperationalError):
+                folder_mgr.remove_folder_data(
+                    folder_path,
+                    db=db_session,
+                    vector_repository=vector_repo,
+                    thumbnail_path_fn=thumb_fn,
+                )
+        assert db_session.query(models.IndexedFolder).filter(models.IndexedFolder.path == folder_path).first() is not None
+        assert db_session.query(models.Image).filter(models.Image.id.in_([photo_id_1, photo_id_2])).count() == 2
+        assert set(collection.get(ids=[photo_id_1, photo_id_2])["ids"]) == {photo_id_1, photo_id_2}
+        assert (thumb_dir / f"{photo_id_1}.jpg").exists()
+        assert (thumb_dir / f"{photo_id_2}.jpg").exists()
+
+        # 4. delete_photo_atomic_sync on SQLite OperationalError preserves SQLite, ChromaDB, and thumbnail
+        with patch.object(
+            db_session,
+            "commit",
+            side_effect=OperationalError("COMMIT", {}, Exception("database is locked")),
+        ):
+            with pytest.raises(OperationalError):
+                folder_mgr.delete_photo_atomic_sync(
+                    db_session,
+                    photo_id_1,
+                    vector_repository=vector_repo,
+                    thumbnail_path_fn=thumb_fn,
+                )
+        db_session.rollback()
+        assert db_session.query(models.Image).filter(models.Image.id == photo_id_1).first() is not None
+        assert collection.get(ids=[photo_id_1])["ids"] == [photo_id_1]
+        assert (thumb_dir / f"{photo_id_1}.jpg").exists()
+
+        # 5. Post-commit ChromaDB error after successful SQLite commit does NOT skip thumbnail cleanup
+        failing_vector_repo = MagicMock()
+        failing_vector_repo.delete.side_effect = RuntimeError("ChromaDB transient delete error")
+        folder_mgr.delete_photo_atomic_sync(
+            db_session,
+            photo_id_1,
+            vector_repository=failing_vector_repo,
+            thumbnail_path_fn=thumb_fn,
+        )
+        assert db_session.query(models.Image).filter(models.Image.id == photo_id_1).first() is None
+        assert not (thumb_dir / f"{photo_id_1}.jpg").exists()
+
+        # 6. Normal remove_folder_data commits SQLite first, then deletes ChromaDB + remaining thumbnails
+        call_order = []
+        orig_commit = db_session.commit
+        orig_vec_delete = vector_repo.delete
+
+        def tracked_commit():
+            call_order.append("sqlite_commit")
+            return orig_commit()
+
+        def tracked_vec_delete(ids):
+            call_order.append("chroma_delete")
+            return orig_vec_delete(ids)
+
+        with patch.object(db_session, "commit", side_effect=tracked_commit), \
+             patch.object(vector_repo, "delete", side_effect=tracked_vec_delete):
+            folder_mgr.remove_folder_data(
+                folder_path,
+                db=db_session,
+                vector_repository=vector_repo,
+                thumbnail_path_fn=thumb_fn,
+            )
+        assert call_order == ["sqlite_commit", "chroma_delete"]
+        assert db_session.query(models.IndexedFolder).count() == 0
+        assert db_session.query(models.Image).count() == 0
+        assert collection.get(ids=[photo_id_2])["ids"] == []
+        assert not (thumb_dir / f"{photo_id_2}.jpg").exists()
+
+        # 7. Partial thumbnail OSError during cleanup_deleted_photo_artifacts does not block remaining thumbnails
+        thumb_a = thumb_dir / "partial_a.jpg"
+        thumb_b = thumb_dir / "partial_b.jpg"
+        thumb_a.write_bytes(b"a")
+        thumb_b.write_bytes(b"b")
+        orig_os_remove = os.remove
+
+        def fail_first_remove(target_path):
+            if target_path == str(thumb_a):
+                raise PermissionError("locked thumbnail")
+            return orig_os_remove(target_path)
+
+        with patch("services.folder_manager.os.remove", side_effect=fail_first_remove):
+            folder_mgr.cleanup_deleted_photo_artifacts(
+                ["partial_a", "partial_b"],
+                vector_repository=MagicMock(),
+                thumbnail_path_fn=thumb_fn,
+            )
+        assert thumb_a.exists()
+        assert not thumb_b.exists()
+    finally:
+        chroma_mod._evict_shared_system_cache(str(chroma_dir), client=chroma_client)
+
 
 
 
