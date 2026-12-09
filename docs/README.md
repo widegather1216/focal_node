@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `02_search_curation` `DEFECT-13` P1 Resolved)
+> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `02_search_curation` `DEFECT-14` P1 Resolved)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`02_search_curation`](./features/02_search_curation/README.md) ([Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md)) *(P1 `DEFECT-14` 64비트 정수 오버플로우 해결 대기)*
-- **현재 단계 (Stage)**: `🩹 Debugging (02_search_curation DEFECT-14)`
-- **직전 완료 작업**: [`02_search_curation`](./features/02_search_curation/README.md) `DEFECT-13` (P1) 해결 완료 (`paginationGuard.ts` 신설로 `shouldAutoFetchNextPage`(`status === 'success' && !isFetchNextPageError` 가드)·`shouldShowFullPageGalleryError`·`resolveGalleryLoaderState`를 분리하고, `GalleryLoaderRow.tsx`·`GalleryStatusViews.tsx`·`PhotoGallery.tsx`에서 `isFetchNextPageError` 추출, 센티넬 행 잔존 시 `fetchNextPage()` 무한 루프 차단, 기로드 사진 보존 및 수동 재시도 버튼을 연동함; `TC-SRC-20` 5종 포함 `node --test tests/frontend/*.test.mjs` `70 passed`, `tsc && vite build` `PASS`, `02_search_curation` 미해결 티켓 `1 / 0`)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(P1 `DEFECT-01~02` 해결 대기)*
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-01)`
+- **직전 완료 작업**: [`02_search_curation`](./features/02_search_curation/README.md) `DEFECT-14` (P1) 해결 완료 (`schemas.py` `MAX_PAGINATION_LIMIT = 500`·`MAX_SQLITE_INT32 = 2_147_483_647` 및 `photos.py` `get_photos` `Query` 바운드로 `limit`/`offset`/`iso_min`/`iso_max` SQLite 64비트 `OverflowError` 500을 HTTP `422`로 차단하고, `searchFilters.ts` `clampIsoFilterValue`·`parseIsoFilterInput`·`parseNumericFilterInput`·`normalizeIsoFilterRange` 및 `FilterRangeInput.tsx`·`SearchFilterMenu.tsx`로 ISO 정수 절사·클램핑·역전 범위 정규화를 연동함; `pytest` `234 passed`, `node --test` `73 passed`, `tsc && vite build` `PASS`, `02_search_curation` 미해결 티켓 `0 / 0` 달성 및 `implementing` 복귀)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"02_search_curation 도메인의 DEFECT-14 티켓 해결해줘"` *(64비트 정수 상한 미검증 `OverflowError` 500 크래시 차단 및 회귀 검증)*
+  > `"04_studio_ui_analytics 도메인의 DEFECT-01 티켓 해결해줘"` *(장비 통계 빈도 상위 15개 절삭 및 최다 활용 조리개 오표시 교정)*
 
 ---
 
@@ -23,7 +23,7 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
-| [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `15/21 (71%)` | `1 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-13 (P1) 해결 및 TC-SRC-... |
+| [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `16/21 (76%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■□□] 2/4` | `3/6 (50%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-01 / deep-bug-hunter / DEFECT-01~02 (P1 2) 발견 및 등록 |
 <!-- AUTO:PROGRESS_TABLE:END -->
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-09]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-14` (P1) 해결 완료 (`backend/app/schemas.py`에 `MAX_PAGINATION_LIMIT = 500`·`MAX_SQLITE_INT32 = 2_147_483_647`를 도입해 `SearchFilter.iso_min`/`iso_max`(`0..2_147_483_647`)와 `SearchRequest`/`SimilarSearchRequest.offset`(`0..2_147_483_647`)을 제한하고, `backend/app/api/photos.py` `get_photos`에 `Query(default=50, ge=1, le=500)`·`Query(default=0, ge=0, le=2_147_483_647)`를 적용해 64비트 정수 초과 `OverflowError` 500 크래시를 HTTP `422`로 차단함(`TC-IDX-19` `limit=0` API/레포 단언 정합화). 프론트엔드는 `src/utils/searchFilters.ts`에 `MAX_ISO_FILTER_VALUE`, `clampIsoFilterValue`, `parseIsoFilterInput`, `parseNumericFilterInput`, `normalizeIsoFilterRange`를 추가해 `FilterRangeInput.tsx`·`SearchFilterMenu.tsx` ISO 입력의 정수 절사·클램핑·역전 범위(`iso_min > iso_max`) 정규화를 적용함; `TC-SRC-21` 포함 `pytest` `234 passed`, `node --test` `73 passed`, `npx tsc --noEmit && npm run build` `PASS`, `02_search_curation` `implementing` 복귀).
 
 - **`[2026-12-09]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-13` (P1) 해결 완료 (`src/utils/paginationGuard.ts`를 신설해 `shouldAutoFetchNextPage`(`status === 'success' && !isFetchNextPageError` 선행 가드)·`shouldShowFullPageGalleryError`·`resolveGalleryLoaderState`를 분리하고, `GalleryLoaderRow.tsx`·`GalleryStatusViews.tsx`·`PhotoGallery.tsx`에서 `useInfiniteQuery`의 `isFetchNextPageError`와 `refetch`를 추출해 페이지 로드 실패 후 센티넬 행 잔존 시 `fetchNextPage()` 무한 요청 폭주를 차단하고 기로드 사진 보존 및 수동 재시도 후 자동 페이지네이션 재개 계약을 확립함; `TC-SRC-20` 5종 포함 `node --test tests/frontend/*.test.mjs` `70 passed`, `npx tsc --noEmit && npm run build` `PASS`).
 

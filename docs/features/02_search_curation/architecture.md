@@ -41,7 +41,7 @@ flowchart TD
   - `[기존]` [`apiError.ts`](../../../src/utils/apiError.ts): Pydantic 422 배열 `detail` 직렬화 및 HTTP 응답 오류 파싱 순수 유틸
   - `[기존]` [`galleryLayout.ts`](../../../src/utils/galleryLayout.ts): 반응형 열 수 계산, `ResizeObserver` 재바인딩, 스크롤 초기화 및 150ms 타이머 가드 순수 유틸
   - `[기존]` [`paginationGuard.ts`](../../../src/utils/paginationGuard.ts): 자동 페이지네이션 에러 가드(`shouldAutoFetchNextPage`), 전체/로더 오류 분기 및 로더 상태 판정 순수 유틸
-  - `[기존]` [`searchFilters.ts`](../../../src/utils/searchFilters.ts): 즐겨찾기 토글 키 제거, 필터 정규화 및 유효 필터 카운트 순수 유틸
+  - `[기존]` [`searchFilters.ts`](../../../src/utils/searchFilters.ts): 즐겨찾기 토글 키 제거, ISO 정수/범위 클램핑(`MAX_ISO_FILTER_VALUE`, `parseIsoFilterInput`, `clampIsoFilterValue`), 필터 정규화 및 유효 필터 카운트 순수 유틸
   - `[기존]` [`searchRequest.ts`](../../../src/utils/searchRequest.ts): 사진 목록/검색/유사검색 HTTP 요청 및 `AbortSignal` 전달 순수 유틸
   - `[수정]` [`api.ts`](../../../src/services/api.ts): `searchPhotos`, `getSmartAlbums`, `createSmartAlbum`, `deleteSmartAlbum`
   - `[수정]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): 검색 필터 정규화 상태, 차트 드릴다운 및 스마트 앨범 원클릭 적용 액션
@@ -52,7 +52,7 @@ flowchart TD
   - `[수정]` [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx): 기종/렌즈/ISO/조리개/35mm화각/점수 필터 및 스마트 앨범 저장 트리거
   - `[수정]` [`Sidebar.tsx`](../../../src/components/Sidebar.tsx): Smart Albums 섹션 리스트 및 삭제 버튼
   - `[기존]` [`SidebarSearchControls.tsx`](../../../src/components/sidebar/SidebarSearchControls.tsx): 자연어 검색바 및 즐겨찾기 필터 토글
-  - `[기존]` [`FilterRangeInput.tsx`](../../../src/components/filter/FilterRangeInput.tsx): 최소/최대 수치 범위 입력 서브컴포넌트
+  - `[기존]` [`FilterRangeInput.tsx`](../../../src/components/filter/FilterRangeInput.tsx): 최소/최대 수치 범위 입력(`min`/`max`/`step` 제약 지원) 서브컴포넌트
 
 ---
 

@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-14 OPEN)`
-- **인수 조건 통과율**: `15 / 21 (71%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🛠️ Implementing (Active DEFECT: 0건)`
+- **인수 조건 통과율**: `16 / 21 (76%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -56,7 +56,7 @@
 | `TC-SRC-18` | Boundary | `PhotoGallery` 검색/필터/폴더 전환 시 `useVirtualizer` `scrollOffset` 초기화 | `-` | `PASS` | Fixed in `DEFECT-11` |
 | `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
 | `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `PASS` | Fixed in `DEFECT-13` ([`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs)) |
-| `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `FAIL (DEFECT-14)` | P1 High |
+| `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-14` ([`test_api_search.py`](../../../backend/tests/test_api_search.py#L975-L1041), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L94-L160)) |
 
 ---
 
@@ -154,11 +154,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/paginationGuard.test.mjs` (`5 passed`, `TC-SRC-20.1~5` Red ➔ Green 포함), `node --test tests/frontend/*.test.mjs` (`70 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-14] `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 미검증 `OverflowError` 500 크래시
-- **현재 상태**: 🟡 OPEN
-- **심각도**: 🟠 P1 High (`Crash / 500 Internal Server Error`)
-- **위치**: [`schemas.py`](../../../backend/app/schemas.py#L100-L101), [`schemas.py`](../../../backend/app/schemas.py#L130-L138), [`photos.py`](../../../backend/app/api/photos.py#L116-L118), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L9-L14)
-- **원인 및 실증**: `limit/offset/iso_min`에 `2^63-1` 초과 값(`99999999999999999999`) 입력 시 SQLite `OverflowError: Python int too large to convert to SQLite INTEGER` HTTP 500 크래시 실증. `SearchFilterMenu` ISO 입력도 소수·초과 정수를 그대로 전송함.
-- **수정 방향**: `get_photos` `Query(ge=1, le=500)`/`Query(ge=0, le=2_147_483_647)`, `SearchRequest`/`SimilarSearchRequest.offset`·`SearchFilter.iso_min/max` 상한(`<= 2_147_483_647`) 적용 및 프론트 ISO 입력 정수 정제.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`schemas.py`](../../../backend/app/schemas.py#L6-L141), [`photos.py`](../../../backend/app/api/photos.py#L10-L125), [`searchFilters.ts`](../../../src/utils/searchFilters.ts#L1-L97), [`FilterRangeInput.tsx`](../../../src/components/filter/FilterRangeInput.tsx#L3-L61), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L4-L170), [`test_api_search.py`](../../../backend/tests/test_api_search.py#L975-L1041), [`test_backend_hardening.py`](../../../backend/tests/test_backend_hardening.py#L3296-L3300), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L94-L160)
+  - **원인 및 조치**: `get_photos`의 `limit`/`offset`이 무검증 `int`였고 `SearchRequest`/`SimilarSearchRequest.offset`과 `SearchFilter.iso_min`/`iso_max`에 상한이 없어 `2^63-1` 초과 정수(`99999999999999999999`) 전달 시 SQLite `OverflowError` 500 크래시가 발생하며, `SearchFilterMenu.tsx`도 비정수·음수·초과 ISO 값을 그대로 전송하던 결함을 확인함. `schemas.py`에 `MAX_PAGINATION_LIMIT = 500`, `MAX_SQLITE_INT32 = 2_147_483_647`을 정의해 `SearchFilter.iso_min`/`iso_max`(`0..2_147_483_647`)와 `SearchRequest`/`SimilarSearchRequest.offset`(`0..2_147_483_647`)을 제한하고, `photos.py` `get_photos`에 `Query(default=50, ge=1, le=500)`·`Query(default=0, ge=0, le=2_147_483_647)`를 적용해 API 경계에서 HTTP `422`로 차단함(`TC-IDX-19` `GET /api/photos?limit=0` 단언을 `422` + `PhotoRepository.list_photos == []` 계약에 맞게 갱신). 프론트엔드는 `searchFilters.ts`에 `MAX_ISO_FILTER_VALUE`, `clampIsoFilterValue`, `parseNumericFilterInput`, `parseIsoFilterInput`, `normalizeIsoFilterRange`를 신설하고 `FilterRangeInput`·`SearchFilterMenu`에 연동해 ISO 입력의 정수 절사·음수/초과 클램핑(`0..2_147_483_647`)·역전 범위(`iso_min > iso_max`) 정규화를 적용함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`234 passed`), `node --test tests/frontend/*.test.mjs` (`73 passed`, `TC-SRC-21` 3종 포함), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ---
 
