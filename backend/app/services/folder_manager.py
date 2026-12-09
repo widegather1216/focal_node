@@ -7,7 +7,6 @@ atomic photo deletion, and registered folder validation and removal.
 
 import logging
 import os
-import unicodedata
 from typing import Callable, List, Optional
 
 from sqlalchemy.orm import Session
@@ -21,7 +20,6 @@ from services.photo import get_thumbnail_path
 from utils.path import (
     is_path_within_folder,
     normalize_path_preserving_leaf_symlink,
-    resolve_path_without_leaf_symlink,
     to_slash_bounded_prefix,
 )
 
@@ -132,16 +130,8 @@ def delete_photo_atomic_sync(
 
 
 def normalize_path_for_comparison(path: str) -> str:
-    """Resolves symlinks and normalizes Unicode (NFC) and case for path comparisons."""
-    if not isinstance(path, str) or not path.strip():
-        return ""
-    try:
-        resolved_path = os.path.realpath(path)
-    except Exception as path_err:
-        logger.debug("realpath failed for %s; falling back to normpath: %s", path, path_err)
-        resolved_path = os.path.normpath(path)
-    # macOS APFS stores filenames in NFD while UI/Tauri passes NFC strings; unify to NFC before comparing.
-    return unicodedata.normalize("NFC", resolved_path).lower()
+    """Normalizes Unicode (NFC) and case without expanding a leaf symlink."""
+    return normalize_path_preserving_leaf_symlink(path)
 
 
 def to_folder_prefix_pair(folder_path: str) -> Optional[tuple[str, str]]:
@@ -149,8 +139,17 @@ def to_folder_prefix_pair(folder_path: str) -> Optional[tuple[str, str]]:
     normalized_root = normalize_path_for_comparison(folder_path)
     if not normalized_root:
         return None
-    folder_prefix = normalized_root if normalized_root.endswith(os.sep) else normalized_root + os.sep
-    return normalized_root, folder_prefix
+    return normalized_root, to_slash_bounded_prefix(normalized_root)
+
+
+def _matches_folder_prefix(
+    normalized_dir: str,
+    folder_root: str,
+    folder_prefix: str,
+) -> bool:
+    return bool(normalized_dir) and (
+        normalized_dir == folder_root or normalized_dir.startswith(folder_prefix)
+    )
 
 
 def belongs_to_any_folder(
@@ -162,13 +161,12 @@ def belongs_to_any_folder(
     if not canonical_prefixes:
         return False
     normalized_parent = normalize_path_for_comparison(parent_dir)
-    normalized_file = normalize_path_for_comparison(file_path)
+    file_dir = os.path.dirname(file_path) if isinstance(file_path, str) and file_path.strip() else ""
+    normalized_file_dir = normalize_path_for_comparison(file_dir)
     for folder_root, folder_prefix in canonical_prefixes:
-        if (
-            normalized_parent == folder_root
-            or normalized_parent.startswith(folder_prefix)
-            or normalized_file.startswith(folder_prefix)
-        ):
+        if _matches_folder_prefix(normalized_parent, folder_root, folder_prefix):
+            return True
+        if _matches_folder_prefix(normalized_file_dir, folder_root, folder_prefix):
             return True
     return False
 

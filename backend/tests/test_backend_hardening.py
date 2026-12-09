@@ -4446,5 +4446,280 @@ def test_tc_idx_29_folder_and_photo_deletion_clears_critique_status_manager(
             critique_status_manager.clear(pid)
 
 
+def test_tc_idx_30_duplicate_hash_overwrite_cleans_superseded_record(
+    db_session, tmp_path, monkeypatch
+):
+    """
+    TC-IDX-30 (Part 1 / DEFECT-24):
+    Verifies that when an already-indexed file (OLD_HASH_A) is overwritten with bytes whose
+    SHA-256 already exists in DB at another path (HASH_B), index_single_file_sync:
+    1. Preserves OLD_HASH_A across SQLite/Chroma/thumbnail/critique if SQLite commit fails.
+    2. Deletes superseded OLD_HASH_A atomically (SQLite first, then Chroma/thumbnail/critique)
+       and isolates post-commit Chroma delete errors without corrupting HASH_B.
+    3. Respects cancellation before mutation and preserves HASH_B on mtime-only touch.
+    """
+    from unittest.mock import MagicMock, patch
+    from sqlalchemy.exc import OperationalError
+    from sqlalchemy.orm import sessionmaker
+    import services.indexing_service as idx_svc
+    from repositories.vector_repository import VectorRepository
+    from services.critique_status import critique_status_manager
+    from services.indexing_state import indexing_state_manager
+    from tests.conftest import engine as test_engine
+
+    photo_dir = tmp_path / "photos_tc30"
+    photo_dir.mkdir()
+    thumb_dir = tmp_path / "thumbs_tc30"
+    thumb_dir.mkdir()
+    monkeypatch.setattr(idx_svc, "get_thumbnail_path", lambda pid: str(thumb_dir / f"{pid}.jpg"))
+
+    file_a = photo_dir / "a.jpg"
+    file_b = photo_dir / "b.jpg"
+    file_c = photo_dir / "c.jpg"
+    Image.new("RGB", (32, 32), color="red").save(str(file_a), format="JPEG")
+    Image.new("RGB", (32, 32), color="blue").save(str(file_b), format="JPEG")
+    Image.new("RGB", (32, 32), color="green").save(str(file_c), format="JPEG")
+    os.utime(file_a, (100.0, 100.0))
+    os.utime(file_b, (100.0, 100.0))
+    os.utime(file_c, (100.0, 100.0))
+
+    old_hash_a = idx_svc.calculate_sha256(str(file_a))
+    hash_b = idx_svc.calculate_sha256(str(file_b))
+    old_hash_c = idx_svc.calculate_sha256(str(file_c))
+    assert len({old_hash_a, hash_b, old_hash_c}) == 3
+
+    SessionFactory = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+    db_session.add(models.IndexedFolder(path=str(photo_dir)))
+    for pid, fpath, fname, caption in (
+        (old_hash_a, file_a, "a.jpg", "old caption A"),
+        (hash_b, file_b, "b.jpg", "keep caption B"),
+        (old_hash_c, file_c, "c.jpg", "old caption C"),
+    ):
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir=str(photo_dir),
+                file_path=str(fpath),
+                file_name=fname,
+                file_size=fpath.stat().st_size,
+                file_mtime=100.0,
+                mime_type="image/jpeg",
+                is_favorite=(pid == hash_b),
+            )
+        )
+        db_session.add(models.ImageMetadata(image_id=pid, width=32, height=32))
+        db_session.add(models.AIAnalysis(image_id=pid, caption=caption, critique=f"critique:{pid}"))
+        (thumb_dir / f"{pid}.jpg").write_bytes(b"thumb:" + pid.encode())
+    db_session.commit()
+
+    chroma_vectors = {
+        old_hash_a: [0.1] * 768,
+        hash_b: [0.2] * 768,
+        old_hash_c: [0.3] * 768,
+    }
+
+    def fake_delete(ids):
+        for pid in ids:
+            chroma_vectors.pop(pid, None)
+
+    mock_coll = MagicMock()
+    mock_coll.get.side_effect = lambda ids, **kwargs: {
+        "ids": [pid for pid in ids if pid in chroma_vectors],
+        "embeddings": [chroma_vectors[pid] for pid in ids if pid in chroma_vectors],
+    }
+    mock_coll.delete.side_effect = fake_delete
+
+    for pid in (old_hash_a, hash_b, old_hash_c):
+        critique_status_manager.reset(pid)
+        critique_status_manager.update(pid, 4, 4, "완료", 100, status="completed", critique=f"critique:{pid}")
+
+    # Overwrite a.jpg and c.jpg with exact bytes of b.jpg (hash_b)
+    b_bytes = file_b.read_bytes()
+    file_a.write_bytes(b_bytes)
+    os.utime(file_a, (200.0, 200.0))
+    file_c.write_bytes(b_bytes)
+    os.utime(file_c, (200.0, 200.0))
+    assert idx_svc.calculate_sha256(str(file_a)) == hash_b
+    assert idx_svc.calculate_sha256(str(file_c)) == hash_b
+
+    try:
+        with patch.object(VectorRepository, "collection", new_callable=lambda: mock_coll):
+            # 1. SQLite commit failure must preserve old_hash_a across SQLite/Chroma/thumb/critique
+            real_session = SessionFactory()
+            with patch.object(idx_svc, "SessionLocal", return_value=real_session), \
+                 patch.object(
+                     real_session,
+                     "commit",
+                     side_effect=OperationalError("COMMIT", {}, Exception("database is locked")),
+                 ):
+                assert idx_svc.index_single_file_sync(str(file_a)) == "error"
+
+            db_session.expire_all()
+            assert db_session.query(models.Image).filter_by(id=old_hash_a).first() is not None
+            assert old_hash_a in chroma_vectors
+            assert (thumb_dir / f"{old_hash_a}.jpg").exists()
+            assert critique_status_manager.get(old_hash_a)["status"] == "completed"
+
+            # 2. Post-commit Chroma delete failure still removes SQLite/thumb/critique for old_hash_a
+            #    without corrupting hash_b
+            mock_coll.delete.side_effect = RuntimeError("Chroma temporary error")
+            assert idx_svc.index_single_file_sync(str(file_a)) == "skipped_duplicate_hash"
+
+            db_session.expire_all()
+            assert db_session.query(models.Image).filter_by(id=old_hash_a).first() is None
+            assert db_session.query(models.ImageMetadata).filter_by(image_id=old_hash_a).first() is None
+            assert db_session.query(models.AIAnalysis).filter_by(image_id=old_hash_a).first() is None
+            assert not (thumb_dir / f"{old_hash_a}.jpg").exists()
+            assert critique_status_manager.get(old_hash_a)["status"] == "idle"
+
+            # Target hash_b record must remain untouched
+            b_row = db_session.query(models.Image).filter_by(id=hash_b).first()
+            assert b_row is not None and b_row.file_path == str(file_b) and b_row.is_favorite is True
+            assert hash_b in chroma_vectors
+            assert (thumb_dir / f"{hash_b}.jpg").exists()
+            assert critique_status_manager.get(hash_b)["status"] == "completed"
+
+            # 3. Cancelled run must not delete old_hash_c
+            mock_coll.delete.side_effect = fake_delete
+            indexing_state_manager.reset_status()
+            cancelled_run_id = indexing_state_manager.try_start_indexing_run()
+            assert cancelled_run_id is not None
+            indexing_state_manager.cancel()
+            assert idx_svc.index_single_file_sync(str(file_c), run_id=cancelled_run_id) == "cancelled"
+            assert db_session.query(models.Image).filter_by(id=old_hash_c).first() is not None
+            assert old_hash_c in chroma_vectors
+            indexing_state_manager.reset_status()
+
+            # 4. Clean overwrite removes old_hash_c from SQLite + Chroma + thumb + critique
+            assert idx_svc.index_single_file_sync(str(file_c)) == "skipped_duplicate_hash"
+            db_session.expire_all()
+            assert db_session.query(models.Image).filter_by(id=old_hash_c).first() is None
+            assert old_hash_c not in chroma_vectors
+            assert not (thumb_dir / f"{old_hash_c}.jpg").exists()
+            assert critique_status_manager.get(old_hash_c)["status"] == "idle"
+
+            # Re-running duplicate file and touching original file keep hash_b intact
+            assert idx_svc.index_single_file_sync(str(file_c)) == "skipped_duplicate_hash"
+            os.utime(file_b, (300.0, 300.0))
+            assert idx_svc.index_single_file_sync(str(file_b)) == "skipped"
+            assert db_session.query(models.Image).filter_by(id=hash_b).first() is not None
+            assert hash_b in chroma_vectors
+    finally:
+        indexing_state_manager.reset_status()
+        for pid in (old_hash_a, hash_b, old_hash_c):
+            critique_status_manager.clear(pid)
+
+
+def test_tc_idx_30_zombie_gc_preserves_leaf_symlink_boundaries(
+    db_session, tmp_path, monkeypatch
+):
+    """
+    TC-IDX-30 (Part 2 / DEFECT-24 / GOTCHA-06):
+    Verifies folder_manager.normalize_path_for_comparison, belongs_to_any_folder, and
+    cleanup_zombie_records obey GOTCHA-06 (resolve parent symlinks without expanding leaf symlinks):
+    1. Unregistered leaf symlink (file or subdir) pointing into an indexed folder IS purged as zombie.
+    2. Valid leaf symlink inside an indexed folder pointing outside IS preserved.
+    3. Registered leaf symlink folder keeps its own direct files while purging unindexed target siblings.
+    4. Dangling symlink inside an indexed folder IS purged as zombie.
+    """
+    from unittest.mock import patch
+    import services.folder_manager as folder_mgr
+    import services.indexing_service as idx_svc
+
+    thumb_dir = tmp_path / "thumbs_tc30_sym"
+    thumb_dir.mkdir()
+    monkeypatch.setattr(idx_svc, "get_thumbnail_path", lambda pid: str(thumb_dir / f"{pid}.jpg"))
+
+    indexed_dir = tmp_path / "IndexedPhotos"
+    unindexed_dir = tmp_path / "UnindexedOutside"
+    target_album = tmp_path / "TargetAlbum"
+    indexed_dir.mkdir()
+    unindexed_dir.mkdir()
+    target_album.mkdir()
+
+    real_in_indexed = indexed_dir / "real.jpg"
+    real_in_indexed.write_bytes(b"real-in-indexed")
+    real_in_unindexed = unindexed_dir / "outside_real.jpg"
+    real_in_unindexed.write_bytes(b"real-outside")
+    sibling_in_target = target_album / "sibling.jpg"
+    sibling_in_target.write_bytes(b"target-sibling")
+
+    # Symlink fixtures
+    leak_file_link = unindexed_dir / "leak_to_indexed.jpg"
+    os.symlink(str(real_in_indexed), str(leak_file_link))
+    leak_sub_link = unindexed_dir / "leak_subdir"
+    os.symlink(str(indexed_dir), str(leak_sub_link))
+    leak_sub_file = leak_sub_link / "real.jpg"
+
+    valid_leaf_link = indexed_dir / "valid_outside_link.jpg"
+    os.symlink(str(real_in_unindexed), str(valid_leaf_link))
+
+    album_link = tmp_path / "AlbumLink"
+    os.symlink(str(target_album), str(album_link))
+    shot_in_album_link = album_link / "sibling.jpg"
+
+    broken_link = indexed_dir / "broken.jpg"
+    os.symlink(str(tmp_path / "missing_target.jpg"), str(broken_link))
+
+    db_session.add_all([
+        models.IndexedFolder(path=str(indexed_dir)),
+        models.IndexedFolder(path=str(album_link)),
+    ])
+    records = [
+        ("tc30_real_indexed", str(indexed_dir), str(real_in_indexed), "real.jpg"),
+        ("tc30_valid_leaf_link", str(indexed_dir), str(valid_leaf_link), "valid_outside_link.jpg"),
+        ("tc30_album_link_shot", str(album_link), str(shot_in_album_link), "sibling.jpg"),
+        ("tc30_leak_file_link", str(unindexed_dir), str(leak_file_link), "leak_to_indexed.jpg"),
+        ("tc30_leak_sub_file", str(leak_sub_link), str(leak_sub_file), "real.jpg"),
+        ("tc30_target_sibling", str(target_album), str(sibling_in_target), "sibling.jpg"),
+        ("tc30_broken_link", str(indexed_dir), str(broken_link), "broken.jpg"),
+    ]
+    for pid, pdir, fpath, fname in records:
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir=pdir,
+                file_path=fpath,
+                file_name=fname,
+                file_size=10,
+                file_mtime=time.time(),
+                mime_type="image/jpeg",
+                is_favorite=False,
+            )
+        )
+        (thumb_dir / f"{pid}.jpg").write_bytes(b"thumb:" + pid.encode())
+    db_session.commit()
+
+    # Direct belongs_to_any_folder boundary checks
+    prefixes = [
+        pair
+        for raw_path in (str(indexed_dir), str(album_link))
+        if (pair := folder_mgr.to_folder_prefix_pair(raw_path)) is not None
+    ]
+    assert folder_mgr.belongs_to_any_folder(str(valid_leaf_link), str(indexed_dir), prefixes) is True
+    assert folder_mgr.belongs_to_any_folder(str(shot_in_album_link), str(album_link), prefixes) is True
+    assert folder_mgr.belongs_to_any_folder(str(leak_file_link), str(unindexed_dir), prefixes) is False
+    assert folder_mgr.belongs_to_any_folder(str(leak_sub_file), str(leak_sub_link), prefixes) is False
+    assert folder_mgr.belongs_to_any_folder(str(sibling_in_target), str(target_album), prefixes) is False
+
+    deleted_vectors: list[str] = []
+    with patch.object(idx_svc, "vector_repo") as mock_vector:
+        mock_vector.delete.side_effect = lambda ids: deleted_vectors.extend(ids)
+        idx_svc.cleanup_zombie_records(db=db_session)
+
+    surviving_ids = {"tc30_real_indexed", "tc30_valid_leaf_link", "tc30_album_link_shot"}
+    purged_ids = {"tc30_leak_file_link", "tc30_leak_sub_file", "tc30_target_sibling", "tc30_broken_link"}
+
+    for pid in surviving_ids:
+        assert db_session.query(models.Image).filter_by(id=pid).first() is not None
+        assert (thumb_dir / f"{pid}.jpg").exists()
+
+    for pid in purged_ids:
+        assert db_session.query(models.Image).filter_by(id=pid).first() is None
+        assert not (thumb_dir / f"{pid}.jpg").exists()
+
+    assert set(deleted_vectors) == purged_ids
+
+
 
 

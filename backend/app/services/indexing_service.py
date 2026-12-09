@@ -28,6 +28,7 @@ from services.folder_manager import (
     cleanup_zombie_records as _cleanup_zombie_records_impl,
     delete_photo_atomic_sync as _delete_photo_atomic_sync_impl,
     identify_zombie_photo_ids as _identify_zombie_photo_ids_impl,
+    purge_photo_records_batch,
     remove_folder_data as _remove_folder_data_impl,
 )
 from services.indexing_state import indexing_state_manager
@@ -240,8 +241,23 @@ def _safe_rollback_session(db_session: Session) -> None:
         logger.warning("Failed to rollback batch session cleanly: %s", rollback_err)
 
 
+def _cleanup_superseded_photo(db_session: Session, superseded_image_id: str) -> None:
+    """Removes a superseded photo row and its post-commit artifacts."""
+    purge_photo_records_batch(
+        db_session,
+        [superseded_image_id],
+        vector_repository=vector_repo,
+        thumbnail_path_fn=get_thumbnail_path,
+        commit=True,
+    )
+
+
 def _resolve_hash_conflict(
-    file_path: str, image_id: str, file_size: int, file_mtime: float
+    file_path: str,
+    image_id: str,
+    file_size: int,
+    file_mtime: float,
+    superseded_image_id: Optional[str] = None,
 ) -> Optional[str]:
     """Handles existing SHA-256 matches by updating mtime/size or reporting duplicate hash."""
     db_session: Optional[Session] = None
@@ -255,6 +271,8 @@ def _resolve_hash_conflict(
             existing_by_id.file_size = file_size
             db_session.commit()
             return "skipped"
+        if superseded_image_id and superseded_image_id != image_id:
+            _cleanup_superseded_photo(db_session, superseded_image_id)
         print(f"[Indexer] Hash duplicate found. Skipping: {file_path}", flush=True)
         return "skipped_duplicate_hash"
     except Exception:
@@ -304,7 +322,13 @@ def index_single_file_sync(file_path: str, run_id: Optional[int] = None) -> Unio
         image_id = calculate_sha256(file_path)
         if _is_active_run_cancelled(effective_run_id):
             return "cancelled"
-        conflict_status = _resolve_hash_conflict(file_path, image_id, file_size, file_mtime)
+        conflict_status = _resolve_hash_conflict(
+            file_path,
+            image_id,
+            file_size,
+            file_mtime,
+            superseded_image_id=existing_or_superseded_id,
+        )
         if conflict_status is not None:
             if _is_active_run_cancelled(effective_run_id):
                 return "cancelled"
