@@ -7,6 +7,7 @@ import { PhotoExifView } from './detail/PhotoExifView';
 import { PhotoCritiqueView } from './detail/PhotoCritiqueView';
 import { PhotoAiAnalysisView } from './detail/PhotoAiAnalysisView';
 import { LoadingSpinner } from './common/LoadingSpinner';
+import { formatPhotoColorSpace, formatPhotoResolution } from '../utils/photoDetailDisplay';
 
 export function DetailPanel() {
   const openFullscreen = useAppStore(state => state.openFullscreen);
@@ -174,8 +175,8 @@ export function DetailPanel() {
                     <h4 style={{ margin: '0 0 6px 0', fontSize: '14px', fontWeight: 600, wordBreak: 'break-all' }}>{photo.file_name}</h4>
                     <div style={{ fontSize: '11px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '3px' }}>
                       {[
-                        { label: '해상도:', value: `${photo.metadata.width} × ${photo.metadata.height}` },
-                        { label: '색상 공간:', value: photo.metadata.color_space },
+                        { label: '해상도:', value: formatPhotoResolution(photo.metadata?.width, photo.metadata?.height) },
+                        { label: '색상 공간:', value: formatPhotoColorSpace(photo.metadata?.color_space) },
                       ].map((item, idx) => (
                         <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                           <span style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>{item.label}</span>

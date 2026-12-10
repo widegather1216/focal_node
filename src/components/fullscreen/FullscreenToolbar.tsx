@@ -1,17 +1,18 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ZoomOut, ZoomIn, RotateCcw, Eye, Info } from 'lucide-react';
+import type { FullscreenFitMode } from '../../utils/fullscreenKeyboard';
 
 interface FullscreenToolbarProps {
   fileName?: string;
   isVisible: boolean;
   scale: number;
-  fitMode: 'fit-height' | 'contain' | 'cover';
+  fitMode: FullscreenFitMode;
   showMetadata: boolean;
   onZoomOut: () => void;
   onZoomIn: () => void;
   onResetZoom: () => void;
-  onSelectFitMode: (mode: 'fit-height' | 'contain') => void;
+  onSelectFitMode: (mode: FullscreenFitMode) => void;
   onToggleZenMode: () => void;
   onToggleMetadata: () => void;
   onClose: () => void;

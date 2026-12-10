@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { Check, Heart } from 'lucide-react';
 import { api } from '../../services/api';
 import { PhotoSummary } from '../../types/photo';
+import { arePhotoCardPropsEqual } from '../../utils/photoCardHelpers';
 
 interface PhotoCardProps {
   photo: PhotoSummary;
@@ -199,8 +200,4 @@ export const PhotoCard = memo<PhotoCardProps>(({
       </div>
     </motion.div>
   );
-}, (prev, next) => (
-  prev.photo.id === next.photo.id &&
-  prev.photo.is_favorite === next.photo.is_favorite &&
-  prev.isSelected === next.isSelected
-));
+}, arePhotoCardPropsEqual);

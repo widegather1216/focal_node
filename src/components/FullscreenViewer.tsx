@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2 } from 'lucide-react';
 import { usePhotoDetailQuery } from '../hooks/usePhotoDetailQuery';
@@ -7,14 +7,21 @@ import { FullscreenMetadataOverlay } from './fullscreen/FullscreenMetadataOverla
 import { FullscreenToolbar } from './fullscreen/FullscreenToolbar';
 import { FullscreenNavigation } from './fullscreen/FullscreenNavigation';
 import { api } from '../services/api';
+import {
+  clampFullscreenScale,
+  KEY_FULLSCREEN_ZOOM_STEP,
+  shouldInterceptFullscreenWheel,
+  WHEEL_FULLSCREEN_ZOOM_STEP,
+  type FullscreenFitMode,
+} from '../utils/fullscreenKeyboard';
 
-function getFitModeImageStyle(fitMode: 'fit-height' | 'contain' | 'cover'): React.CSSProperties {
+function getFitModeImageStyle(fitMode: FullscreenFitMode): React.CSSProperties {
   return {
-    height: fitMode === 'fit-height' || fitMode === 'cover' ? '100vh' : 'auto',
-    width: fitMode === 'cover' ? '100vw' : 'auto',
-    maxHeight: fitMode === 'fit-height' ? '100vh' : fitMode === 'contain' ? '92vh' : 'none',
+    height: fitMode === 'fit-height' ? '100vh' : 'auto',
+    width: 'auto',
+    maxHeight: fitMode === 'fit-height' ? '100vh' : '92vh',
     maxWidth: fitMode === 'contain' ? '92vw' : 'none',
-    objectFit: fitMode === 'cover' ? 'cover' : 'contain',
+    objectFit: 'contain',
   };
 }
 
@@ -37,36 +44,46 @@ export function FullscreenViewer() {
     toggleZenMode,
   } = useFullscreenControls();
 
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [viewportElement, setViewportElement] = useState<HTMLDivElement | null>(null);
+  const scaleRef = useRef(scale);
   const [isFullLoaded, setIsFullLoaded] = useState(false);
   const { data: photo } = usePhotoDetailQuery(fullscreenPhotoId);
+
+  useEffect(() => {
+    scaleRef.current = scale;
+  }, [scale]);
 
   useEffect(() => {
     setIsFullLoaded(false);
   }, [fullscreenPhotoId]);
 
-  if (!isFullscreenOpen || !fullscreenPhotoId) return null;
+  useEffect(() => {
+    if (!viewportElement) return;
 
-  const thumbUrl = api.getPhotoThumbnailUrl(fullscreenPhotoId);
-  const originalUrl = `${api.getPhotoOriginalUrl(fullscreenPhotoId)}?raw=true`;
+    // Register a non-passive listener because React synthetic onWheel defaults to passive and ignores preventDefault().
+    const handleNativeWheel = (event: WheelEvent) => {
+      if (!shouldInterceptFullscreenWheel(scaleRef.current, event)) return;
+      event.preventDefault();
+      if (event.deltaY === 0) return;
+      const zoomDelta = event.deltaY < 0 ? WHEEL_FULLSCREEN_ZOOM_STEP : -WHEEL_FULLSCREEN_ZOOM_STEP;
+      setScale((prev) => clampFullscreenScale(prev + zoomDelta));
+    };
+
+    viewportElement.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => viewportElement.removeEventListener('wheel', handleNativeWheel);
+  }, [setScale, viewportElement]);
+
+  const isViewerVisible = Boolean(isFullscreenOpen && fullscreenPhotoId);
+  const thumbUrl = fullscreenPhotoId ? api.getPhotoThumbnailUrl(fullscreenPhotoId) : '';
+  const originalUrl = fullscreenPhotoId ? `${api.getPhotoOriginalUrl(fullscreenPhotoId)}?raw=true` : '';
   const imageUrl = imgError ? thumbUrl : originalUrl;
   const fitImageStyle = getFitModeImageStyle(fitMode);
 
-  const handleWheel = (event: React.WheelEvent) => {
-    if (event.ctrlKey || event.metaKey || scale > 1) {
-      event.preventDefault();
-      if (event.deltaY < 0) {
-        setScale((prev) => Math.min(prev + 0.25, 4));
-      } else {
-        setScale((prev) => Math.max(prev - 0.25, 0.5));
-      }
-    }
-  };
-
   return (
     <AnimatePresence>
-      {isFullscreenOpen && (
+      {isViewerVisible && fullscreenPhotoId && (
         <motion.div
+          key="fullscreen-viewer"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -91,8 +108,8 @@ export function FullscreenViewer() {
             scale={scale}
             fitMode={fitMode}
             showMetadata={showMetadata}
-            onZoomOut={() => setScale((prev) => Math.max(prev - 0.5, 0.5))}
-            onZoomIn={() => setScale((prev) => Math.min(prev + 0.5, 4))}
+            onZoomOut={() => setScale((prev) => clampFullscreenScale(prev - KEY_FULLSCREEN_ZOOM_STEP))}
+            onZoomIn={() => setScale((prev) => clampFullscreenScale(prev + KEY_FULLSCREEN_ZOOM_STEP))}
             onResetZoom={() => setScale(1)}
             onSelectFitMode={(mode) => setFitMode(mode)}
             onToggleZenMode={toggleZenMode}
@@ -108,8 +125,7 @@ export function FullscreenViewer() {
 
           {/* Main Image Container */}
           <div
-            ref={containerRef}
-            onWheel={handleWheel}
+            ref={setViewportElement}
             style={{
               position: 'absolute',
               top: 0,
@@ -222,9 +238,7 @@ export function FullscreenViewer() {
           </div>
 
           {/* Bottom Floating Metadata Overlay */}
-          <AnimatePresence>
-            <FullscreenMetadataOverlay photo={photo} isVisible={!isZenMode && showMetadata} />
-          </AnimatePresence>
+          <FullscreenMetadataOverlay photo={photo} isVisible={!isZenMode && showMetadata} />
         </motion.div>
       )}
     </AnimatePresence>
