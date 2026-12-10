@@ -12,7 +12,7 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `7/7 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `7/7 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -27,14 +27,14 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 ## 🗺️ 2. 계층별 구현 로드맵 (Layer-Chunked Roadmap)
 
 ### ✅ Current Baseline (As-Is 기구현 완료)
-- [x] 뉴트럴 다크룸 CSS 변수(`--bg-canvas: #09090b`, `--accent-focal: #e11d48`) 및 EXIF/날짜 포맷터 정의
-  - 📂 구현: [`App.css`](../../../src/App.css), [`exif.ts`](../../../src/utils/exif.ts), [`formatters.ts`](../../../src/utils/formatters.ts)
+- [x] 뉴트럴 다크룸 CSS 변수(`--bg-canvas: #09090b`, `--accent-focal: #e11d48`) 및 EXIF 포맷터 정의
+  - 📂 구현: [`App.css`](../../../src/App.css), [`exif.ts`](../../../src/utils/exif.ts), [`photo.ts`](../../../src/types/photo.ts), [`system.ts`](../../../src/types/system.ts) | 🧪 테스트: [`studioUiRefactor06.test.mjs`](../../../tests/frontend/studioUiRefactor06.test.mjs), [`test_api_photos.py`](../../../backend/tests/test_api_photos.py) (`PASS`)
 - [x] 카메라/렌즈 점유율 및 물리/35mm 환산 화각/조리개 분포 집계 API(`/api/analytics/stats`)
   - 📂 구현: [`analytics.py`](../../../backend/app/api/analytics.py), [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py), [`schemas.py :: GearStatsResponse`](../../../backend/app/schemas.py#L206-L217), [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py), [`image.py`](../../../backend/app/utils/image.py), [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts), [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts) | 🧪 테스트: [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py), [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) (`PASS`)
 - [x] 탭/선택/풀스크린 Zustand 도메인 슬라이스 스토어 및 풀스크린 줌/패닝/단축키·상세 키보드 탐색 제어 훅
-  - 📂 구현: [`useAppStore.ts`](../../../src/store/useAppStore.ts), [`slices/*`](../../../src/store/slices/types.ts), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts), [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts), [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts), [`fullscreenKeyboard.ts`](../../../src/utils/fullscreenKeyboard.ts), [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts) | 🧪 테스트: [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs), [`appStoreRefactor.test.mjs`](../../../tests/frontend/appStoreRefactor.test.mjs), [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs) (`PASS`)
+  - 📂 구현: [`useAppStore.ts`](../../../src/store/useAppStore.ts), [`slices/*`](../../../src/store/slices/types.ts), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts), [`usePhotoScopedError.ts`](../../../src/hooks/usePhotoScopedError.ts), [`photoMetadataEdit.ts`](../../../src/utils/photoMetadataEdit.ts), [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts), [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts), [`fullscreenKeyboard.ts`](../../../src/utils/fullscreenKeyboard.ts), [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts) | 🧪 테스트: [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs), [`appStoreRefactor.test.mjs`](../../../tests/frontend/appStoreRefactor.test.mjs), [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs), [`studioUiRefactor06.test.mjs`](../../../tests/frontend/studioUiRefactor06.test.mjs) (`PASS`)
 - [x] `@tanstack/react-virtual` 갤러리 그리드, 우측 상세 패널, 풀스크린 뷰어 및 Recharts 도넛/바 차트
-  - 📂 구현: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx), [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx) | 🧪 테스트: [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs) (`PASS`)
+  - 📂 구현: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx), [`PhotoErrorAlert.tsx`](../../../src/components/detail/PhotoErrorAlert.tsx), [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx) | 🧪 테스트: [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs) (`PASS`)
 
 ### 🚀 Active Iteration: 통계 차트 인터랙티브 드릴다운 (Click-to-Filter) `[As-Is 완료]`
 - [x] **Step 1 [DB & Types]**: `[N/A - 02_search_curation의 SearchFilters.use_35mm_equivalent 확장 공유]`
@@ -48,12 +48,12 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / systematic-debugger / REFACTOR-05 해결 완료 (showZenHint/zenHintTimerRef/'cover' 데드 코드 및 타이머 누수 제거·resolveAdjacentPhotoId 통합·수정자 키 차단/handleKeyDown 23줄 분해·AnimatePresence exit 복구·passive:false 휠 리스너·PhotoCard 메모 비교 보강·DetailPanel null×null/sRGB 폴백 · node --test 110 passed · tsc/build PASS)`
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / REFACTOR-06 해결 완료 (백엔드 PhotoListMetadata·to_list_response_dict 경량 metadata 추가 · photo.ts/system.ts TS 계약 정합화 · exif.ts Number.isFinite/>0 가드·formatters.ts/formatExifSummary 데드코드 삭제 · usePhotoDetail.ts 렌더 중 ref 변이 제거/언마운트·사진 전환 가드/saveError·detailActionError UI 노출 · pytest 244 passed · node --test 114 passed · tsc/build PASS)`
 - **최근 커밋 (`Recent Commits`)**:
   - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
   - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
   - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
 - **발견된 미해결 결함 (`04_studio_ui_analytics`)**:
-  - `REFACTOR-06`~`08` (`🟡 Should Fix`): TS 모델 계약/EXIF 유틸 방어/훅 정리, UI 중복 JSX·하드코딩 색상 토큰화, 테스트 실효성·위키 정합성 동기화
+  - `REFACTOR-07`~`08` (`🟡 Should Fix`): UI 중복 JSX·하드코딩 색상 토큰화, 테스트 실효성·위키 정합성 동기화
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger`로 다음 권장 티켓 `REFACTOR-06` 해결 착수 (`photo.ts`/`system.ts` TS 계약 정합화·`exif.ts`/`formatters.ts` 방어 가드·`usePhotoDetail.ts` 정리).
+  - `systematic-debugger`로 다음 권장 티켓 `REFACTOR-07` 해결 착수 (`GearDonutCharts.tsx`·`ExifBarCharts.tsx`·`FullscreenToolbar.tsx`·`PhotoCard.tsx`·`FullscreenMetadataOverlay.tsx` 중복 JSX/인라인 EXIF 포맷팅 통일 및 `App.css` 디자인 토큰 치환).

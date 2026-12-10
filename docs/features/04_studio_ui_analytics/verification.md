@@ -97,19 +97,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`110 passed`, [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs) `5 passed` 포함), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-06] TypeScript API 계약(`photo.ts`/`system.ts`), 유틸리티(`exif.ts`/`formatters.ts`) 방어 가드 및 `usePhotoDetail.ts` 정리
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`photo.ts`](../../../src/types/photo.ts#L17-L91), [`system.ts`](../../../src/types/system.ts#L35-L60), [`exif.ts`](../../../src/utils/exif.ts#L7-L66), [`formatters.ts`](../../../src/utils/formatters.ts#L1-L46), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L61-L279)
-- **위반 규칙**: Type Alignment, Defensive Coding (`Number.isFinite`·경계 가드·Rule 4.3 에러 전파), Rule 4.2 네이밍(`res`/`k`/`i`/`d`) & Dead Code 제거
-- **발견된 문제**:
-  - `photo.ts`: `PhotoDetail.metadata.color_space`가 `string | null`이 아닌 `string`으로 선언되어 백엔드와 불일치하고, 미사용 `Photo`/`PhotosResponse`·존재하지 않는 `PhotoMetadata` 8개 필드·런타임 미반환 `PhotoSummary.metadata`(컨펌 필요: `PhotoListResponse` 확장 vs `PhotoCard` 배지 제거)가 존재하며, `system.ts`의 `step`/`total_steps` 미사용 및 `overall` 선택성 불일치가 있습니다.
-  - `exif.ts`의 `Number.isFinite`/`> 0` 가드 누락·`res` 변수명·미사용 `formatExifSummary`, `formatters.ts` 모듈 전체 Dead Code·음수/비유한수/단위초과 경계 누락·빈 `catch`·단일 알파벳 변수(`k`,`i`,`d`)가 존재합니다.
-  - `usePhotoDetail.ts`(299줄)는 렌더 중 `editingRef.current = editing` 변이, `handleSave` 언마운트/사진 전환 후 비가드 `setEditing(false)`, `console.error`만의 묵인 에러 처리를 포함합니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```ts
-  // photo.ts: PhotoDetail.metadata.color_space: string | null 및 미사용 인터페이스/필드 정리
-  // exif.ts: Number.isFinite(num) && num > 0 가드, formattedLabel 리네이밍, 미사용 formatters.ts/formatExifSummary 정리
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설/삭제 파일**: [`models.py :: Image.to_list_response_dict`](../../../backend/app/models.py#L41-L66), [`schemas.py :: PhotoListMetadata / PhotoListResponse`](../../../backend/app/schemas.py#L26-L43), [`test_api_photos.py`](../../../backend/tests/test_api_photos.py#L35-L96), [`photo.ts`](../../../src/types/photo.ts#L17-L78), [`system.ts`](../../../src/types/system.ts#L28-L55), [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts#L1-L34), [`exif.ts`](../../../src/utils/exif.ts#L1-L72), `src/utils/formatters.ts`(삭제), [`photoMetadataEdit.ts`](../../../src/utils/photoMetadataEdit.ts#L1-L111), [`usePhotoScopedError.ts`](../../../src/hooks/usePhotoScopedError.ts#L1-L39), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L1-L275), [`PhotoErrorAlert.tsx`](../../../src/components/detail/PhotoErrorAlert.tsx#L1-L46), [`PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx#L1-L120), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx#L176-L240), [`studioUiRefactor06.test.mjs`](../../../tests/frontend/studioUiRefactor06.test.mjs#L1-L212)
+  - **원인 및 조치**: 사전 확정된 `PhotoSummary.metadata` 설계에 따라 `models.py`·`schemas.py`에 경량 `PhotoListMetadata`(`f_number`, `shutter_speed`, `iso`, `focal_length`, `focal_length_35mm`)를 추가하고 미보유 시 `None`을 반환하도록 정렬함. `photo.ts`의 `PhotoDetail.metadata.color_space`를 `string | null`로 정정하고 `PhotoSummaryMetadata` 바인딩 및 미사용 `Photo`/`PhotosResponse`/`PhotoMetadata`(미존재 8개 필드 포함)를 제거했으며, `system.ts`에서 미존재 `step`/`total_steps` 및 `ModelDownloadStatusResponse.overall` 선택성 불일치를 제거함. `exif.ts`에 `Number.isFinite(num) && num > 0` 방어 가드와 `formattedLabel` 리네이밍을 적용하고 미사용 `formatExifSummary`와 Dead Code `formatters.ts` 모듈을 삭제함. `usePhotoDetail.ts`의 렌더 중 `editingRef.current = editing` 변이를 `useEffect` 동기화로 교체하고, `photoMetadataEdit.ts`·`usePhotoScopedError.ts`·`PhotoErrorAlert.tsx`를 통해 `handleSave` 언마운트/사진 전환 가드 및 `saveError`/`detailActionError` UI 노출을 연동함.
+  - **회귀 테스트 결과**: `HOME=/tmp/fn_test venv/bin/pytest backend/tests` (`244 passed`), `node --test tests/frontend/*.test.mjs` (`114 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-07] UI 컴포넌트 중복 JSX·인라인 EXIF 포맷팅 통일 및 디자인 토큰(`App.css` CSS 변수) 하드코딩 색상 제거
 - **심각도**: 🟡 Should Fix (권장 조치)

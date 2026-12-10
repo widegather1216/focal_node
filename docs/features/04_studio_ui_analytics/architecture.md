@@ -39,12 +39,13 @@ flowchart TD
 - **Backend / Core (`backend/app/`)**:
   - `[기존]` [`analytics.py`](../../../backend/app/api/analytics.py): 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터 (`GearStatsResponse` 응답 계약 적용)
   - `[기존]` [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py): `AnalyticsRepository` — 카메라/렌즈/화각/조리개 통계 집계, 상수(`TOP_*_LIMIT`, `APERTURE_ROUND_PRECISION`) 및 `_is_finite_real` 방어 포맷터
-  - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `GearStatItem`, `GearStatsResponse` Pydantic 통계 응답 스키마
+  - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `PhotoListMetadata`, `PhotoListResponse`, `GearStatItem`, `GearStatsResponse` Pydantic 응답 스키마
+  - `[기존]` [`models.py`](../../../backend/app/models.py): `Image.to_list_response_dict()` 경량 목록 EXIF `metadata` 직렬화 포함
 - **Frontend / Client (`src/`)**:
   - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--accent-focal` 등) 및 유틸리티
   - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
-  - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoDetail`, `SearchFilters` 타입 정의
-  - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadStatusResponse` 타입 정의
+  - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoSummaryMetadata`, `PhotoDetail`, `SearchFilters` 타입 정의
+  - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadEntry`, `ModelDownloadOverall`, `ModelDownloadStatusResponse` 타입 정의
   - `[기존]` [`api.ts`](../../../src/services/api.ts): 강타입 FastAPI HTTP 클라이언트 (`configureApiPortProvider` 역주입으로 순환 의존성 해소)
   - `[기존]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): 6개 도메인 슬라이스 결합 스토어 및 API 포트 프로바이더 바인딩 (`appStoreRefactor.test.mjs` 검증)
   - `[신설]` [`slices/types.ts`](../../../src/store/slices/types.ts): `AppState` & `AppSliceCreator` 결합 스토어 타입 계약
@@ -62,13 +63,15 @@ flowchart TD
   - `[신설]` [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts): `DetailPanel` 해상도(`width != null && height != null`) 및 색상 공간(`color_space ?? 'sRGB'`) 포맷팅 유틸리티
   - `[기존]` [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts): 최다 활용 조리개(`selectMostUsedAperture` / `formatMostUsedApertureLabel`) 계산 유틸리티
   - `[기존]` [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts): 통계 차트 라벨 파싱, 드릴다운 필터 빌더, Recharts v3 엔트리 이름 추출 및 상태 전이 유틸리티
-  - `[기존]` [`formatters.ts`](../../../src/utils/formatters.ts): 파일 크기, 날짜, 시간 포맷팅 유틸리티
+  - `[신설]` [`photoMetadataEdit.ts`](../../../src/utils/photoMetadataEdit.ts): 메타데이터 저장 언마운트/사진 전환 가드(`executePhotoMetadataSave`), 상세 액션 에러 전파(`executePhotoDetailAction`) 및 사진별 에러 맵 유틸리티
   - `[기존]` [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts): 장비 통계 TanStack Query 훅
   - `[기존]` [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts): 풀스크린 줌/패닝/키보드 네비게이션(`resolveAdjacentPhotoId`·`fullscreenKeyboard.ts` 연동) 및 모달 오버레이 가드 제어 훅
   - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 데이터/메타데이터/키보드 탐색 제어 훅
+  - `[신설]` [`usePhotoScopedError.ts`](../../../src/hooks/usePhotoScopedError.ts): 사진 ID별 격리 에러 상태 관리(`saveError`, `detailActionError`, `reindexingError`, `critiqueError`) 훅
   - `[기존]` [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts): 즐겨찾기 낙관적 업데이트 뮤테이션 훅
   - `[기존]` [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): 반응형 가상화 그리드 계산 및 무한 스크롤
-  - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너 (`formatPhotoResolution`/`formatPhotoColorSpace` 방어)
+  - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너 (`formatPhotoResolution`/`formatPhotoColorSpace` 방어 및 에러 배너 연동)
+  - `[신설]` [`PhotoErrorAlert.tsx`](../../../src/components/detail/PhotoErrorAlert.tsx): 상세 패널·AI 분석 공용 dismissible 에러 배너 컴포넌트
   - `[기존]` [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx): 풀스크린 원본 뷰어(`AnimatePresence` exit 지원 및 `{ passive: false }` 네이티브 휠 줌)
   - `[기존]` [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx): 장비 인사이트 대시보드 컨테이너
   - `[기존]` [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx): 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스 (`arePhotoCardPropsEqual` 메모 적용)
