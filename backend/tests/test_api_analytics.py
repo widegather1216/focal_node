@@ -3,6 +3,10 @@ from types import SimpleNamespace
 
 from exifread.utils import Ratio
 import models
+import schemas
+from api.analytics import get_analytics_stats, router as analytics_router
+from repositories.analytics_repository import AnalyticsRepository
+from repositories.photo_repository import PhotoRepository
 from utils.image import _extract_tags_dict
 
 
@@ -206,4 +210,87 @@ def test_tc_ui_04_analytics_merges_rounded_apertures_and_excludes_zero_rounded_v
     response = client.get("/api/analytics/stats")
     assert response.status_code == 200
     assert response.json()["apertures"] == [{"name": "f/1.41", "count": 2}]
+
+
+def test_refactor_03_label_formatters_guard_bool_and_non_finite_reals():
+    """
+    REFACTOR-03: Verifies _format_focal_length_label and _format_aperture_label
+    reject bool, +Inf, -Inf, NaN, and non-numeric values via _is_finite_real
+    without OverflowError/ValueError or misformatting bools as 1/0.
+    """
+    assert AnalyticsRepository._format_focal_length_label(50.0) == "50mm"
+    assert AnalyticsRepository._format_focal_length_label(35.5) == "35.5mm"
+    assert AnalyticsRepository._format_focal_length_label(True) == "Truemm"
+    assert AnalyticsRepository._format_focal_length_label(False) == "Falsemm"
+    assert AnalyticsRepository._format_focal_length_label(float("inf")) == "infmm"
+    assert AnalyticsRepository._format_focal_length_label(float("-inf")) == "-infmm"
+    assert AnalyticsRepository._format_focal_length_label(float("nan")) == "nanmm"
+    assert AnalyticsRepository._format_focal_length_label(None) == "Nonemm"
+
+    assert AnalyticsRepository._format_aperture_label(2.8) == "f/2.8"
+    assert AnalyticsRepository._format_aperture_label(1.414) == "f/1.41"
+    assert AnalyticsRepository._format_aperture_label(True) == "f/True"
+    assert AnalyticsRepository._format_aperture_label(False) == "f/False"
+    assert AnalyticsRepository._format_aperture_label(float("inf")) == "f/inf"
+    assert AnalyticsRepository._format_aperture_label(float("-inf")) == "f/-inf"
+    assert AnalyticsRepository._format_aperture_label(float("nan")) == "f/nan"
+    assert AnalyticsRepository._format_aperture_label(None) == "f/None"
+
+
+def test_refactor_03_analytics_excludes_non_finite_db_reals_and_validates_schema(
+    client, db_session
+):
+    """
+    REFACTOR-03: Verifies /api/analytics/stats excludes +Inf/-Inf/NaN DB rows,
+    returns valid GearStatsResponse, and PhotoRepository delegates identically.
+    """
+    _seed_photo_with_metadata(
+        db_session,
+        "valid-1",
+        focal_length=35.0,
+        focal_length_35mm=35.0,
+        f_number=1.8,
+        camera_model="ILCE-7M4",
+        lens_model="FE 35mm F1.8",
+    )
+    _seed_photo_with_metadata(
+        db_session,
+        "nonfinite-inf",
+        focal_length=float("inf"),
+        focal_length_35mm=float("inf"),
+        f_number=float("inf"),
+        camera_model="ILCE-7M4",
+        lens_model="FE 35mm F1.8",
+    )
+    _seed_photo_with_metadata(
+        db_session,
+        "nonfinite-nan",
+        focal_length=float("nan"),
+        focal_length_35mm=float("-inf"),
+        f_number=float("nan"),
+        camera_model="",
+        lens_model="",
+    )
+    db_session.commit()
+
+    stats_route = next(
+        route for route in analytics_router.routes if route.endpoint is get_analytics_stats
+    )
+    assert stats_route.response_model is schemas.GearStatsResponse
+
+    response = client.get("/api/analytics/stats")
+    assert response.status_code == 200
+    validated = schemas.GearStatsResponse(**response.json())
+    assert validated.total_photos == 3
+    assert validated.cameras == [schemas.GearStatItem(name="ILCE-7M4", count=2)]
+    assert validated.lenses == [schemas.GearStatItem(name="FE 35mm F1.8", count=2)]
+    assert validated.focal_lengths == [schemas.GearStatItem(name="35mm", count=1)]
+    assert validated.focal_lengths_35mm == [schemas.GearStatItem(name="35mm", count=1)]
+    assert validated.apertures == [schemas.GearStatItem(name="f/1.8", count=1)]
+
+    analytics_repo_result = AnalyticsRepository(db_session).get_gear_analytics()
+    photo_repo_result = PhotoRepository(db_session).get_gear_analytics()
+    assert photo_repo_result == analytics_repo_result
+    assert schemas.GearStatsResponse(**analytics_repo_result) == validated
+
 

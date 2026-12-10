@@ -1,9 +1,13 @@
 from datetime import datetime
 import math
-from typing import Any, List, Optional
-from sqlalchemy.orm import Session, joinedload
+from typing import Any, Callable, List, Optional
+from sqlalchemy.orm import Query, Session, joinedload
 from sqlalchemy import or_, func
 import models
+from repositories.analytics_repository import (
+    APERTURE_ROUND_PRECISION,
+    AnalyticsRepository,
+)
 from schemas import normalize_date_filter_bound
 from utils.path import (
     is_path_within_folder,
@@ -12,6 +16,8 @@ from utils.path import (
 )
 
 CHROMA_ID_CHUNK_SIZE = 900
+DEFAULT_PHOTO_PAGE_LIMIT = 50
+DEFAULT_TEXT_SEARCH_LIMIT = 500
 
 
 def _escape_like_pattern(raw_pattern: str) -> str:
@@ -34,7 +40,7 @@ def _normalize_naive_datetime(raw_dt: Any) -> Optional[datetime]:
     return raw_dt.replace(tzinfo=None) if raw_dt.tzinfo is not None else raw_dt
 
 
-def _sort_desc_nulls_last(rows: list[tuple], key_fn) -> list[tuple]:
+def _sort_desc_nulls_last(rows: list[tuple], key_fn: Callable[[tuple], Any]) -> list[tuple]:
     """Sorts rows descending by key_fn while keeping None keys at the end."""
     present_rows = [row for row in rows if key_fn(row) is not None]
     missing_rows = [row for row in rows if key_fn(row) is None]
@@ -73,7 +79,7 @@ def _resolve_date_filter_bound(raw_value: Any, *, end_of_day: bool) -> Any:
     return parsed_dt.replace(tzinfo=None) if parsed_dt.tzinfo is not None else parsed_dt
 
 class PhotoRepository:
-    def __init__(self, db: Session):
+    def __init__(self, db: Session) -> None:
         self.db = db
 
     def get_by_id(self, photo_id: str) -> Optional[models.Image]:
@@ -83,14 +89,12 @@ class PhotoRepository:
         if not photo_ids:
             return []
         unique_ids = list(dict.fromkeys(photo_ids))
-        if len(unique_ids) > CHROMA_ID_CHUNK_SIZE:
-            results = []
-            for start_idx in range(0, len(unique_ids), CHROMA_ID_CHUNK_SIZE):
-                chunk = unique_ids[start_idx : start_idx + CHROMA_ID_CHUNK_SIZE]
-                rows = self.db.query(models.Image).options(joinedload(models.Image.metadata_rel)).filter(models.Image.id.in_(chunk)).all()
-                results.extend(rows)
-            return results
-        return self.db.query(models.Image).options(joinedload(models.Image.metadata_rel)).filter(models.Image.id.in_(unique_ids)).all()
+        base_query = self.db.query(models.Image).options(joinedload(models.Image.metadata_rel))
+        results: List[models.Image] = []
+        for start_idx in range(0, len(unique_ids), CHROMA_ID_CHUNK_SIZE):
+            id_chunk = unique_ids[start_idx : start_idx + CHROMA_ID_CHUNK_SIZE]
+            results.extend(base_query.filter(models.Image.id.in_(id_chunk)).all())
+        return results
 
     @staticmethod
     def _filter_matching_photo_ids(
@@ -130,7 +134,7 @@ class PhotoRepository:
 
     def _paginate_ordered_folder_query(
         self,
-        ordered_query,
+        ordered_query: Query,
         folder_bounds: tuple[str, str],
         offset: int,
         limit: int,
@@ -157,7 +161,12 @@ class PhotoRepository:
         )
         return self._paginate_ordered_folder_query(ordered_query, folder_bounds, offset, limit)
 
-    def list_photos(self, limit: int = 50, offset: int = 0, parent_dir: Optional[str] = None) -> List[models.Image]:
+    def list_photos(
+        self,
+        limit: int = DEFAULT_PHOTO_PAGE_LIMIT,
+        offset: int = 0,
+        parent_dir: Optional[str] = None,
+    ) -> List[models.Image]:
         """Lists photos ordered by capture_date DESC NULLS LAST, id ASC with optional folder scoping."""
         if limit <= 0:
             return []
@@ -169,7 +178,11 @@ class PhotoRepository:
         query = query.order_by(models.ImageMetadata.capture_date.desc().nullslast(), models.Image.id)
         return query.offset(safe_offset).limit(limit).all()
 
-    def search_by_text(self, query_str: str, limit: Optional[int] = 500) -> List[str]:
+    def search_by_text(
+        self,
+        query_str: str,
+        limit: Optional[int] = DEFAULT_TEXT_SEARCH_LIMIT,
+    ) -> List[str]:
         """
         Performs full-text search against captions and tags in AIAnalysis table.
         Returns list of matching image IDs safely handling SQL LIKE wildcards.
@@ -200,7 +213,7 @@ class PhotoRepository:
         return any(getattr(filters, field_name, None) is not None for field_name in scalar_fields)
 
     @staticmethod
-    def _apply_gear_model_filter(query, column, raw_value: Any, exact_match: bool):
+    def _apply_gear_model_filter(query: Query, column: Any, raw_value: Any, exact_match: bool) -> Query:
         normalized = _normalize_text_filter(raw_value)
         if normalized is None:
             return query
@@ -210,7 +223,7 @@ class PhotoRepository:
         return query.filter(column.ilike(f"%{escaped}%", escape="\\"))
 
     @staticmethod
-    def _apply_exif_filters(query, filters: Any):
+    def _apply_exif_filters(query: Query, filters: Any) -> Query:
         if getattr(filters, "is_favorite", None) is not None:
             query = query.filter(models.Image.is_favorite == filters.is_favorite)
         exact_gear_match = bool(getattr(filters, "exact_gear_match", False))
@@ -229,7 +242,7 @@ class PhotoRepository:
             else models.ImageMetadata.focal_length
         )
 
-        rounded_f_number = func.round(models.ImageMetadata.f_number, 2)
+        rounded_f_number = func.round(models.ImageMetadata.f_number, APERTURE_ROUND_PRECISION)
         range_mappings = [
             ("iso_min", models.ImageMetadata.iso, lambda col, val: col >= val),
             ("iso_max", models.ImageMetadata.iso, lambda col, val: col <= val),
@@ -240,13 +253,13 @@ class PhotoRepository:
             ("date_from", models.ImageMetadata.capture_date, lambda col, val: col >= _resolve_date_filter_bound(val, end_of_day=False)),
             ("date_to", models.ImageMetadata.capture_date, lambda col, val: col <= _resolve_date_filter_bound(val, end_of_day=True)),
         ]
-        for field_name, col, op in range_mappings:
-            val = getattr(filters, field_name, None)
-            if val is not None:
-                query = query.filter(op(col, val))
+        for field_name, column, predicate in range_mappings:
+            filter_value = getattr(filters, field_name, None)
+            if filter_value is not None:
+                query = query.filter(predicate(column, filter_value))
         return query
 
-    def _build_filtered_image_query(self, filters: Any, has_active_filters: bool):
+    def _build_filtered_image_query(self, filters: Any, has_active_filters: bool) -> Query:
         """Creates an Image query joined with ImageMetadata and optional EXIF filters."""
         query = self.db.query(models.Image).outerjoin(
             models.ImageMetadata, models.Image.id == models.ImageMetadata.image_id
@@ -257,7 +270,7 @@ class PhotoRepository:
 
     def _query_chunk_matching_ids(
         self,
-        base_query,
+        base_query: Query,
         id_chunk: List[str],
         folder_bounds: Optional[tuple[str, str]],
         dir_match_cache: dict[str, bool],
@@ -274,7 +287,7 @@ class PhotoRepository:
 
     def _collect_matching_candidate_ids(
         self,
-        base_query,
+        base_query: Query,
         unique_photo_ids: List[str],
         folder_bounds: Optional[tuple[str, str]],
     ) -> set[str]:
@@ -304,21 +317,21 @@ class PhotoRepository:
         safe_offset = max(0, offset)
         unique_photo_ids = list(dict.fromkeys(photo_ids))
         if not has_active_filters and folder_bounds is None:
-            page_pids = unique_photo_ids[safe_offset : safe_offset + limit]
-            return self._fetch_ordered_images_by_ids(page_pids) if page_pids else []
+            page_ids = unique_photo_ids[safe_offset : safe_offset + limit]
+            return self._fetch_ordered_images_by_ids(page_ids) if page_ids else []
 
         base_query = self._build_filtered_image_query(filters, has_active_filters)
         matching_ids = self._collect_matching_candidate_ids(
             base_query, unique_photo_ids, folder_bounds
         )
-        ordered_pids = [pid for pid in unique_photo_ids if pid in matching_ids]
-        page_pids = ordered_pids[safe_offset : safe_offset + limit]
-        return self._fetch_ordered_images_by_ids(page_pids) if page_pids else []
+        ordered_ids = [photo_id for photo_id in unique_photo_ids if photo_id in matching_ids]
+        page_ids = ordered_ids[safe_offset : safe_offset + limit]
+        return self._fetch_ordered_images_by_ids(page_ids) if page_ids else []
 
     def filter_and_paginate(
         self,
         photo_ids_from_chroma: Optional[List[str]],
-        filters,
+        filters: Any,
         offset: int,
         limit: int,
         parent_dir: Optional[str] = None,
@@ -423,7 +436,7 @@ class PhotoRepository:
         return ai_record
 
     @staticmethod
-    def _apply_critique_sql_order(query, sort_by: str):
+    def _apply_critique_sql_order(query: Query, sort_by: str) -> Query:
         if sort_by == "overall_score":
             return query.order_by(
                 models.AIAnalysis.overall_score.desc().nullslast(),
@@ -436,7 +449,12 @@ class PhotoRepository:
             )
         return query.order_by(models.AIAnalysis.critique_updated_at.desc().nullslast())
 
-    def _fetch_critique_rows_chunked(self, base_query, unique_photo_ids: List[str], sort_by: str) -> List[tuple]:
+    def _fetch_critique_rows_chunked(
+        self,
+        base_query: Query,
+        unique_photo_ids: List[str],
+        sort_by: str,
+    ) -> List[tuple]:
         aggregated_rows: list[tuple] = []
         for start_idx in range(0, len(unique_photo_ids), CHROMA_ID_CHUNK_SIZE):
             id_chunk = unique_photo_ids[start_idx : start_idx + CHROMA_ID_CHUNK_SIZE]
@@ -479,94 +497,24 @@ class PhotoRepository:
         """
         Clears stored critique and normalized score data for a photo.
         """
-        ai = self.get_ai_analysis(photo_id)
-        if not ai:
+        ai_record = self.get_ai_analysis(photo_id)
+        if not ai_record:
             return False
-        ai.critique = None
-        ai.critique_en = None
-        ai.overall_score = None
-        ai.iaa_score = None
-        ai.iqa_score = None
-        ai.ista_score = None
-        ai.critique_updated_at = None
+        ai_record.critique = None
+        ai_record.critique_en = None
+        ai_record.overall_score = None
+        ai_record.iaa_score = None
+        ai_record.iqa_score = None
+        ai_record.ista_score = None
+        ai_record.critique_updated_at = None
         self.db.commit()
         return True
 
-    def _aggregate_field_stats(
-        self,
-        column,
-        limit: int = 10,
-        asc: bool = False,
-        format_fn=None,
-        filter_empty_str: bool = False,
-        positive_only: bool = False,
-    ) -> list[dict]:
-        count_expr = func.count(models.ImageMetadata.image_id)
-        query = self.db.query(column, count_expr).filter(column.isnot(None))
-        if filter_empty_str:
-            query = query.filter(column != "")
-        if positive_only:
-            query = query.filter(column > 0)
-
-        rows = (
-            query.group_by(column)
-            .order_by(count_expr.desc(), column.asc())
-            .limit(limit)
-            .all()
-        )
-        if asc:
-            # Sort after frequency-based LIMIT so sparse outliers cannot displace top values.
-            rows = sorted(rows, key=lambda row: row[0])
-
-        return [
-            {"name": format_fn(value) if format_fn else str(value), "count": count}
-            for value, count in rows
-        ]
-
-    @staticmethod
-    def _format_focal_length_label(value: float) -> str:
-        if isinstance(value, (int, float)) and float(value).is_integer():
-            return f"{int(value)}mm"
-        return f"{value}mm"
-
-    @staticmethod
-    def _format_aperture_label(value: float) -> str:
-        if isinstance(value, (int, float)):
-            return f"f/{round(value, 2)}"
-        return f"f/{value}"
-
-    def get_gear_analytics(self) -> dict:
+    def get_gear_analytics(self) -> dict[str, Any]:
         """
-        Aggregates photo metadata into camera, lens, focal length, and aperture stats.
+        Delegates gear and EXIF analytics aggregation to AnalyticsRepository.
         """
-        total_photos = self.db.query(func.count(models.Image.id)).scalar() or 0
-
-        return {
-            "total_photos": total_photos,
-            "cameras": self._aggregate_field_stats(models.ImageMetadata.camera_model, limit=10, filter_empty_str=True),
-            "lenses": self._aggregate_field_stats(models.ImageMetadata.lens_model, limit=10, filter_empty_str=True),
-            "focal_lengths": self._aggregate_field_stats(
-                models.ImageMetadata.focal_length,
-                limit=15,
-                asc=True,
-                format_fn=self._format_focal_length_label,
-                positive_only=True,
-            ),
-            "focal_lengths_35mm": self._aggregate_field_stats(
-                models.ImageMetadata.focal_length_35mm,
-                limit=15,
-                asc=True,
-                format_fn=self._format_focal_length_label,
-                positive_only=True,
-            ),
-            "apertures": self._aggregate_field_stats(
-                func.round(models.ImageMetadata.f_number, 2),
-                limit=15,
-                asc=True,
-                format_fn=self._format_aperture_label,
-                positive_only=True,
-            ),
-        }
+        return AnalyticsRepository(self.db).get_gear_analytics()
 
     def list_folders(self) -> List[models.IndexedFolder]:
         """

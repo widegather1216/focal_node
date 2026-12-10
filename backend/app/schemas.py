@@ -203,5 +203,20 @@ class CritiqueStatusResponse(BaseModel):
     critique_updated_at: Optional[str] = None
 
 
+class GearStatItem(BaseModel):
+    name: str
+    count: int
+
+
+class GearStatsResponse(BaseModel):
+    total_photos: int
+    cameras: List[GearStatItem]
+    lenses: List[GearStatItem]
+    focal_lengths: List[GearStatItem]
+    focal_lengths_35mm: List[GearStatItem]
+    apertures: List[GearStatItem]
+
+
+
 
 
