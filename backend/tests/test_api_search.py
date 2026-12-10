@@ -1127,6 +1127,49 @@ def test_tc_ui_04_search_focal_length_supports_35mm_equivalent_and_physical_mode
     assert {item["id"] for item in physical_resp.json()} == {"ff_35_null", "apsc_35_eq52"}
 
 
+def _seed_aperture_photo(
+    db_session,
+    photo_id: str,
+    file_name: str,
+    f_number: float,
+) -> None:
+    db_session.add_all([
+        Image(
+            id=photo_id,
+            parent_dir="/aperture",
+            file_path=f"/aperture/{file_name}",
+            file_name=file_name,
+            file_size=1024,
+            file_mtime=time.time(),
+            mime_type="image/jpeg",
+        ),
+        ImageMetadata(
+            image_id=photo_id,
+            f_number=f_number,
+        ),
+    ])
+    db_session.commit()
+
+
+def test_tc_ui_04_search_aperture_matches_two_decimal_rounded_values(
+    client, db_session
+):
+    _seed_aperture_photo(db_session, "ap_1414", "ap_1414.jpg", 1.414)
+    _seed_aperture_photo(db_session, "ap_141", "ap_141.jpg", 1.41)
+    _seed_aperture_photo(db_session, "ap_200", "ap_200.jpg", 2.0)
+
+    response = client.post(
+        "/api/search",
+        json={
+            "filters": {"f_number_min": 1.41, "f_number_max": 1.41},
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert response.status_code == 200
+    assert {item["id"] for item in response.json()} == {"ap_1414", "ap_141"}
+
+
 
 
 

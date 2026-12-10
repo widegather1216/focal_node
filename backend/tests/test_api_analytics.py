@@ -188,3 +188,22 @@ def test_tc_ui_05_extract_tags_dict_rejects_zero_negative_and_non_finite_exif():
         "focal_length_35mm": 50.0,
         "iso": 400,
     }
+
+
+def test_tc_ui_04_analytics_merges_rounded_apertures_and_excludes_zero_rounded_values(
+    client, db_session
+):
+    """
+    TC-UI-04 (DEFECT-04): Verifies /api/analytics/stats aggregates apertures by
+    2-decimal rounded f_number so 1.414 and 1.41 merge into one "f/1.41" bar
+    while values rounding to 0.0 (e.g. 0.001) are excluded.
+    """
+    _seed_photo_with_metadata(db_session, "ap-1414", f_number=1.414)
+    _seed_photo_with_metadata(db_session, "ap-141", f_number=1.41)
+    _seed_photo_with_metadata(db_session, "ap-tiny", f_number=0.001)
+    db_session.commit()
+
+    response = client.get("/api/analytics/stats")
+    assert response.status_code == 200
+    assert response.json()["apertures"] == [{"name": "f/1.41", "count": 2}]
+

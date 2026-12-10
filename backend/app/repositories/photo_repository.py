@@ -220,11 +220,12 @@ class PhotoRepository:
             else models.ImageMetadata.focal_length
         )
 
+        rounded_f_number = func.round(models.ImageMetadata.f_number, 2)
         range_mappings = [
             ("iso_min", models.ImageMetadata.iso, lambda col, val: col >= val),
             ("iso_max", models.ImageMetadata.iso, lambda col, val: col <= val),
-            ("f_number_min", models.ImageMetadata.f_number, lambda col, val: col >= val),
-            ("f_number_max", models.ImageMetadata.f_number, lambda col, val: col <= val),
+            ("f_number_min", rounded_f_number, lambda col, val: col >= val),
+            ("f_number_max", rounded_f_number, lambda col, val: col <= val),
             ("focal_length_min", focal_length_col, lambda col, val: col >= val),
             ("focal_length_max", focal_length_col, lambda col, val: col <= val),
             ("date_from", models.ImageMetadata.capture_date, lambda col, val: col >= _resolve_date_filter_bound(val, end_of_day=False)),
@@ -550,7 +551,7 @@ class PhotoRepository:
                 positive_only=True,
             ),
             "apertures": self._aggregate_field_stats(
-                models.ImageMetadata.f_number,
+                func.round(models.ImageMetadata.f_number, 2),
                 limit=15,
                 asc=True,
                 format_fn=self._format_aperture_label,
