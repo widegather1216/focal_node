@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 1건)`
-- **인수 조건 통과율**: `17 / 23 (74%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🛠️ Implementing (Active DEFECT: 0건)`
+- **인수 조건 통과율**: `18 / 23 (78%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -58,7 +58,7 @@
 | `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `PASS` | Fixed in `DEFECT-13` ([`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs)) |
 | `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-14` ([`test_api_search.py`](../../../backend/tests/test_api_search.py#L975-L1041), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L94-L160)) |
 | `TC-SRC-22` | Boundary | `PhotoGallery` `similar:` 즉시 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 직전 `debouncedSearchQuery` 부활 차단 | `AC-01` | `PASS` | Fixed in `DEFECT-15` ([`searchAbort.test.mjs`](../../../tests/frontend/searchAbort.test.mjs#L232-L365)) |
-| `TC-SRC-23` | Negative | `SearchFilter` `f_number_min/max`·`focal_length_min/max` `NaN`/`Infinity`/음수 float 입력 시 HTTP `422` 검증 | `AC-01` | `FAIL (DEFECT-16)` | `deep-bug-hunter` 발굴 |
+| `TC-SRC-23` | Negative | `SearchFilter` `f_number_min/max`·`focal_length_min/max` `NaN`/`Infinity`/음수 float 입력 시 HTTP `422` 검증 | `AC-01` | `PASS` | Fixed in `DEFECT-16` ([`test_api_search.py`](../../../backend/tests/test_api_search.py#L1269-L1362), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L281-L337)) |
 
 ---
 
@@ -72,11 +72,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/searchAbort.test.mjs` (`7 passed`, `TC-SRC-22.1~22.3` Red ➔ Green 포함), `node --test tests/frontend/*.test.mjs` (`97 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`)
 
 ### [DEFECT-16] `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
-- **심각도**: 🟡 P1/P2 High (`Input Validation Gap / Silent Degradation`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`schemas.py :: SearchFilter`](../../../backend/app/schemas.py#L104-L107)
-- **원인 및 재현 증거**: `iso_min`/`iso_max`와 달리 `f_number_min`/`f_number_max`/`focal_length_min`/`focal_length_max`에 `allow_inf_nan=False` 및 하한(`gt=0` 또는 `ge=0`) 제약이 없어 `SearchFilter.model_validate_json('{"f_number_min": NaN}')`·`Infinity`·`-10`이 `422` 없이 통과되어 SQLite 바인드 파라미터 `(nan, 50, 0)`·`(inf, 50, 0)`으로 유입됨.
-- **최소 수정 설계**: `Field(default=None, allow_inf_nan=False, ge=0)`(또는 `gt=0`) 제약을 4개 float 필드에 적용해 `422`로 차단.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`schemas.py`](../../../backend/app/schemas.py#L105-L108), [`main.py`](../../../backend/app/main.py#L66-L85), [`searchFilters.ts`](../../../src/utils/searchFilters.ts#L10-L157), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L8-L169), [`test_api_search.py`](../../../backend/tests/test_api_search.py#L1269-L1362), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L154-L337)
+  - **원인 및 조치**: `SearchFilter`의 4개 float 범위 필드에 `allow_inf_nan=False`·`ge=0` 제약이 없어 `NaN`/`Infinity`/`-Infinity`/음수 float이 SQLite 쿼리로 유입되고, FastAPI 기본 `RequestValidationError` 핸들러가 Pydantic 오류 `input`의 `nan`/`inf`를 Starlette `JSONResponse`(`allow_nan=False`)로 직렬화하다 `ValueError` 500을 유발하던 결함을 확인함. `schemas.py` 4개 float 필드에 `Field(default=None, ge=0, allow_inf_nan=False)`를 적용하고 `main.py`에 `RequestValidationError` 전용 `_encode_validation_float` 커스텀 인코더 핸들러를 추가해 HTTP `422` 응답이 안전하게 직렬화되도록 교정함. 프론트엔드는 `searchFilters.ts`에 `clampNonNegativeFloat`·`parseNonNegativeNumericFilterInput`·`normalizeNonNegativeFloatFilters`를 신설하고 `sanitizeSearchFilters` 및 `SearchFilterMenu.tsx` 조리개/화각 `FilterRangeInput`(`min={0}`)에 연동해 음수 입력을 `0`으로 클램핑하도록 보강함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`241 passed`, `test_tc_src_23` 포함), `node --test tests/frontend/*.test.mjs` (`100 passed`, `TC-SRC-23.1~23.3` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `src/` `any` 타입 `0건`
 
 ### [DEFECT-01] `SigLIP2Adapter` 64토큰 초과 검색어 `ValueError` 크래시 및 시맨틱 검색 전면 무력화
 - **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)

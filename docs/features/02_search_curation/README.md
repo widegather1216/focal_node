@@ -1,7 +1,7 @@
 ---
 domain: 02_search_curation
 title: Hybrid Search, K-NN Curation & Smart Albums
-status: debugging
+status: implementing
 depends_on: [00_core_foundation, 01_indexing_storage, 03_ai_critique]
 exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 ---
@@ -10,9 +10,9 @@ exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 # 🔍 [02_search_curation] Hybrid Search, K-NN Curation & Smart Albums
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🛠️ Implementing (0/4)`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `17/23 (74%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `18/23 (78%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -44,9 +44,9 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-15 (P1) 해결 완료 (useDebounce.ts shouldSyncImmediately + searchRequest.ts isImmediateSearchQuery/resolveEffectiveSearchQuery + PhotoGallery.tsx 연동 및 TC-SRC-22 3종 Red ➔ Green)`
-- **발견된 미해결 결함 (`02_search_curation`, `🟡 OPEN`)**:
-  - `DEFECT-16` (P1): `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
-- **Working Tree State**: `🟡 Uncommitted` (`DEFECT-15` 수정 및 회귀 테스트/위키 반영, 커밋 대기)
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schemas.py SearchFilter 4개 float 필드 ge=0·allow_inf_nan=False + main.py RequestValidationError 비유한 float 422 직렬화 + searchFilters.ts clampNonNegativeFloat/parseNonNegativeNumericFilterInput/normalizeNonNegativeFloatFilters + SearchFilterMenu.tsx min={0} 연동 및 TC-SRC-23 Red ➔ Green)`
+- **발견된 미해결 결함 (`02_search_curation`)**:
+  - 없음 (`0 / 0` open tickets · 전 도메인 Open `0 / 0`)
+- **Working Tree State**: `🟡 Uncommitted` (`DEFECT-15`~`16` 수정 및 회귀 테스트/위키 반영, 커밋 대기)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger`로 잔여 `02_search_curation` `DEFECT-16` 해결 진행 (`"02_search_curation DEFECT-16 디버깅해줘"`).
+  - 전 도메인 Open 결함 `0 / 0` 복귀; `04_studio_ui_analytics` 클린코드 품질 감사(`"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"`) 또는 `02_search_curation` Active Iteration Step 1 개발 재개(`"02_search_curation 도메인 Step 1 개발 진행해줘"`) 권장.

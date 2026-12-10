@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `02_search_curation` `DEFECT-15` 해결 완료 · 잔여 Open `DEFECT` `1건`)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `02_search_curation` `DEFECT-16` 해결 완료 · 전 도메인 Open `DEFECT` `0건`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`02_search_curation`](./features/02_search_curation/README.md) ([Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md)) *(Open `DEFECT`: `02_search_curation` `1건` · `04_studio_ui_analytics` `0건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (02_search_curation DEFECT-16)`
-- **직전 완료 작업**: [`02_search_curation`](./features/02_search_curation/README.md) `DEFECT-15` 해결 완료 (`useDebounce.ts` `shouldSyncImmediately` 즉시 동기화 + `searchRequest.ts` `isImmediateSearchQuery`/`resolveEffectiveSearchQuery` + `PhotoGallery.tsx` 연동으로 `similar:` 우회 후 500ms 이내 초기화/입력 시 만료 `debouncedSearchQuery` 부활 차단)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: 전 도메인 `0건` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md))*
+- **현재 단계 (Stage)**: `🧐 Auditing (04_studio_ui_analytics)`
+- **직전 완료 작업**: [`02_search_curation`](./features/02_search_curation/README.md) `DEFECT-16` 해결 완료 (`schemas.py` `SearchFilter` 4개 float 필드 `ge=0, allow_inf_nan=False` + `main.py` `RequestValidationError` 비유한 float `422` 직렬화 + `searchFilters.ts` `clampNonNegativeFloat`/`parseNonNegativeNumericFilterInput`/`normalizeNonNegativeFloatFilters` + `SearchFilterMenu.tsx` `min={0}` 연동)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"02_search_curation DEFECT-16 디버깅해줘"`
+  > `"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -23,7 +23,7 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
-| [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `17/23 (74%)` | `1 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-15 (P1) 해결 완료 (useDe... |
+| [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🧐 Auditing | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-06 (P1) 해결 완료 (usePh... |
 <!-- AUTO:PROGRESS_TABLE:END -->
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-16` (P1) 해결 완료 (`backend/app/schemas.py` `SearchFilter`의 `f_number_min`/`f_number_max`/`focal_length_min`/`focal_length_max`에 `Field(default=None, ge=0, allow_inf_nan=False)`를 적용하고 `backend/app/main.py`에 `RequestValidationError` `_encode_validation_float` 핸들러를 추가해 `NaN`/`Infinity`/`-Infinity`/음수 float 입력의 500 직렬화 크래시 없이 HTTP `422`를 반환하도록 교정했으며, `src/utils/searchFilters.ts`(`clampNonNegativeFloat`, `parseNonNegativeNumericFilterInput`, `normalizeNonNegativeFloatFilters`) 및 `src/components/SearchFilterMenu.tsx`(`min={0}`) 연동으로 음수 조리개/화각 입력을 `0`으로 클램핑해 전 도메인 Open `0 / 0`을 복구함; `test_api_search.py`·`searchFilters.test.mjs` `TC-SRC-23` Red ➔ Green, `pytest` `241 passed`, `node --test` `100 passed`, `tsc && vite build` `PASS`, `src/` `any` 타입 `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-15` (P1) 해결 완료 (`src/hooks/useDebounce.ts`에 `shouldSyncImmediately?: (nextValue: T) => boolean` 즉시 동기화 파라미터와 `shouldSyncRef`·`isImmediate` 가드를 도입해 `setTimeout` 없이 `setDebouncedValue(value)`·`value`를 즉시 반환하도록 교정하고, `src/utils/searchRequest.ts`에 `isImmediateSearchQuery`·`resolveEffectiveSearchQuery`를 분리해 `src/components/PhotoGallery.tsx`에 연동함으로써 `similar:` 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 구 `debouncedSearchQuery` 부활 레이스를 차단함; `tests/frontend/searchAbort.test.mjs` `TC-SRC-22` 3종 Red ➔ Green, `node --test` `97 passed`, `pytest` `240 passed`, `tsc && vite build` `PASS`, `src/` `any` `0건`).
 
