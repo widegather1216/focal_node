@@ -12,7 +12,7 @@ exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `16/23 (70%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `17/23 (74%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -44,10 +44,9 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_search_curation 3-Lens 수직 종단 헌팅 완료 (DEFECT-15~16 등록)`
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-15 (P1) 해결 완료 (useDebounce.ts shouldSyncImmediately + searchRequest.ts isImmediateSearchQuery/resolveEffectiveSearchQuery + PhotoGallery.tsx 연동 및 TC-SRC-22 3종 Red ➔ Green)`
 - **발견된 미해결 결함 (`02_search_curation`, `🟡 OPEN`)**:
-  - `DEFECT-15` (P1): `PhotoGallery` `similar:` 즉시 바이패스 후 500ms 이내 검색어 변경 시 만료된 직전 `debouncedSearchQuery` 부활 레이스
   - `DEFECT-16` (P1): `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
-- **Working Tree State**: 🟢 Committed (`6d5abbd`, `64e3b4b`, `0514f0e`) 이후 위키 티켓 등록만 반영됨
+- **Working Tree State**: `🟡 Uncommitted` (`DEFECT-15` 수정 및 회귀 테스트/위키 반영, 커밋 대기)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger`로 `04_studio_ui_analytics` `DEFECT-03~06` 및 `02_search_curation` `DEFECT-15~16` 순차 디버깅 진행 (`"02_search_curation DEFECT-15 디버깅해줘"`).
+  - `systematic-debugger`로 잔여 `02_search_curation` `DEFECT-16` 해결 진행 (`"02_search_curation DEFECT-16 디버깅해줘"`).

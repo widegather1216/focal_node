@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 2건)`
-- **인수 조건 통과율**: `16 / 23 (70%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (Active DEFECT: 1건)`
+- **인수 조건 통과율**: `17 / 23 (74%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -57,7 +57,7 @@
 | `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
 | `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `PASS` | Fixed in `DEFECT-13` ([`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs)) |
 | `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-14` ([`test_api_search.py`](../../../backend/tests/test_api_search.py#L975-L1041), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L94-L160)) |
-| `TC-SRC-22` | Boundary | `PhotoGallery` `similar:` 즉시 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 직전 `debouncedSearchQuery` 부활 차단 | `AC-01` | `FAIL (DEFECT-15)` | `deep-bug-hunter` 발굴 |
+| `TC-SRC-22` | Boundary | `PhotoGallery` `similar:` 즉시 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 직전 `debouncedSearchQuery` 부활 차단 | `AC-01` | `PASS` | Fixed in `DEFECT-15` ([`searchAbort.test.mjs`](../../../tests/frontend/searchAbort.test.mjs#L232-L365)) |
 | `TC-SRC-23` | Negative | `SearchFilter` `f_number_min/max`·`focal_length_min/max` `NaN`/`Infinity`/음수 float 입력 시 HTTP `422` 검증 | `AC-01` | `FAIL (DEFECT-16)` | `deep-bug-hunter` 발굴 |
 
 ---
@@ -65,11 +65,11 @@
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
 ### [DEFECT-15] `PhotoGallery` `similar:` 디바운스 바이패스 후 500ms 이내 검색어 변경 시 만료된 직전 `debouncedSearchQuery` 부활 레이스
-- **심각도**: 🟠 P1 High (`Debounce Timeline Race`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L42-L46), [`useDebounce.ts`](../../../src/hooks/useDebounce.ts#L3-L17), [`useAppStore.ts :: findSimilarPhotos`](../../../src/store/useAppStore.ts#L130-L135)
-- **원인 및 재현 증거**: 직전 검색어(`"sunset"`) 활성 상태에서 `findSimilarPhotos` 호출 시 `searchQuery`가 `"similar:photo_1"`로 바뀌고 `PhotoGallery`가 디바운스를 우회하지만 `useDebounce` 내부 `debouncedValue`는 500ms 동안 `"sunset"`으로 잔존함. 500ms 이내 검색창 초기화(`""`) 또는 새 문자 입력 시 `startsWith('similar:')`가 `false`가 되면서 `effectiveSearchQuery`가 구 `"sunset"`으로 역행해 불필요한 `POST /api/search`를 재발송함.
-- **최소 수정 설계**: `searchQuery`가 `"similar:"` 또는 `""`로 전이될 때 `useDebounce`가 이전 대기값을 즉시 동기화/무효화하도록 개선.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`useDebounce.ts`](../../../src/hooks/useDebounce.ts#L3-L29), [`searchRequest.ts`](../../../src/utils/searchRequest.ts#L86-L99), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L22-L50), [`searchAbort.test.mjs`](../../../tests/frontend/searchAbort.test.mjs#L232-L365)
+  - **원인 및 조치**: `PhotoGallery`가 `similar:` 접두어만 인라인으로 디바운스를 우회하고 `useDebounce`는 500ms 타이머 만료 전까지 구 `debouncedValue`(`"sunset"`)를 유지해, 500ms 이내 검색어 초기화(`""`) 또는 일반 입력 시 구 `"sunset"`이 부활하던 결함을 확인함. `useDebounce`에 선택적 `shouldSyncImmediately?: (nextValue: T) => boolean` 파라미터(및 `shouldSyncRef`·`isImmediate` 의존성)를 추가해 즉시 동기화 조건 시 `setTimeout`을 건너뛰고 `setDebouncedValue(value)`와 `value`를 즉시 반환하도록 교정하고, `searchRequest.ts`에 `isImmediateSearchQuery`(`""`/`"similar:"`) 및 `resolveEffectiveSearchQuery`를 분리해 `PhotoGallery`에 연동함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/searchAbort.test.mjs` (`7 passed`, `TC-SRC-22.1~22.3` Red ➔ Green 포함), `node --test tests/frontend/*.test.mjs` (`97 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`)
 
 ### [DEFECT-16] `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
 - **심각도**: 🟡 P1/P2 High (`Input Validation Gap / Silent Degradation`)
