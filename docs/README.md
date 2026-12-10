@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-04` 해결 완료 · `useAppStore` 6슬라이스 분리·`api.ts` 순환 의존성 해소·무선택자 구독 정리 · `node --test` `105 passed`)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-05` 해결 완료 · 풀스크린 타이머/데드코드 제거·`AnimatePresence` exit·`{ passive: false }` 휠 줌·`PhotoCard` 메모/`DetailPanel` 가드 · `node --test` `110 passed`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: 전 도메인 `0건` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md))*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-05~08)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-04` 해결 완료 (`api.ts` `configureApiPortProvider` 순환 의존성 해소·`useAppStore` 6개 도메인 슬라이스 분리·Dead Code 제거·`folderError`/`cancelActiveCritique` 일원화·전역 무선택자 구독 정리 · `node --test` `105 passed` · `tsc && vite build` `PASS`)
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-06~08)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-05` 해결 완료 (`showZenHint`/`zenHintTimerRef`/`'cover'` 제거·`resolveAdjacentPhotoId` 통합·수정자 키 차단/`handleKeyDown` 경량화·`AnimatePresence` exit 복구·`{ passive: false }` 휠 줌·`PhotoCard` 메모/`DetailPanel` `null×null`/`sRGB` 가드 · `node --test` `110 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인의 REFACTOR-05 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"04_studio_ui_analytics 도메인의 REFACTOR-06 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 4` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-04 해결 완료 (useAppSt... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 3` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-05 해결 완료 (showZenH... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-05` 해결 완료 (`useFullscreenControls.ts`에서 미사용 `showZenHint`·고아 타이머 `zenHintTimerRef`·`'cover'` 데드 코드를 제거하고 `resolveAdjacentPhotoId` 통합·`fullscreenKeyboard.ts` 분리를 통해 `metaKey`/`ctrlKey`/`altKey` 차단 및 `handleKeyDown` 23줄 경량화·`TC-UI-06` 모달 가드를 유지함; `FullscreenViewer.tsx`와 `FullscreenMetadataOverlay.tsx`의 `<AnimatePresence>` 조기 `return null`을 교정해 `exit` 애니메이션을 복구하고 콜백 ref 기반 `{ passive: false }` 네이티브 `wheel` 리스너를 적용함; `PhotoCard.tsx`(`photoCardHelpers.ts :: arePhotoCardPropsEqual`) 메모 비교기와 `DetailPanel.tsx`(`photoDetailDisplay.ts`) `width != null && height != null`·`color_space ?? 'sRGB'` 가드를 적용함(`studioUiRefactor05.test.mjs` 추가 · `node --test` `110 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-04` 해결 완료 (`src/services/api.ts`에 `configureApiPortProvider`를 도입해 `useAppStore` 역임포트 순환 의존성을 해소하고, 317줄 `useAppStore.ts`를 `src/store/slices/` 6개 도메인 슬라이스(`systemSlice`·`indexingSlice`·`searchSlice`·`selectionSlice`·`critiqueSlice`·`folderSlice`)로 분리하며 미사용 `isSearching`/`setIsSearching`/`setFolders`를 제거함; `cancelActiveCritique`를 `executeCritiqueCancellation`으로 일원화하고 `applyFolderDeletionToStoreState`에 `selectedFolder` 초기화를 통합했으며 `fetchFolders` 에러를 `folderError` 상태로 `FolderList.tsx`에 노출함; `App.tsx`, `PhotoGallery.tsx`, `useAnalyticsQuery.ts`, `useFullscreenControls.ts`, `usePhotoDetail.ts` 등 `src/` 전역 무선택자 `useAppStore()` 호출부를 원자적/`useShallow` 선택자로 전환함(`appStoreRefactor.test.mjs` 추가 · `node --test` `105 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 

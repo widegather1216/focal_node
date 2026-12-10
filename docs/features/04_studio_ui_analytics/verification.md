@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (4 Open REFACTOR Tickets)`
+- **검증 상태**: `🩹 Debugging (3 Open REFACTOR Tickets)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 4건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
 
 ---
 
@@ -90,20 +90,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`105 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-05] 풀스크린·갤러리·상세 뷰어 런타임 결함 (`zenHintTimerRef` 누수, `PhotoCard` 메모 누락, `AnimatePresence` exit 무효화, `null × null`, `onWheel` passive)
-- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
-- **위치**: [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L17-L118), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L48-L113), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L12), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L202-L206), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx#L177-L178)
-- **위반 규칙**: Resource/Timer Lifecycle, Defensive Rendering & Memoization, Guard Clause/복잡도(30줄 초과 `handleKeyDown`·중복 이전/다음 이동)
-- **발견된 문제**:
-  - `useFullscreenControls.ts`: `zenHintTimerRef`의 언마운트/리셋/Zen 해제/`Escape` 시 `clearTimeout`이 누락되어 메모리/타이머 누수가 발생하고, 미사용 `showZenHint`·`'cover'` 데드 코드, `resolveAdjacentPhotoId` 미재사용 중복, `metaKey`/`ctrlKey`/`altKey` 미차단 단축키(`handleKeyDown` 45줄)가 존재합니다.
-  - `FullscreenViewer.tsx:48`과 `FullscreenMetadataOverlay.tsx:12`가 `<AnimatePresence>` 바깥/내부에서 `return null`을 반환해 Framer Motion `exit` 애니메이션이 실행되지 않으며, React 합성 `onWheel`의 `preventDefault()`는 passive 리스너로 무시됩니다.
-  - `PhotoCard.tsx` `React.memo` 비교기가 `file_name`·`metadata`·콜백 변경을 무시하며, `DetailPanel.tsx:177`은 `width`/`height`가 `null`일 때 `"null × null"`을 렌더링합니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```tsx
-  // FullscreenViewer.tsx: AnimatePresence 내부 조건부 렌더링 + containerRef passive:false wheel 리스너 등록
-  // PhotoCard.tsx: memo 비교 대상에 file_name/metadata 포함 또는 기본 얕은 비교 사용
-  // DetailPanel.tsx: width != null && height != null 가드 및 color_space ?? 'sRGB' 폴백 적용
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`fullscreenKeyboard.ts`](../../../src/utils/fullscreenKeyboard.ts#L1-L117), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L18-L159), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L29-L246), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L11-L102), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx#L4-L16), [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts#L1-L52), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L20-L203), [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts#L1-L19), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx#L176-L185), [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs#L1-L188)
+  - **원인 및 조치**: `src/` 전역 미참조 `showZenHint`·고아 타이머 `zenHintTimerRef`·`'cover'` 데드 코드를 제거해 타이머 누수를 원천 해소함. `useFullscreenControls.ts`의 중복 이전/다음 이동을 `resolveAdjacentPhotoId`로 통합하고, `fullscreenKeyboard.ts` 분리 및 `metaKey`/`ctrlKey`/`altKey` 차단 가드로 `handleKeyDown`을 23줄로 경량화하면서 `TC-UI-06` 모달·입력 차단(`hasBlockingPhotoOverlay`/`hasDomModalDialogOpen`/`isEditableKeyboardTarget`)을 100% 보존함. `FullscreenViewer.tsx`와 `FullscreenMetadataOverlay.tsx`의 `<AnimatePresence>` 바깥/내부 조기 `return null`을 제거해 정상 `exit` 애니메이션을 복구하고, 콜백 ref(`setViewportElement`) + `{ passive: false }` 네이티브 `wheel` 리스너로 `preventDefault()` 줌을 복구함. `PhotoCard.tsx` `React.memo` 비교기를 `arePhotoCardPropsEqual`(`file_name`·`metadata`·콜백 포함)로 교정하고, `DetailPanel.tsx`에 `formatPhotoResolution`(`width != null && height != null`) 및 `formatPhotoColorSpace`(`color_space ?? 'sRGB'`)를 적용함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`110 passed`, [`studioUiRefactor05.test.mjs`](../../../tests/frontend/studioUiRefactor05.test.mjs) `5 passed` 포함), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-06] TypeScript API 계약(`photo.ts`/`system.ts`), 유틸리티(`exif.ts`/`formatters.ts`) 방어 가드 및 `usePhotoDetail.ts` 정리
 - **심각도**: 🟡 Should Fix (권장 조치)
