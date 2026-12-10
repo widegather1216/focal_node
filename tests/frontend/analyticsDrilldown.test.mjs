@@ -196,6 +196,7 @@ test('TC-UI-04.7: GearDonutCharts integrates Recharts v3 Pie, Cell, and Legend c
   );
 
   assert.equal(donutSource.includes('onDrilldown: (filterPatch: Partial<SearchFilters>) => void;'), true);
+  assert.equal(donutSource.includes('GearDonutCard'), true);
   assert.equal(donutSource.includes('extractChartEntryName'), true);
   assert.equal(donutSource.includes('buildCameraDrilldownFilter'), true);
   assert.equal(donutSource.includes('buildLensDrilldownFilter'), true);
@@ -203,9 +204,10 @@ test('TC-UI-04.7: GearDonutCharts integrates Recharts v3 Pie, Cell, and Legend c
   assert.equal(donutSource.includes('LegendPayload'), true);
   assert.equal(donutSource.includes('handleCameraClick'), true);
   assert.equal(donutSource.includes('handleLensClick'), true);
-  assert.equal((donutSource.match(/cursor:\s*'pointer'/g) ?? []).length >= 6, true);
-  assert.equal((donutSource.match(/onClick=\{handleCameraClick\}/g) ?? []).length, 2);
-  assert.equal((donutSource.match(/onClick=\{handleLensClick\}/g) ?? []).length, 2);
+  assert.equal((donutSource.match(/cursor:\s*'pointer'/g) ?? []).length >= 3, true);
+  assert.equal((donutSource.match(/onClick=\{onChartClick\}/g) ?? []).length, 2);
+  assert.equal(donutSource.includes('onChartClick={handleCameraClick}'), true);
+  assert.equal(donutSource.includes('onChartClick={handleLensClick}'), true);
   assert.equal(/\bany\b/.test(donutSource), false);
 });
 
@@ -216,6 +218,8 @@ test('TC-UI-04.8: ExifBarCharts integrates focal-length (with isEffective35mmMod
   );
 
   assert.equal(barSource.includes('onDrilldown: (filterPatch: Partial<SearchFilters>) => void;'), true);
+  assert.equal(barSource.includes('ExifBarCard'), true);
+  assert.equal(barSource.includes('ExifToggleButton'), true);
   assert.equal(barSource.includes('BarRectangleItem'), true);
   assert.equal(barSource.includes('extractChartEntryName'), true);
   assert.equal(barSource.includes('buildFocalLengthDrilldownFilter'), true);
@@ -232,9 +236,10 @@ test('TC-UI-04.8: ExifBarCharts integrates focal-length (with isEffective35mmMod
     barSource.includes('buildFocalLengthDrilldownFilter(label, isEffective35mmMode)'),
     true,
   );
-  assert.equal((barSource.match(/cursor="pointer"/g) ?? []).length, 2);
-  assert.equal(barSource.includes('onClick={handleFocalLengthClick}'), true);
-  assert.equal(barSource.includes('onClick={handleApertureClick}'), true);
+  assert.equal((barSource.match(/cursor="pointer"/g) ?? []).length, 1);
+  assert.equal(barSource.includes('onClick={onBarClick}'), true);
+  assert.equal(barSource.includes('onBarClick={handleFocalLengthClick}'), true);
+  assert.equal(barSource.includes('onBarClick={handleApertureClick}'), true);
   assert.equal(/\bany\b/.test(barSource), false);
 });
 
