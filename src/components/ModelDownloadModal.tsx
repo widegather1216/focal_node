@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertTriangle, RotateCcw, Loader2 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 
@@ -17,7 +18,18 @@ export const ModelDownloadModal: React.FC<ModelDownloadModalProps> = ({ isOverla
     downloadError,
     setDownloadError,
     setDownloadProgress,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      isDownloadingModel: state.isDownloadingModel,
+      downloadProgress: state.downloadProgress,
+      downloadedBytes: state.downloadedBytes,
+      totalBytes: state.totalBytes,
+      downloadModelName: state.downloadModelName,
+      downloadError: state.downloadError,
+      setDownloadError: state.setDownloadError,
+      setDownloadProgress: state.setDownloadProgress,
+    })),
+  );
 
   const [isRetrying, setIsRetrying] = useState(false);
 

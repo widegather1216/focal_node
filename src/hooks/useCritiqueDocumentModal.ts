@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { usePhotoDetailQuery } from './usePhotoDetailQuery';
 import { PhotoDetail } from '../types/photo';
@@ -71,7 +72,12 @@ function formatCritiqueDate(photo: PhotoDetail | null | undefined): string | nul
 }
 
 export function useCritiqueDocumentModal(isStandalone: boolean) {
-  const { critiqueDocumentPhotoId, closeCritiqueDocument } = useAppStore();
+  const { critiqueDocumentPhotoId, closeCritiqueDocument } = useAppStore(
+    useShallow((state) => ({
+      critiqueDocumentPhotoId: state.critiqueDocumentPhotoId,
+      closeCritiqueDocument: state.closeCritiqueDocument,
+    })),
+  );
   const { data: photo, isLoading } = usePhotoDetailQuery(critiqueDocumentPhotoId);
 
   const [copied, setCopied] = useState(false);

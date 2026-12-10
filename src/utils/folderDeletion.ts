@@ -18,6 +18,7 @@ export interface ClearedPhotoSelectionState {
 export interface FolderDeletionStoreSlice<TFolder extends FolderPathEntry = FolderPathEntry>
   extends ClearedPhotoSelectionState {
   folders: TFolder[];
+  selectedFolder: string | null;
 }
 
 export interface ExecuteFolderRemovalDeps {
@@ -106,11 +107,15 @@ export function buildClearedPhotoSelectionState(): ClearedPhotoSelectionState {
  * Computes the synchronous Zustand store update after deleting a folder.
  */
 export function applyFolderDeletionToStoreState<TFolder extends FolderPathEntry>(
-  state: { folders: readonly TFolder[] },
+  state: { folders: readonly TFolder[]; selectedFolder?: string | null },
   deletedFolderPath: string,
 ): FolderDeletionStoreSlice<TFolder> {
   return {
     folders: filterFoldersAfterDeletion(state.folders, deletedFolderPath),
+    selectedFolder: resolveSelectedFolderAfterDeletion(
+      state.selectedFolder ?? null,
+      deletedFolderPath,
+    ),
     ...buildClearedPhotoSelectionState(),
   };
 }

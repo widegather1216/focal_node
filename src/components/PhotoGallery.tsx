@@ -1,6 +1,7 @@
 import { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 import { useDebounce } from '../hooks/useDebounce';
@@ -36,7 +37,16 @@ interface PhotoGalleryProps {
 }
 
 export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
-  const { apiPort, searchQuery, searchFilters, selectedPhotoIds, togglePhotoSelection, setSelectedPhotoId } = useAppStore();
+  const { apiPort, searchQuery, searchFilters, selectedPhotoIds, togglePhotoSelection, setSelectedPhotoId } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      searchQuery: state.searchQuery,
+      searchFilters: state.searchFilters,
+      selectedPhotoIds: state.selectedPhotoIds,
+      togglePhotoSelection: state.togglePhotoSelection,
+      setSelectedPhotoId: state.setSelectedPhotoId,
+    })),
+  );
   const { mutateAsync: toggleFavoriteAsync } = useToggleFavoriteMutation();
   const scrollElementRef = useRef<HTMLDivElement | null>(null);
   const virtualizerRef = useRef<VirtualizerScrollState | null>(null);

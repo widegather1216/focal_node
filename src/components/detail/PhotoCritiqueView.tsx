@@ -84,7 +84,7 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
   istaScore,
   critiqueEn
 }) => {
-  const { openCritiqueDocument } = useAppStore();
+  const openCritiqueDocument = useAppStore((state) => state.openCritiqueDocument);
   const [isExpanded, setIsExpanded] = useState(false);
   const status = useCritiqueStatusPolling(photoId, Boolean(loadingCritique && photoId));
 

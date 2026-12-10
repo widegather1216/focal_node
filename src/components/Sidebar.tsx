@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { FolderList } from './sidebar/FolderList';
 import { IndexingProgressCard } from './sidebar/IndexingProgressCard';
@@ -25,10 +26,32 @@ export function Sidebar({ onSelectFolder, selectedFolder }: SidebarProps) {
     searchFilters,
     setSearchFilters,
     folders,
+    folderError,
+    clearFolderError,
     fetchFolders,
     removeFolder,
     dismissIndexingError,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      activeTab: state.activeTab,
+      setActiveTab: state.setActiveTab,
+      isIndexing: state.isIndexing,
+      indexingState: state.indexingState,
+      indexingProgress: state.indexingProgress,
+      indexingError: state.indexingError,
+      searchQuery: state.searchQuery,
+      setSearchQuery: state.setSearchQuery,
+      searchFilters: state.searchFilters,
+      setSearchFilters: state.setSearchFilters,
+      folders: state.folders,
+      folderError: state.folderError,
+      clearFolderError: state.clearFolderError,
+      fetchFolders: state.fetchFolders,
+      removeFolder: state.removeFolder,
+      dismissIndexingError: state.dismissIndexingError,
+    })),
+  );
 
   useEffect(() => {
     if (apiPort) {
@@ -66,12 +89,15 @@ export function Sidebar({ onSelectFolder, selectedFolder }: SidebarProps) {
 
       <FolderList
         folders={folders}
+        folderError={folderError}
         selectedFolder={selectedFolder}
         apiPort={apiPort}
         isIndexing={isIndexing}
         onSelectFolder={onSelectFolder}
         setActiveTab={setActiveTab}
         removeFolder={removeFolder}
+        onRetryFetchFolders={fetchFolders}
+        onDismissFolderError={clearFolderError}
       />
 
       <IndexingProgressCard

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { SearchFilters } from '../types/photo';
 import {
@@ -13,7 +14,13 @@ import { motion } from 'framer-motion';
 import { FilterRangeInput } from './filter/FilterRangeInput';
 
 export function SearchFilterMenu() {
-  const { searchFilters, setSearchFilters, clearSearchFilters } = useAppStore();
+  const { searchFilters, setSearchFilters, clearSearchFilters } = useAppStore(
+    useShallow((state) => ({
+      searchFilters: state.searchFilters,
+      setSearchFilters: state.setSearchFilters,
+      clearSearchFilters: state.clearSearchFilters,
+    })),
+  );
   const [isOpen, setIsOpen] = useState(false);
   const [localFilters, setLocalFilters] = useState<SearchFilters>(searchFilters);
 

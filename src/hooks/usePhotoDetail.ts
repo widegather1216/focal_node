@@ -30,12 +30,13 @@ import {
 export type { PhotoDetail };
 
 export function usePhotoDetail() {
-  const {
-    selectedPhotoId, setSelectedPhotoId, setSearchQuery, setActiveTab,
-    generatingCritiquePhotoIds,
-    addGeneratingCritiquePhotoId,
-    removeGeneratingCritiquePhotoId
-  } = useAppStore();
+  const selectedPhotoId = useAppStore((state) => state.selectedPhotoId);
+  const setSelectedPhotoId = useAppStore((state) => state.setSelectedPhotoId);
+  const setSearchQuery = useAppStore((state) => state.setSearchQuery);
+  const setActiveTab = useAppStore((state) => state.setActiveTab);
+  const generatingCritiquePhotoIds = useAppStore((state) => state.generatingCritiquePhotoIds);
+  const addGeneratingCritiquePhotoId = useAppStore((state) => state.addGeneratingCritiquePhotoId);
+  const removeGeneratingCritiquePhotoId = useAppStore((state) => state.removeGeneratingCritiquePhotoId);
   const queryClient = useQueryClient();
 
   const { data: photo, isLoading: loading } = usePhotoDetailQuery(selectedPhotoId);

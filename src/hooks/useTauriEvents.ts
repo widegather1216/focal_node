@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { listen, UnlistenFn } from '@tauri-apps/api/event';
 import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 
 export function useTauriEvents() {
@@ -15,7 +16,20 @@ export function useTauriEvents() {
     setIsDownloadingModel,
     setDownloadProgress,
     setDownloadModelName
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      setIsIndexing: state.setIsIndexing,
+      setIndexingState: state.setIndexingState,
+      setIndexingProgress: state.setIndexingProgress,
+      setIndexingError: state.setIndexingError,
+      setCurrentIndexingRunId: state.setCurrentIndexingRunId,
+      reportIndexingError: state.reportIndexingError,
+      recordTerminalEvent: state.recordTerminalEvent,
+      setIsDownloadingModel: state.setIsDownloadingModel,
+      setDownloadProgress: state.setDownloadProgress,
+      setDownloadModelName: state.setDownloadModelName,
+    })),
+  );
   const queryClient = useQueryClient();
   const invalidateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const completionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);

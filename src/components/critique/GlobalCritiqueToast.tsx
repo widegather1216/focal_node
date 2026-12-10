@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, ChevronRight, Loader2, Sparkles, X, XCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../store/useAppStore';
 import { CritiqueStatus } from '../../types/critique';
 import { useCritiqueStatusPolling } from '../../hooks/useCritiqueStatusPolling';
@@ -15,7 +16,15 @@ export const GlobalCritiqueToast: React.FC = () => {
     cancelActiveCritique,
     selectedPhotoId,
     setSelectedPhotoId
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      activeCritiqueJob: state.activeCritiqueJob,
+      setActiveCritiqueJob: state.setActiveCritiqueJob,
+      cancelActiveCritique: state.cancelActiveCritique,
+      selectedPhotoId: state.selectedPhotoId,
+      setSelectedPhotoId: state.setSelectedPhotoId,
+    })),
+  );
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeJobPhotoId = activeCritiqueJob?.photoId ?? null;
 

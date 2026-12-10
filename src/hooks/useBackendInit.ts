@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 
 export function useBackendInit() {
@@ -11,7 +12,16 @@ export function useBackendInit() {
     setBackendStatus,
     backendError,
     setBackendError
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      setApiPort: state.setApiPort,
+      backendStatus: state.backendStatus,
+      setBackendStatus: state.setBackendStatus,
+      backendError: state.backendError,
+      setBackendError: state.setBackendError,
+    })),
+  );
 
   useEffect(() => {
     async function initBackend() {

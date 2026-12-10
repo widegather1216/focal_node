@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { PhotoDetail } from '../types/photo';
 
 export function usePhotoDetailQuery(photoId: string | null) {
-  const { apiPort } = useAppStore();
+  const apiPort = useAppStore((state) => state.apiPort);
 
   return useQuery<PhotoDetail | null>({
     queryKey: ['photoDetail', photoId],

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { getActivePhotoList } from '../utils/activePhotoList';
 import {
@@ -10,7 +11,15 @@ import {
 } from '../utils/photoDetailKeyboard';
 
 export function useFullscreenControls() {
-  const { isFullscreenOpen, fullscreenPhotoId, openFullscreen, setSelectedPhotoId, closeFullscreen } = useAppStore();
+  const { isFullscreenOpen, fullscreenPhotoId, openFullscreen, setSelectedPhotoId, closeFullscreen } = useAppStore(
+    useShallow((state) => ({
+      isFullscreenOpen: state.isFullscreenOpen,
+      fullscreenPhotoId: state.fullscreenPhotoId,
+      openFullscreen: state.openFullscreen,
+      setSelectedPhotoId: state.setSelectedPhotoId,
+      closeFullscreen: state.closeFullscreen,
+    })),
+  );
   const [scale, setScale] = useState(1);
   const [showMetadata, setShowMetadata] = useState(true);
   const [imgError, setImgError] = useState(false);

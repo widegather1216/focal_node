@@ -1,6 +1,7 @@
 import { open } from '@tauri-apps/plugin-dialog';
 import { motion } from 'framer-motion';
 import { FolderPlus, RefreshCw } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { api } from '../../services/api';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -20,7 +21,17 @@ export function SidebarFolderActions() {
     setIndexingState,
     setIndexingProgress,
     setIndexingError,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      isIndexing: state.isIndexing,
+      fetchFolders: state.fetchFolders,
+      setIsIndexing: state.setIsIndexing,
+      setIndexingState: state.setIndexingState,
+      setIndexingProgress: state.setIndexingProgress,
+      setIndexingError: state.setIndexingError,
+    })),
+  );
 
   const beginIndexingState = (statusMessage: string) => {
     setIndexingError(null);

@@ -3,7 +3,7 @@ import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 
 export function useAnalyticsQuery() {
-  const { apiPort } = useAppStore();
+  const apiPort = useAppStore((state) => state.apiPort);
 
   return useQuery({
     queryKey: ['analyticsStats'],

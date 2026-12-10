@@ -42,7 +42,7 @@ export const CritiqueCard: React.FC<CritiqueCardProps> = ({
   onCopy,
   onDelete,
 }) => {
-  const { openCritiqueDocument } = useAppStore();
+  const openCritiqueDocument = useAppStore((state) => state.openCritiqueDocument);
   const thumbUrl = api.getPhotoThumbnailUrl(item.photo_id);
   const formattedDate = item.critique_updated_at
     ? new Date(item.critique_updated_at).toLocaleDateString('ko-KR', {

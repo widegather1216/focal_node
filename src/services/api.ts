@@ -1,29 +1,28 @@
-import { useAppStore } from '../store/useAppStore';
-import { PhotoDetail, PhotoSummary, SearchFilters, UpdateMetadataResponse } from '../types/photo';
-import {
+import type { PhotoDetail, PhotoSummary, SearchFilters, UpdateMetadataResponse } from '../types/photo.ts';
+import type {
   CritiqueCancelResponse,
   CritiqueDeleteResponse,
   CritiqueItem,
   CritiqueResponse,
   CritiqueStatus,
   CritiqueSummaryResponse,
-} from '../types/critique';
-import { GearStatItem, GearStats } from '../types/analytics';
-import {
+} from '../types/critique.ts';
+import type { GearStatItem, GearStats } from '../types/analytics.ts';
+import type {
   ApiMessageResponse,
   FolderResponse,
   HealthCheckResponse,
   IndexingStatusResponse,
   ModelDownloadStatusResponse,
   TriggerModelDownloadResponse,
-} from '../types/system';
-import { ExportResult, parseExportSseStream } from '../utils/exportStream';
-import { extractResponseErrorMessage } from '../utils/apiError';
+} from '../types/system.ts';
+import { type ExportResult, parseExportSseStream } from '../utils/exportStream.ts';
+import { extractResponseErrorMessage } from '../utils/apiError.ts';
 import {
   buildSearchRequestSpec,
   fetchPhotosRequest,
   postJsonRequest,
-} from '../utils/searchRequest';
+} from '../utils/searchRequest.ts';
 
 export type {
   CritiqueCancelResponse,
@@ -46,19 +45,30 @@ export type {
 export type { ExportResult };
 
 
+export type ApiPortProvider = () => number | null;
+
+let apiPortProvider: ApiPortProvider = () => null;
+
+/**
+ * Registers the backend port provider so ApiClient stays decoupled from the Zustand store.
+ */
+export function configureApiPortProvider(provider: ApiPortProvider): void {
+  apiPortProvider = provider;
+}
+
 export class ApiHttpError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-  ) {
+  public readonly status: number;
+
+  constructor(message: string, status: number) {
     super(message);
     this.name = 'ApiHttpError';
+    this.status = status;
   }
 }
 
 class ApiClient {
   private get baseUrl(): string {
-    const port = useAppStore.getState().apiPort;
+    const port = apiPortProvider();
     if (!port) {
       throw new Error("Backend port not initialized yet.");
     }

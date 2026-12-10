@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 
@@ -10,7 +11,16 @@ export function useModelDownloadStatus() {
     setDownloadProgress,
     setDownloadBytes,
     setDownloadError,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      setIsDownloadingModel: state.setIsDownloadingModel,
+      setDownloadModelName: state.setDownloadModelName,
+      setDownloadProgress: state.setDownloadProgress,
+      setDownloadBytes: state.setDownloadBytes,
+      setDownloadError: state.setDownloadError,
+    })),
+  );
 
   useEffect(() => {
     if (!apiPort) return;

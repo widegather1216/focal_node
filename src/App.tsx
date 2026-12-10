@@ -1,4 +1,5 @@
 import { useEffect, lazy, Suspense } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "./store/useAppStore";
 import { useBackendInit } from "./hooks/useBackendInit";
 import { useTauriEvents } from "./hooks/useTauriEvents";
@@ -33,7 +34,15 @@ function App() {
     openCritiqueDocument,
     selectedFolder,
     setSelectedFolder,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      isDownloadingModel: state.isDownloadingModel,
+      activeTab: state.activeTab,
+      openCritiqueDocument: state.openCritiqueDocument,
+      selectedFolder: state.selectedFolder,
+      setSelectedFolder: state.setSelectedFolder,
+    })),
+  );
 
   // Detect popout mode from query params
   const urlParams = new URLSearchParams(window.location.search);

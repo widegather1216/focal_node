@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { api } from '../services/api';
 
@@ -14,7 +15,19 @@ export function useIndexingStatus() {
     setCurrentIndexingRunId,
     reportIndexingError,
     markIndexingTerminal,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      isIndexing: state.isIndexing,
+      setIsIndexing: state.setIsIndexing,
+      setIndexingState: state.setIndexingState,
+      setIndexingProgress: state.setIndexingProgress,
+      setIndexingError: state.setIndexingError,
+      setCurrentIndexingRunId: state.setCurrentIndexingRunId,
+      reportIndexingError: state.reportIndexingError,
+      markIndexingTerminal: state.markIndexingTerminal,
+    })),
+  );
   const queryClient = useQueryClient();
   const wasIndexingRef = useRef(isIndexing);
 

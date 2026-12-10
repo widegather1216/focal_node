@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Search, FileText } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { api } from '../services/api';
 import { CritiqueItem, CritiqueSummaryResponse } from '../types/critique';
 import { useAppStore } from '../store/useAppStore';
@@ -13,7 +14,14 @@ import { clearPhotoDetailCritiqueCache } from '../utils/critiqueRequestHelpers';
 
 export const CritiqueView: React.FC = () => {
   const queryClient = useQueryClient();
-  const { apiPort, setSelectedPhotoId, setActiveTab, openFullscreen } = useAppStore();
+  const { apiPort, setSelectedPhotoId, setActiveTab, openFullscreen } = useAppStore(
+    useShallow((state) => ({
+      apiPort: state.apiPort,
+      setSelectedPhotoId: state.setSelectedPhotoId,
+      setActiveTab: state.setActiveTab,
+      openFullscreen: state.openFullscreen,
+    })),
+  );
   
   const [sortBy, setSortBy] = useState<CritiqueSortBy>('recent');
   const [filterQuery, setFilterQuery] = useState('');

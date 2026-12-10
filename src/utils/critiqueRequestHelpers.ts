@@ -43,14 +43,14 @@ export interface ExecuteCritiqueRequestDeps {
 export interface ExecuteCritiqueCancelDeps {
   photoId: string | null;
   controllersByPhoto: Map<string, AbortController>;
-  timersByPhoto: Map<string, ReturnType<typeof setTimeout>>;
+  timersByPhoto?: Map<string, ReturnType<typeof setTimeout>>;
   isMounted: () => boolean;
   cancelCritique: (photoId: string) => Promise<CritiqueCancelResponse>;
   removeGeneratingPhotoId: (photoId: string) => void;
   getActiveCritiqueJobPhotoId: () => string | null;
   clearActiveCritiqueJob: () => void;
-  onClearError: (photoId: string) => void;
-  invalidateCritiqueQueries: (photoId: string) => void;
+  onClearError?: (photoId: string) => void;
+  invalidateCritiqueQueries?: (photoId: string) => void;
 }
 
 export function setCritiqueError(
@@ -283,7 +283,9 @@ export async function executeCritiqueCancellation(deps: ExecuteCritiqueCancelDep
   const { photoId, controllersByPhoto, timersByPhoto } = deps;
   if (!photoId) return;
 
-  clearPhotoJobCleanupTimer(timersByPhoto, photoId);
+  if (timersByPhoto) {
+    clearPhotoJobCleanupTimer(timersByPhoto, photoId);
+  }
   abortCritiqueControllerForPhoto(controllersByPhoto, photoId);
 
   try {
@@ -291,9 +293,13 @@ export async function executeCritiqueCancellation(deps: ExecuteCritiqueCancelDep
   } catch (caughtError: unknown) {
     console.warn('Backend cancel critique error:', caughtError);
   } finally {
-    if (deps.isMounted()) deps.onClearError(photoId);
+    if (deps.isMounted() && deps.onClearError) {
+      deps.onClearError(photoId);
+    }
     deps.removeGeneratingPhotoId(photoId);
-    if (deps.getActiveCritiqueJobPhotoId() === photoId) deps.clearActiveCritiqueJob();
-    deps.invalidateCritiqueQueries(photoId);
+    if (deps.getActiveCritiqueJobPhotoId() === photoId) {
+      deps.clearActiveCritiqueJob();
+    }
+    deps.invalidateCritiqueQueries?.(photoId);
   }
 }

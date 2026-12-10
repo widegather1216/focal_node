@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
+import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../store/useAppStore';
 import { usePhotoExport } from '../hooks/usePhotoExport';
 import {
@@ -8,7 +9,12 @@ import {
 } from './actionbar/ExportActionControls';
 
 export function ActionBar() {
-  const { selectedPhotoIds, clearSelection } = useAppStore();
+  const { selectedPhotoIds, clearSelection } = useAppStore(
+    useShallow((state) => ({
+      selectedPhotoIds: state.selectedPhotoIds,
+      clearSelection: state.clearSelection,
+    })),
+  );
   const { exporting, feedback, dismissFeedback, handleExport } = usePhotoExport();
 
   const theme = getBannerTheme(feedback ? feedback.kind : null);

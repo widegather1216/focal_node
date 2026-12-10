@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Folder, Trash2, Library } from 'lucide-react';
+import { Folder, Trash2, Library, AlertCircle, RotateCcw, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { executeFolderRemoval } from '../../utils/folderDeletion';
 
@@ -10,22 +10,28 @@ interface FolderItem {
 
 interface FolderListProps {
   folders: FolderItem[];
+  folderError?: string | null;
   selectedFolder: string | null;
   apiPort: number | null;
   isIndexing?: boolean;
   onSelectFolder: (path: string | null) => void;
   setActiveTab: (tab: 'gallery' | 'analytics' | 'critique') => void;
   removeFolder: (path: string) => Promise<void>;
+  onRetryFetchFolders?: () => void;
+  onDismissFolderError?: () => void;
 }
 
 export const FolderList: React.FC<FolderListProps> = ({
   folders,
+  folderError = null,
   selectedFolder,
   apiPort,
   isIndexing = false,
   onSelectFolder,
   setActiveTab,
-  removeFolder
+  removeFolder,
+  onRetryFetchFolders,
+  onDismissFolderError,
 }) => {
   const queryClient = useQueryClient();
 
@@ -42,6 +48,54 @@ export const FolderList: React.FC<FolderListProps> = ({
       }}>
         보관함 폴더
       </div>
+
+      {folderError && (
+        <div
+          role="alert"
+          style={{
+            margin: '0 4px 8px 4px',
+            padding: '8px 10px',
+            borderRadius: '6px',
+            backgroundColor: 'rgba(225, 29, 72, 0.1)',
+            border: '1px solid rgba(225, 29, 72, 0.35)',
+            color: '#fda4af',
+            fontSize: '11px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '6px',
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, flex: 1 }}>
+            <AlertCircle size={13} style={{ flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={folderError}>
+              {folderError}
+            </span>
+          </span>
+          <span style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            {onRetryFetchFolders && (
+              <button
+                type="button"
+                onClick={onRetryFetchFolders}
+                title="폴더 목록 다시 불러오기"
+                style={{ background: 'none', border: 'none', color: '#fda4af', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+              >
+                <RotateCcw size={12} />
+              </button>
+            )}
+            {onDismissFolderError && (
+              <button
+                type="button"
+                onClick={onDismissFolderError}
+                title="닫기"
+                style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </span>
+        </div>
+      )}
 
       {/* All Photos Root Item */}
       <motion.div 
