@@ -2,6 +2,25 @@ import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Camera, Focus, Aperture, Clock, Zap } from 'lucide-react';
 import { PhotoDetail } from '../../types/photo';
+import {
+  formatAperture,
+  formatFocalLength,
+  formatIso,
+  formatShutterSpeed,
+  roundPositiveFocalLength,
+} from '../../utils/exif';
+
+interface ExifHudItemProps {
+  icon: React.ReactNode;
+  label: string;
+}
+
+const ExifHudItem: React.FC<ExifHudItemProps> = ({ icon, label }) => (
+  <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+    {icon}
+    <span>{label}</span>
+  </div>
+);
 
 interface FullscreenMetadataOverlayProps {
   photo: PhotoDetail | null | undefined;
@@ -10,6 +29,18 @@ interface FullscreenMetadataOverlayProps {
 
 export const FullscreenMetadataOverlay: React.FC<FullscreenMetadataOverlayProps> = ({ photo, isVisible }) => {
   const metadata = isVisible && photo?.metadata ? photo.metadata : null;
+  const primaryFocalLength = roundPositiveFocalLength(metadata?.focal_length);
+  const equivalentFocalLength = roundPositiveFocalLength(metadata?.focal_length_35mm);
+  const focalLabel = formatFocalLength(primaryFocalLength);
+  const equivalentFocalLabel =
+    primaryFocalLength !== null &&
+    equivalentFocalLength !== null &&
+    equivalentFocalLength !== primaryFocalLength
+      ? formatFocalLength(equivalentFocalLength)
+      : '';
+  const apertureLabel = formatAperture(metadata?.f_number);
+  const shutterLabel = formatShutterSpeed(metadata?.shutter_speed);
+  const isoLabel = formatIso(metadata?.iso);
 
   return (
     <AnimatePresence>
@@ -24,7 +55,7 @@ export const FullscreenMetadataOverlay: React.FC<FullscreenMetadataOverlayProps>
             position: 'absolute',
             bottom: '24px',
             left: '50%',
-            backgroundColor: 'rgba(18, 18, 21, 0.88)',
+            backgroundColor: 'var(--bg-glass-surface)',
             backdropFilter: 'blur(16px)',
             border: '1px solid var(--border-subtle)',
             borderRadius: '8px',
@@ -32,7 +63,7 @@ export const FullscreenMetadataOverlay: React.FC<FullscreenMetadataOverlayProps>
             display: 'flex',
             alignItems: 'center',
             gap: '16px',
-            boxShadow: '0 16px 36px rgba(0,0,0,0.7)',
+            boxShadow: 'var(--shadow-overlay)',
             maxWidth: '92%',
             zIndex: 110,
             userSelect: 'none'
@@ -59,40 +90,36 @@ export const FullscreenMetadataOverlay: React.FC<FullscreenMetadataOverlayProps>
 
           {/* Hardware EXIF HUD (Monospace Numbers) */}
           <div className="font-mono" style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', color: 'var(--text-secondary)' }}>
-            {/* Focal length */}
-            {metadata.focal_length && (
+            {focalLabel && (
               <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <span>{Math.round(metadata.focal_length)}mm</span>
-                {metadata.focal_length_35mm && metadata.focal_length_35mm !== metadata.focal_length && (
+                <span>{focalLabel}</span>
+                {equivalentFocalLabel && (
                   <span style={{ color: 'var(--text-muted)', fontSize: '10px' }}>
-                    ({Math.round(metadata.focal_length_35mm)}mm eq)
+                    ({equivalentFocalLabel} eq)
                   </span>
                 )}
               </div>
             )}
 
-            {/* Aperture */}
-            {metadata.f_number && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Aperture size={12} color="var(--text-muted)" />
-                <span>ƒ/{metadata.f_number}</span>
-              </div>
+            {apertureLabel && (
+              <ExifHudItem
+                icon={<Aperture size={12} color="var(--text-muted)" />}
+                label={apertureLabel}
+              />
             )}
 
-            {/* Shutter */}
-            {metadata.shutter_speed && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Clock size={12} color="var(--text-muted)" />
-                <span>{metadata.shutter_speed}</span>
-              </div>
+            {shutterLabel && (
+              <ExifHudItem
+                icon={<Clock size={12} color="var(--text-muted)" />}
+                label={shutterLabel}
+              />
             )}
 
-            {/* ISO */}
-            {metadata.iso && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                <Zap size={12} color="var(--text-muted)" />
-                <span>ISO {metadata.iso}</span>
-              </div>
+            {isoLabel && (
+              <ExifHudItem
+                icon={<Zap size={12} color="var(--text-muted)" />}
+                label={isoLabel}
+              />
             )}
           </div>
         </motion.div>

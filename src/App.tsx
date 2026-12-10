@@ -69,7 +69,7 @@ function App() {
   if (isPopoutCritique) {
     return (
       <ErrorBoundary fallbackTitle="비평 문서 뷰어 로딩 중 오류가 발생했습니다">
-        <div style={{ width: '100vw', height: '100vh', backgroundColor: '#09090b', overflow: 'hidden' }}>
+        <div style={{ width: '100vw', height: '100vh', backgroundColor: 'var(--bg-canvas)', overflow: 'hidden' }}>
           <Suspense fallback={<LoadingSpinner fullScreen message="비평 문서를 불러오는 중..." />}>
             <CritiqueDocumentModal isStandalone={true} />
           </Suspense>
@@ -80,7 +80,7 @@ function App() {
 
   return (
     <ErrorBoundary fallbackTitle="애플리케이션 오류가 발생했습니다">
-      <div style={{ display: 'flex', height: '100vh', width: '100vw', overflow: 'hidden', backgroundColor: '#111', position: 'relative' }}>
+      <div style={{ display: 'flex', height: '100vh', width: '100vw', overflow: 'hidden', backgroundColor: 'var(--bg-canvas)', position: 'relative' }}>
         <Sidebar onSelectFolder={setSelectedFolder} selectedFolder={selectedFolder} />
         
         <main style={{ flex: 1, height: '100%', position: 'relative', overflow: 'hidden' }}>

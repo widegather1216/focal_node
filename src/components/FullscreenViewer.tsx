@@ -94,7 +94,7 @@ export function FullscreenViewer() {
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.95)',
+            backgroundColor: 'var(--bg-backdrop)',
             zIndex: 100,
             display: 'flex',
             flexDirection: 'column',
@@ -204,7 +204,7 @@ export function FullscreenViewer() {
                   display: 'block',
                   userSelect: 'none',
                   WebkitUserSelect: 'none',
-                  boxShadow: '0 20px 50px rgba(0,0,0,0.8)',
+                  boxShadow: 'var(--shadow-viewer)',
                   position: 'relative',
                   zIndex: 2,
                 }}
@@ -217,17 +217,17 @@ export function FullscreenViewer() {
                     position: 'absolute',
                     bottom: '24px',
                     right: '24px',
-                    background: 'rgba(0, 0, 0, 0.7)',
+                    background: 'var(--bg-scrim-strong)',
                     backdropFilter: 'blur(8px)',
                     padding: '6px 12px',
                     borderRadius: '20px',
                     display: 'flex',
                     alignItems: 'center',
                     gap: '6px',
-                    color: '#e4e4e7',
+                    color: 'var(--text-primary)',
                     fontSize: '12px',
                     zIndex: 10,
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
+                    border: '1px solid var(--border-default)',
                   }}
                 >
                   <Loader2 size={13} className="spin" color="var(--accent-focal)" style={{ flexShrink: 0 }} />

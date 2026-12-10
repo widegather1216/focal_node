@@ -12,10 +12,10 @@ const navButtonBaseStyle: React.CSSProperties = {
   position: 'absolute',
   top: '50%',
   transform: 'translateY(-50%)',
-  background: 'rgba(24, 24, 27, 0.6)',
+  background: 'var(--bg-glass-nav)',
   backdropFilter: 'blur(8px)',
-  border: '1px solid rgba(63, 63, 70, 0.6)',
-  color: '#fff',
+  border: '1px solid var(--border-glass)',
+  color: 'var(--text-primary)',
   borderRadius: '50%',
   padding: '14px',
   cursor: 'pointer',
@@ -23,9 +23,41 @@ const navButtonBaseStyle: React.CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'center',
-  boxShadow: '0 8px 25px rgba(0,0,0,0.5)',
+  boxShadow: 'var(--shadow-nav)',
   transition: 'opacity 0.2s, background-color 0.2s',
 };
+
+interface FullscreenNavButtonProps {
+  edgeOffset: 'left' | 'right';
+  slideOffsetX: number;
+  title: string;
+  onNavigate: () => void;
+  children: React.ReactNode;
+}
+
+const FullscreenNavButton: React.FC<FullscreenNavButtonProps> = ({
+  edgeOffset,
+  slideOffsetX,
+  title,
+  onNavigate,
+  children,
+}) => (
+  <motion.button
+    initial={{ opacity: 0, x: slideOffsetX }}
+    animate={{ opacity: 0.8, x: 0 }}
+    exit={{ opacity: 0, x: slideOffsetX }}
+    whileHover={{ scale: 1.15, opacity: 1, backgroundColor: 'var(--bg-glass-nav-hover)' }}
+    whileTap={{ scale: 0.9 }}
+    onClick={(event) => {
+      event.stopPropagation();
+      onNavigate();
+    }}
+    style={{ ...navButtonBaseStyle, [edgeOffset]: '24px' }}
+    title={title}
+  >
+    {children}
+  </motion.button>
+);
 
 export const FullscreenNavigation: React.FC<FullscreenNavigationProps> = ({
   isVisible,
@@ -36,37 +68,23 @@ export const FullscreenNavigation: React.FC<FullscreenNavigationProps> = ({
     <AnimatePresence>
       {isVisible && (
         <>
-          <motion.button
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 0.8, x: 0 }}
-            exit={{ opacity: 0, x: -20 }}
-            whileHover={{ scale: 1.15, opacity: 1, backgroundColor: 'rgba(24, 24, 27, 0.95)' }}
-            whileTap={{ scale: 0.9 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              onPrevPhoto();
-            }}
-            style={{ ...navButtonBaseStyle, left: '24px' }}
+          <FullscreenNavButton
+            edgeOffset="left"
+            slideOffsetX={-20}
             title="이전 사진 (←)"
+            onNavigate={onPrevPhoto}
           >
             <ChevronLeft size={24} />
-          </motion.button>
+          </FullscreenNavButton>
 
-          <motion.button
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 0.8, x: 0 }}
-            exit={{ opacity: 0, x: 20 }}
-            whileHover={{ scale: 1.15, opacity: 1, backgroundColor: 'rgba(24, 24, 27, 0.95)' }}
-            whileTap={{ scale: 0.9 }}
-            onClick={(event) => {
-              event.stopPropagation();
-              onNextPhoto();
-            }}
-            style={{ ...navButtonBaseStyle, right: '24px' }}
+          <FullscreenNavButton
+            edgeOffset="right"
+            slideOffsetX={20}
             title="다음 사진 (→)"
+            onNavigate={onNextPhoto}
           >
             <ChevronRight size={24} />
-          </motion.button>
+          </FullscreenNavButton>
         </>
       )}
     </AnimatePresence>

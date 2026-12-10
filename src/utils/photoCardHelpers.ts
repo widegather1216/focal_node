@@ -1,5 +1,12 @@
 import type { MouseEvent } from 'react';
 import type { PhotoSummary, PhotoSummaryMetadata } from '../types/photo.ts';
+import {
+  formatAperture,
+  formatFocalLength,
+  formatIso,
+  formatShutterSpeed,
+  roundPositiveFocalLength,
+} from './exif.ts';
 
 export interface PhotoCardComparableProps {
   photo: PhotoSummary;
@@ -49,4 +56,26 @@ export function arePhotoCardPropsEqual(
     prevProps.onToggleFavorite === nextProps.onToggleFavorite &&
     arePhotoMetadataEqual(prevProps.photo.metadata, nextProps.photo.metadata)
   );
+}
+
+/**
+ * Formats compact EXIF HUD badges for PhotoCard using shared EXIF formatters.
+ */
+export function buildPhotoCardExifBadges(
+  metadata?: PhotoSummaryMetadata | null,
+): string[] {
+  if (!metadata) {
+    return [];
+  }
+
+  const preferredFocal =
+    roundPositiveFocalLength(metadata.focal_length_35mm) ??
+    roundPositiveFocalLength(metadata.focal_length);
+
+  return [
+    formatAperture(metadata.f_number),
+    formatShutterSpeed(metadata.shutter_speed),
+    formatIso(metadata.iso),
+    formatFocalLength(preferredFocal),
+  ].filter(Boolean);
 }

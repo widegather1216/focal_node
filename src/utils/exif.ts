@@ -63,6 +63,13 @@ export function formatIso(iso?: number | string | null): string {
   return `ISO ${Math.round(isoNumber)}`;
 }
 
+export function roundPositiveFocalLength(focalLength?: number | null): number | null {
+  if (focalLength === undefined || focalLength === null || !isPositiveFiniteNumber(focalLength)) {
+    return null;
+  }
+  return Math.round(focalLength);
+}
+
 export function formatFocalLength(focalLength?: number | null, focal35mm?: number | null): string {
   if (focalLength === undefined || focalLength === null || !isPositiveFiniteNumber(focalLength)) {
     return '';

@@ -10,10 +10,20 @@
   --bg-card: #18181b;            /* Photo Card, Panel Containers */
   --bg-elevated: #27272a;        /* Modals, Hover States, Tooltips */
   --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-backdrop: rgba(0, 0, 0, 0.95);
+  --bg-scrim: rgba(0, 0, 0, 0.55);
+  --bg-scrim-strong: rgba(0, 0, 0, 0.7);
+  --bg-glass-surface: rgba(18, 18, 21, 0.88);
+  --bg-glass-nav: rgba(24, 24, 27, 0.6);
+  --bg-glass-nav-hover: rgba(24, 24, 27, 0.95);
+  --bg-card-scrim: linear-gradient(to top, rgba(9, 9, 11, 0.92) 0%, rgba(9, 9, 11, 0.6) 60%, transparent 100%);
 
   /* Borders & Dividers */
   --border-subtle: #27272a;      /* 1px Structural Boundaries */
+  --border-default: rgba(255, 255, 255, 0.1); /* Floating Badge & Overlay Borders */
   --border-active: #3f3f46;      /* Focused inputs, interactive borders */
+  --border-glass: rgba(63, 63, 70, 0.6);
+  --border-control: rgba(255, 255, 255, 0.3);
   --border-focus: #e11d48;       /* Focal Red Focus Ring */
 
   /* Accent Colors (Unified Leica Red / Monochromatic Crimson Family) */
@@ -22,10 +32,20 @@
   --accent-focal-deep: #be123c;  /* Deep Crimson (Structure / Hierarchy) */
   --accent-focal-subtle: rgba(225, 29, 72, 0.12); /* Subtle Red Tint */
   --accent-focal-glow: rgba(225, 29, 72, 0.25);   /* Focus & Active Glow */
+  --accent-focal-glow-strong: rgba(225, 29, 72, 0.4);
   --accent-ai: #f43f5e;          /* Unified with Rose Accent */
   --accent-ai-subtle: rgba(225, 29, 72, 0.12);
   --accent-amber: #f59e0b;       /* Exposure Warning, Indexing */
   --accent-emerald: #10b981;     /* Success / Complete */
+  --status-success: var(--accent-emerald);
+  --status-warning: var(--accent-amber);
+  --status-danger: #ef4444;
+
+  /* Shadows & Elevation */
+  --shadow-nav: 0 8px 25px rgba(0, 0, 0, 0.5);
+  --shadow-overlay: 0 16px 36px rgba(0, 0, 0, 0.7);
+  --shadow-viewer: 0 20px 50px rgba(0, 0, 0, 0.8);
+  --drop-shadow-icon: drop-shadow(0px 2px 4px rgba(0, 0, 0, 0.7));
 
   /* Text Hierarchy */
   --text-primary: #f4f4f5;       /* Crisp Off-White */
