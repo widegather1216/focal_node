@@ -2,6 +2,11 @@ import type { SearchFilters } from '../types/photo';
 
 export const MAX_ISO_FILTER_VALUE = 2_147_483_647;
 
+const FILTER_MODIFIER_KEYS = new Set<string>([
+  'use_35mm_equivalent',
+  'exact_gear_match',
+]);
+
 function isActiveFilterValue(filterValue: unknown): boolean {
   if (filterValue === undefined || filterValue === null) {
     return false;
@@ -99,6 +104,13 @@ export function sanitizeSearchFilters(
   ) {
     delete activeFilters.use_35mm_equivalent;
   }
+  if (
+    (activeFilters.camera_model === undefined &&
+      activeFilters.lens_model === undefined) ||
+    activeFilters.exact_gear_match !== true
+  ) {
+    delete activeFilters.exact_gear_match;
+  }
   return normalizeIsoFilterRange(activeFilters);
 }
 
@@ -117,7 +129,7 @@ export function countActiveSearchFilters(
   filters: SearchFilters | null | undefined,
 ): number {
   const sanitized = sanitizeSearchFilters(filters);
-  return Object.keys(sanitized).filter((key) => key !== 'use_35mm_equivalent').length;
+  return Object.keys(sanitized).filter((key) => !FILTER_MODIFIER_KEYS.has(key)).length;
 }
 
 export function hasActiveSearchFilters(

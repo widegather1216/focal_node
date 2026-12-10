@@ -213,3 +213,67 @@ test('TC-UI-04.6: use_35mm_equivalent acts as focal-length modifier and is strip
   assert.equal(hasActiveSearchFilters({ use_35mm_equivalent: true }), false);
 });
 
+test('TC-UI-04.10 (DEFECT-05): exact_gear_match acts as gear modifier, strips orphan or false values, and is excluded from badge count', () => {
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      camera_model: 'iPhone 15',
+      exact_gear_match: true,
+    }),
+    {
+      camera_model: 'iPhone 15',
+      exact_gear_match: true,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      lens_model: 'FE 35mm F1.4 GM',
+      exact_gear_match: true,
+    }),
+    {
+      lens_model: 'FE 35mm F1.4 GM',
+      exact_gear_match: true,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      camera_model: 'iPhone 15',
+      exact_gear_match: false,
+    }),
+    {
+      camera_model: 'iPhone 15',
+    },
+  );
+
+  assert.deepEqual(sanitizeSearchFilters({ exact_gear_match: true }), {});
+  assert.deepEqual(sanitizeSearchFilters({ exact_gear_match: false }), {});
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      camera_model: '   ',
+      lens_model: '',
+      iso_min: 100,
+      exact_gear_match: true,
+    }),
+    { iso_min: 100 },
+  );
+
+  assert.equal(
+    countActiveSearchFilters({
+      camera_model: 'iPhone 15',
+      exact_gear_match: true,
+    }),
+    1,
+  );
+  assert.equal(
+    countActiveSearchFilters({
+      camera_model: 'iPhone 15',
+      lens_model: 'FE 35mm F1.4 GM',
+      exact_gear_match: true,
+    }),
+    2,
+  );
+  assert.equal(countActiveSearchFilters({ exact_gear_match: true }), 0);
+  assert.equal(hasActiveSearchFilters({ exact_gear_match: true }), false);
+});
+

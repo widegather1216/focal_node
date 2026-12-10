@@ -1170,6 +1170,102 @@ def test_tc_ui_04_search_aperture_matches_two_decimal_rounded_values(
     assert {item["id"] for item in response.json()} == {"ap_1414", "ap_141"}
 
 
+def _seed_gear_photo(
+    db_session,
+    photo_id: str,
+    file_name: str,
+    camera_model: str | None = None,
+    lens_model: str | None = None,
+) -> None:
+    db_session.add_all([
+        Image(
+            id=photo_id,
+            parent_dir="/gear",
+            file_path=f"/gear/{file_name}",
+            file_name=file_name,
+            file_size=1024,
+            file_mtime=time.time(),
+            mime_type="image/jpeg",
+        ),
+        ImageMetadata(
+            image_id=photo_id,
+            camera_model=camera_model,
+            lens_model=lens_model,
+        ),
+    ])
+    db_session.commit()
+
+
+def test_tc_ui_04_search_gear_supports_exact_match_and_preserves_default_ilike(
+    client, db_session
+):
+    _seed_gear_photo(
+        db_session,
+        "cam_iphone15",
+        "cam_iphone15.jpg",
+        camera_model="iPhone 15",
+        lens_model="FE 35mm F1.4 GM",
+    )
+    _seed_gear_photo(
+        db_session,
+        "cam_iphone15_pro",
+        "cam_iphone15_pro.jpg",
+        camera_model="iPhone 15 Pro",
+        lens_model="FE 35mm F1.4 GM II",
+    )
+
+    assert PhotoRepository._has_active_filters(SearchFilter(exact_gear_match=True)) is False
+
+    default_cam_resp = client.post(
+        "/api/search",
+        json={"filters": {"camera_model": "iPhone 15"}, "limit": 20, "offset": 0},
+    )
+    assert default_cam_resp.status_code == 200
+    assert {item["id"] for item in default_cam_resp.json()} == {
+        "cam_iphone15",
+        "cam_iphone15_pro",
+    }
+
+    explicit_false_lens_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {
+                "lens_model": "fe 35mm f1.4 gm",
+                "exact_gear_match": False,
+            },
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert explicit_false_lens_resp.status_code == 200
+    assert {item["id"] for item in explicit_false_lens_resp.json()} == {
+        "cam_iphone15",
+        "cam_iphone15_pro",
+    }
+
+    exact_cam_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {"camera_model": "iPhone 15", "exact_gear_match": True},
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert exact_cam_resp.status_code == 200
+    assert {item["id"] for item in exact_cam_resp.json()} == {"cam_iphone15"}
+
+    exact_lens_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {"lens_model": "FE 35mm F1.4 GM", "exact_gear_match": True},
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert exact_lens_resp.status_code == 200
+    assert {item["id"] for item in exact_lens_resp.json()} == {"cam_iphone15"}
+
+
 
 
 

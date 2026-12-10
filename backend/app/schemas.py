@@ -99,6 +99,7 @@ class SearchFilter(BaseModel):
     is_favorite: Optional[bool] = None
     camera_model: Optional[str] = None
     lens_model: Optional[str] = None
+    exact_gear_match: bool = False
     iso_min: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
     iso_max: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
     f_number_min: Optional[float] = None

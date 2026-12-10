@@ -122,7 +122,7 @@ export function SearchFilterMenu() {
               <input 
                 type="text" 
                 value={localFilters.camera_model || ''} 
-                onChange={e => setLocalFilters({...localFilters, camera_model: e.target.value})} 
+                onChange={e => setLocalFilters({...localFilters, camera_model: e.target.value, exact_gear_match: undefined})} 
                 style={inputStyle} 
                 placeholder="예: ILCE-7M4, Canon R5" 
               />
@@ -133,7 +133,7 @@ export function SearchFilterMenu() {
               <input 
                 type="text" 
                 value={localFilters.lens_model || ''} 
-                onChange={e => setLocalFilters({...localFilters, lens_model: e.target.value})} 
+                onChange={e => setLocalFilters({...localFilters, lens_model: e.target.value, exact_gear_match: undefined})} 
                 style={inputStyle} 
                 placeholder="예: FE 24-70mm F2.8 GM II" 
               />

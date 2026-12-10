@@ -56,7 +56,7 @@ export function buildCameraDrilldownFilter(cameraName: string): Partial<SearchFi
   if (!trimmed) {
     return null;
   }
-  return { camera_model: trimmed };
+  return { camera_model: trimmed, exact_gear_match: true };
 }
 
 /**
@@ -67,7 +67,7 @@ export function buildLensDrilldownFilter(lensName: string): Partial<SearchFilter
   if (!trimmed) {
     return null;
   }
-  return { lens_model: trimmed };
+  return { lens_model: trimmed, exact_gear_match: true };
 }
 
 /**

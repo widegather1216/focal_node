@@ -36,11 +36,15 @@ test('TC-UI-04.1: parseFocalLengthLabel and parseApertureLabel parse valid EXIF 
 });
 
 test('TC-UI-04.2: camera, lens, focal-length (35mm & physical), and aperture drilldown builders produce exact SearchFilters patches', () => {
-  assert.deepEqual(buildCameraDrilldownFilter(' ILCE-7RM5 '), { camera_model: 'ILCE-7RM5' });
+  assert.deepEqual(buildCameraDrilldownFilter(' ILCE-7RM5 '), {
+    camera_model: 'ILCE-7RM5',
+    exact_gear_match: true,
+  });
   assert.equal(buildCameraDrilldownFilter('   '), null);
 
   assert.deepEqual(buildLensDrilldownFilter(' FE 24-70mm F2.8 GM II '), {
     lens_model: 'FE 24-70mm F2.8 GM II',
+    exact_gear_match: true,
   });
   assert.equal(buildLensDrilldownFilter(''), null);
 
@@ -73,7 +77,7 @@ test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets
   );
   assert.deepEqual(cameraTransition, {
     searchQuery: '',
-    searchFilters: { camera_model: 'ILCE-7RM5' },
+    searchFilters: { camera_model: 'ILCE-7RM5', exact_gear_match: true },
     activeTab: 'gallery',
     selectedPhotoId: null,
     selectedFolder: null,
@@ -100,6 +104,8 @@ test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets
   assert.equal(resolveAnalyticsDrilldownState({ camera_model: '   ' }), null);
   assert.equal(resolveAnalyticsDrilldownState({ use_35mm_equivalent: true }), null);
   assert.equal(resolveAnalyticsDrilldownState({ use_35mm_equivalent: false }), null);
+  assert.equal(resolveAnalyticsDrilldownState({ exact_gear_match: true }), null);
+  assert.equal(resolveAnalyticsDrilldownState({ exact_gear_match: false }), null);
 });
 
 test('TC-UI-04.4: extractChartEntryName extracts category names across Recharts v3 Bar, Pie, Legend payloads and index fallback', () => {
@@ -266,4 +272,29 @@ test('TC-UI-04.9 (DEFECT-03): resolveAnalyticsDrilldownState resets selectedFold
   );
   assert.equal(/\bany\b/.test(storeSource), false);
   assert.equal(/\bany\b/.test(appSource), false);
+});
+
+test('TC-UI-04.10 (DEFECT-05): gear drilldown sets exact_gear_match=true while manual SearchFilterMenu edits clear exact_gear_match', () => {
+  assert.deepEqual(buildCameraDrilldownFilter('iPhone 15'), {
+    camera_model: 'iPhone 15',
+    exact_gear_match: true,
+  });
+  assert.deepEqual(buildLensDrilldownFilter('FE 35mm F1.4 GM'), {
+    lens_model: 'FE 35mm F1.4 GM',
+    exact_gear_match: true,
+  });
+
+  const menuSource = readFileSync(
+    new URL('../../src/components/SearchFilterMenu.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    menuSource,
+    /onChange=\{e => setLocalFilters\(\{\.\.\.localFilters,\s*camera_model:\s*e\.target\.value,\s*exact_gear_match:\s*undefined\}\)\}/,
+  );
+  assert.match(
+    menuSource,
+    /onChange=\{e => setLocalFilters\(\{\.\.\.localFilters,\s*lens_model:\s*e\.target\.value,\s*exact_gear_match:\s*undefined\}\)\}/,
+  );
+  assert.equal(/\bany\b/.test(menuSource), false);
 });

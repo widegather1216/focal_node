@@ -200,17 +200,26 @@ class PhotoRepository:
         return any(getattr(filters, field_name, None) is not None for field_name in scalar_fields)
 
     @staticmethod
+    def _apply_gear_model_filter(query, column, raw_value: Any, exact_match: bool):
+        normalized = _normalize_text_filter(raw_value)
+        if normalized is None:
+            return query
+        if exact_match:
+            return query.filter(column == normalized)
+        escaped = _escape_like_pattern(normalized)
+        return query.filter(column.ilike(f"%{escaped}%", escape="\\"))
+
+    @staticmethod
     def _apply_exif_filters(query, filters: Any):
         if getattr(filters, "is_favorite", None) is not None:
             query = query.filter(models.Image.is_favorite == filters.is_favorite)
-        camera_model = _normalize_text_filter(getattr(filters, "camera_model", None))
-        if camera_model is not None:
-            escaped_camera = _escape_like_pattern(camera_model)
-            query = query.filter(models.ImageMetadata.camera_model.ilike(f"%{escaped_camera}%", escape="\\"))
-        lens_model = _normalize_text_filter(getattr(filters, "lens_model", None))
-        if lens_model is not None:
-            escaped_lens = _escape_like_pattern(lens_model)
-            query = query.filter(models.ImageMetadata.lens_model.ilike(f"%{escaped_lens}%", escape="\\"))
+        exact_gear_match = bool(getattr(filters, "exact_gear_match", False))
+        query = PhotoRepository._apply_gear_model_filter(
+            query, models.ImageMetadata.camera_model, getattr(filters, "camera_model", None), exact_gear_match
+        )
+        query = PhotoRepository._apply_gear_model_filter(
+            query, models.ImageMetadata.lens_model, getattr(filters, "lens_model", None), exact_gear_match
+        )
 
         raw_use_35mm = getattr(filters, "use_35mm_equivalent", True)
         use_35mm_equivalent = True if raw_use_35mm is None else bool(raw_use_35mm)

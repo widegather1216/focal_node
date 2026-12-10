@@ -2,6 +2,7 @@ export interface SearchFilters {
   is_favorite?: boolean;
   camera_model?: string;
   lens_model?: string;
+  exact_gear_match?: boolean;
   iso_min?: number;
   iso_max?: number;
   f_number_min?: number;
