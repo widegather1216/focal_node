@@ -1,7 +1,7 @@
 ---
 domain: 04_studio_ui_analytics
 title: Studio UI, Design System & Gear Analytics
-status: auditing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage, 02_search_curation, 03_ai_critique]
 exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, FullscreenViewer]
 ---
@@ -10,9 +10,9 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 # 📊 [04_studio_ui_analytics] Studio UI, Design System & Gear Analytics
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `7/7 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `7/7 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 6건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,12 +48,15 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-06 (P1) 해결 완료 (usePhotoDetail.ts handleTagClick setActiveTab('gallery') 전환 복구; 04_studio_ui_analytics 0 / 0 open tickets; pytest 240 passed · node --test 94 passed · tsc/build PASS · src/ any 0건)`
+- **직전 완료 작업**: `2026-12-10 / clean-code-auditor / 04_studio_ui_analytics 3계층 전수 코드 품질 감사 완료 (tsc/pytest 4/node --test 19 PASS · src/ any 0건 · REFACTOR-03~08 [Must Fix 3, Should Fix 3] 발행)`
 - **최근 커밋 (`Recent Commits`)**:
   - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
   - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
   - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
 - **발견된 미해결 결함 (`04_studio_ui_analytics`)**:
-  - 없음 (`0 / 0` open tickets)
+  - `REFACTOR-03` (`🔴 Must Fix`): `photo_repository.py` 통계 포매터 `bool`/비유한 float 크래시 가드, `GearStatsResponse` 스키마 및 저장소 분리·타입 보완
+  - `REFACTOR-04` (`🔴 Must Fix`): `useAppStore.ts`↔`api.ts` 순환 의존성 해소, 무선택자 구독·God Store(317줄) 분리 및 폴더 삭제 상태 일원화
+  - `REFACTOR-05` (`🔴 Must Fix`): `zenHintTimerRef` 타이머 누수, `PhotoCard` `React.memo` 비교 누락, `AnimatePresence` exit 무효화, `DetailPanel` `null × null`, `onWheel` passive 차단
+  - `REFACTOR-06`~`08` (`🟡 Should Fix`): TS 모델 계약/EXIF 유틸 방어/훅 정리, UI 중복 JSX·하드코딩 색상 토큰화, 테스트 실효성·위키 정합성 동기화
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `04_studio_ui_analytics` 미해결 티켓 `0 / 0` 달성 (`🧐 Auditing`, `TC-UI-01~07` `7/7 (100%) PASS`); 잔여 오픈 결함 도메인인 `02_search_curation` `DEFECT-15` 해결 또는 본 도메인 QA/Sign-Off 진행 권장.
+  - `systematic-debugger`로 최우선 `REFACTOR-03` 해결 착수 (`PhotoSummary.metadata` 노출 vs `PhotoCard` 배지 제거 설계 컨펌 포함).

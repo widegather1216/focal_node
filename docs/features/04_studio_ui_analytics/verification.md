@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🧐 Auditing (0 Open Tickets)`
+- **검증 상태**: `🩹 Debugging (6 Open REFACTOR Tickets)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 6건`
 
 ---
 
@@ -48,79 +48,120 @@
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
 ### [DEFECT-03] `AnalyticsView` 전역 차트 드릴다운 시 `App.tsx` 로컬 `selectedFolder` 미초기화로 인한 교차 폴더 0건/부분 절삭 함정
-- **심각도**: 🟠 P1 High (`State Desynchronization / Silent Zero-Result`)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`useAppStore.ts :: selectedFolder / applyAnalyticsDrilldown`](../../../src/store/useAppStore.ts#L85-L228), [`App.tsx :: App`](../../../src/App.tsx#L30-L81), [`analyticsDrilldown.ts :: resolveAnalyticsDrilldownState`](../../../src/utils/analyticsDrilldown.ts#L8-L122), [`analyticsDrilldown.test.mjs :: TC-UI-04.9`](../../../tests/frontend/analyticsDrilldown.test.mjs#L229-L266)
-  - **원인 및 조치**: `selectedFolder`가 `App.tsx` 로컬 `useState`로만 격리되어 있어 `AnalyticsView`에서 `applyAnalyticsDrilldown` 호출 시 `selectedFolder`가 `null`로 초기화되지 않고 `PhotoGallery`가 기존 폴더 `parent_dir` 조건을 유지하던 문제를 교정함. `selectedFolder`/`setSelectedFolder`를 `useAppStore`로 승격하고 `App.tsx`가 스토어를 구독해 `Sidebar`/`PhotoGallery`로 동일하게 전달(`FolderList.tsx`·`folderDeletion.ts` 호환 유지 및 미사용 `useState` 제거)하도록 수정했으며, `resolveAnalyticsDrilldownState` 반환 객체에 `selectedFolder: null`을 추가함(`findSimilarPhotos`는 `TC-SRC-11` 스코프 유지 불변식에 따라 `selectedFolder`를 초기화하지 않음).
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`237 passed`), `node --test tests/frontend/*.test.mjs` (`91 passed`, `TC-UI-04.3`·`TC-UI-04.9` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
+- **현재 상태**: 🟢 RESOLVED — `selectedFolder`/`setSelectedFolder`를 [`useAppStore.ts`](../../../src/store/useAppStore.ts#L85-L86)로 승격하고 [`resolveAnalyticsDrilldownState`](../../../src/utils/analyticsDrilldown.ts#L115-L121)에서 `selectedFolder: null` 초기화 및 `TC-UI-04.9` 검증 완료.
 
 ### [DEFECT-04] `_format_aperture_label` 반올림(`round(value, 2)`) 및 raw float `GROUP BY`와 정확 일치 필터(`f_number_min == f_number_max`) 불일치
-- **심각도**: 🟠 P1 High (`Round-Trip Precision Loss / Silent Zero-Result`)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/추가 파일**: [`photo_repository.py :: PhotoRepository.get_gear_analytics`](../../../backend/app/repositories/photo_repository.py#L529-L560), [`photo_repository.py :: PhotoRepository._apply_exif_filters`](../../../backend/app/repositories/photo_repository.py#L202-L238), [`test_api_analytics.py :: test_tc_ui_04_analytics_merges_rounded_apertures_and_excludes_zero_rounded_values`](../../../backend/tests/test_api_analytics.py#L193-L208), [`test_api_search.py :: test_tc_ui_04_search_aperture_matches_two_decimal_rounded_values`](../../../backend/tests/test_api_search.py#L1154-L1170)
-  - **원인 및 조치**: `_aggregate_field_stats`가 원시 `ImageMetadata.f_number`로 `GROUP BY`한 뒤 `_format_aperture_label`에서 `round(value, 2)`를 적용하고 `_apply_exif_filters`는 원시 `f_number`와 정확 일치 비교해 소수점 3자리 이상 값(`1.414` 등)이 중복 `"f/1.41"` 막대 생성·드릴다운 0건 누락·`"f/0.0"`(`0.001`) 노출을 일으키던 문제를 교정함. `get_gear_analytics()`의 `"apertures"` 집계와 `_apply_exif_filters()`의 `f_number_min`/`f_number_max` 비교를 모두 `func.round(models.ImageMetadata.f_number, 2)`로 통일해(`positive_only=True`로 반올림 시 `0.0`인 값 자동 배제) 차트 집계와 드릴다운 검색 필터의 2자리 반올림 정밀도를 일치시킴.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`239 passed`), `node --test tests/frontend/*.test.mjs` (`91 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py#L228-L568)의 조리개 집계·필터를 `func.round(ImageMetadata.f_number, 2)`로 통일하고 회귀 테스트 검증 완료.
 
 ### [DEFECT-05] 차트 드릴다운 카메라/렌즈 필터의 `ILIKE '%...%'` 무조건 부분 문자열 매칭으로 인한 타 기종 혼입
-- **심각도**: 🟠 P1 High (`Analytics-to-Search Semantic Seam`)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/추가 파일**: [`schemas.py :: SearchFilter.exact_gear_match`](../../../backend/app/schemas.py#L98-L111), [`photo_repository.py :: PhotoRepository._apply_gear_model_filter`](../../../backend/app/repositories/photo_repository.py#L202-L222), [`photo.ts :: SearchFilters`](../../../src/types/photo.ts#L1-L15), [`searchFilters.ts :: sanitizeSearchFilters / countActiveSearchFilters`](../../../src/utils/searchFilters.ts#L5-L139), [`analyticsDrilldown.ts :: buildCameraDrilldownFilter / buildLensDrilldownFilter`](../../../src/utils/analyticsDrilldown.ts#L54-L71), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L120-L140), [`test_api_search.py :: test_tc_ui_04_search_gear_supports_exact_match_and_preserves_default_ilike`](../../../backend/tests/test_api_search.py#L1199-L1266), [`analyticsDrilldown.test.mjs :: TC-UI-04.10`](../../../tests/frontend/analyticsDrilldown.test.mjs#L273-L296), [`searchFilters.test.mjs :: TC-UI-04.10`](../../../tests/frontend/searchFilters.test.mjs#L216-L278)
-  - **원인 및 조치**: `get_gear_analytics()`는 `camera_model`/`lens_model`을 정확 일치 `GROUP BY`로 분리 집계하지만 `_apply_exif_filters`가 항상 `ilike(f"%{escaped}%")` 부분 일치를 수행해 `"iPhone 15"` 드릴다운 시 `"iPhone 15 Pro"` 등이 함께 혼입되던 문제를 교정함. 백엔드 `SearchFilter`에 `exact_gear_match: bool = False`를 추가(`_has_active_filters` 미트리거)하고 `_apply_gear_model_filter`가 `exact_gear_match=True`일 때 `==` 정확 일치, `False`일 때 기존 `ilike`를 적용하도록 분기함. 프론트엔드는 `SearchFilters.exact_gear_match` 추가, `FILTER_MODIFIER_KEYS` 기반 `sanitizeSearchFilters` 고아/`false` 정리 및 `countActiveSearchFilters` 배지 카운트 제외, `buildCameraDrilldownFilter`/`buildLensDrilldownFilter` `exact_gear_match: true` 부여, `SearchFilterMenu.tsx` 수동 입력 변경 시 `exact_gear_match: undefined` 해제를 연동함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`), `node --test tests/frontend/*.test.mjs` (`93 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
+- **현재 상태**: 🟢 RESOLVED — `SearchFilter.exact_gear_match`([`schemas.py`](../../../backend/app/schemas.py#L102)) 및 [`_apply_gear_model_filter`](../../../backend/app/repositories/photo_repository.py#L203-L211)·`SearchFilterMenu.tsx` 수동 해제 연동 완료.
 
 ### [DEFECT-06] `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `activeTab = 'gallery'` 전환 누락
-- **심각도**: 🟠 P1 High (`State Transition Incompleteness`)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/추가 파일**: [`usePhotoDetail.ts :: handleTagClick`](../../../src/hooks/usePhotoDetail.ts#L33-L285), [`activePhotoNavigation.test.mjs :: TC-UI-07`](../../../tests/frontend/activePhotoNavigation.test.mjs#L257-L294)
-  - **원인 및 조치**: `CritiqueView`나 `GlobalCritiqueToast`를 통해 연 `DetailPanel`에서 태그 칩 클릭 시 `usePhotoDetail.ts`의 `handleTagClick`이 `setSearchQuery(tag)`와 `setSelectedPhotoId(null)`만 호출하고 `setActiveTab('gallery')`를 호출하지 않아 패널만 닫히고 현재 탭에 머물던 문제를 교정함. `useAppStore()`에서 `setActiveTab`을 함께 구조분해하고 `handleTagClick`이 `setSearchQuery(tag)`, `setActiveTab('gallery')`, `setSelectedPhotoId(null)`를 모두 호출하도록 수정(`<=300`줄·`any` 0건 유지)하고 `TC-UI-07` Red-to-Green 테스트를 보강함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`), `node --test tests/frontend/*.test.mjs` (`94 passed`, `TC-UI-07` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
+- **현재 상태**: 🟢 RESOLVED — [`usePhotoDetail.ts :: handleTagClick`](../../../src/hooks/usePhotoDetail.ts#L281-L285)에 `setActiveTab('gallery')` 추가 및 `TC-UI-07` 검증 완료.
 
 ### [DEFECT-01] `get_gear_analytics()` 빈도 집계 전 오름차순 `LIMIT 15` 절삭 및 `AnalyticsKpiGrid` "최다 활용 조리개" 오표시
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/신설 파일**: [`photo_repository.py :: PhotoRepository._aggregate_field_stats`](../../../backend/app/repositories/photo_repository.py#L477-L551), [`image.py :: _parse_positive_ratio`](../../../backend/app/utils/image.py#L256-L317), [`analyticsKpi.ts :: selectMostUsedAperture`](../../../src/utils/analyticsKpi.ts#L1-L40), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx#L60-L66)
-  - **원인 및 조치**: `_aggregate_field_stats`에 `positive_only=True`(`column > 0`)를 추가하고 SQL 단계에서 `count_expr.desc(), column.asc()` 순으로 상위 `LIMIT 15`를 먼저 추출한 뒤 `asc=True`일 때 Python에서 수치 오름차순 정렬하도록 교정해 희소 이상치의 다용 화각/조리개 절삭을 차단함. 또한 `image.py`에 `_parse_positive_ratio`·`_parse_positive_int` 및 `math.isfinite()`/`bool` 가드를 적용해 `<= 0`·`NaN`/`Inf` EXIF 유입을 차단했고, `analyticsKpi.ts`의 `selectMostUsedAperture`/`formatMostUsedApertureLabel`을 신설해 `AnalyticsKpiGrid.tsx`가 `stats.apertures[0]` 대신 `count` 최댓값 조리개를 표시하도록 수정함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`236 passed`), `node --test tests/frontend/*.test.mjs` (`76 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — [`photo_repository.py :: _aggregate_field_stats`](../../../backend/app/repositories/photo_repository.py#L495-L524) `count_expr.desc()` 선행 추출·[`image.py`](../../../backend/app/utils/image.py) 양수/유한수 가드·[`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts) 최빈 조리개 계산 연동 완료.
 
 ### [DEFECT-02] `getActivePhotoList` 비활성 캐시 오선택 탐색 고장 및 `CritiqueDocumentModal` 활성 시 `usePhotoDetail` 전역 키 가로채기
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/신설 파일**: [`activePhotoList.ts :: getPrioritizedQueryEntries`](../../../src/utils/activePhotoList.ts#L84-L110), [`photoDetailKeyboard.ts :: resolveDetailKeyboardAction`](../../../src/utils/photoDetailKeyboard.ts#L76-L99), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L109-L130), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L19-L80)
-  - **원인 및 조치**: `activePhotoList.ts`에서 `useAppStore` 직접 임포트를 제거하고 `getPrioritizedQueryEntries`를 신설해 `queryClient.getQueryCache().findAll({ queryKey, type: 'active' })` + `isActive()` 활성 쿼리를 최우선 선택하고(`entries` 또는 settled `data !== undefined` 시 비활성 캐시 폴백 차단), `getObserversCount() > 0` 관측 쿼리를 차순위로 두며 언마운트/비관측 상태에서만 비어 있지 않은 캐시로 폴백하도록 교정함(`['critiques']`/`['photos']` 공통 적용). 또한 `photoDetailKeyboard.ts`에 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`canHandlePhotoDetailKeyboardEvent`·`resolveDetailKeyboardAction`을 신설하고 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동해 `critiqueDocumentPhotoId !== null`·`isDownloadingModel`·`[role="dialog"][aria-modal="true"]`·`defaultPrevented` 시 `Escape`/`ArrowLeft`/`ArrowRight` 가로채기를 차단함.
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`81 passed`, `TC-UI-06.1~06.5` 포함), `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts) 활성/관측 쿼리 우선 선택 및 [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts) 모달/편집 차단 가드 연동 완료.
 
 ---
 
 ## 🧐 4. 코드 품질 감사 리포트 (Audit & Refactoring Logs)
 
 ### [REFACTOR-01] `useAppStore.ts` 내 직접 `fetch()` 호출 `api.ts` 일원화, 빈 `catch`/Dead Code 정리 및 `FullscreenViewer.tsx`(433줄) 경량화
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: `src/store/useAppStore.ts#L223-L286`, `src/hooks/usePhotosQuery.ts#L5-L27`, `src/components/FullscreenViewer.tsx#L1-L433`, `src/hooks/useFullscreenControls.ts#L17-L35`
-- **위반 규칙**: 단방향 레이어 의존성 (`Store ➔ ApiClient`), Rule 4.1 (단일 UI 파일 <= 300줄, 중복 제거), Rule 4.3 (빈 `catch` 금지) & Dead Code 제거
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/신설 파일**: [`useAppStore.ts`](../../../src/store/useAppStore.ts), [`api.ts`](../../../src/services/api.ts), [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx)
-  - **원인 및 조치**:
-    - `api.ts`에 `ApiHttpError`(HTTP status 보존)를 추가하고 `parseError`의 비-JSON 폴백 `catch`에 `console.debug` 로깅을 보강했으며, `useAppStore.ts`의 `fetchFolders`/`removeFolder` 직접 `fetch()` 및 빈 `catch`를 `api.fetchFolders()`·`api.removeFolder(path)` 호출(`404` 시 `ApiHttpError` 분기 재동기화 유지)로 일원화함(`cancelActiveCritique`는 선행 작업에서 이미 `api.cancelCritique`로 일원화 완료).
-    - `usePhotosQuery.ts`에서 미사용 Dead Code인 `usePhotosQuery` 함수와 미사용 `useQuery` 임포트를 제거하고 `useToggleFavoriteMutation`만 유지함.
-    - `useFullscreenControls.ts`의 중복 `getActivePhotoList`(`['critiques']` 키 불일치 포함) 및 `any` 타입을 제거하고 공통 유틸 [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts)의 `getActivePhotoList(queryClient)`로 통합함.
-    - `FullscreenViewer.tsx`(433줄)에서 상단 툴바(`FullscreenToolbar.tsx`, 230줄)와 좌/우 네비게이션(`FullscreenNavigation.tsx`, 74줄)을 분리하고 `getFitModeImageStyle` 헬퍼를 추출해 `FullscreenViewer.tsx`를 232줄(<=300줄)로 경량화함.
-  - **회귀 테스트 결과**: `npx tsc --noEmit && npm run build` (`PASS`), `./venv/bin/pytest backend/tests/test_api_analytics.py` (`1 passed`)
- 
+- **현재 상태**: 🟢 RESOLVED — `api.ts` `ApiHttpError` 통합, `FullscreenToolbar.tsx`·`FullscreenNavigation.tsx` 분리(232줄 경량화) 및 `useFullscreenControls.ts` `activePhotoList.ts` 통합 완료.
+
 ### [REFACTOR-02] API 클라이언트(`api.ts`, 368줄) 및 Analytics/Fullscreen/Gallery 훅·컴포넌트 내 `any` 타입 구체화
+- **현재 상태**: 🟢 RESOLVED — `src/` 전역 `any` 0건 달성 및 `PhotoSummary`/`GearStats`/`System` 명시 인터페이스 바인딩 완료.
+
+### [REFACTOR-03] 백엔드 통계 포매터(`bool`/비유한 float) 크래시 가드, `GearStatsResponse` 스키마 도입 및 `PhotoRepository` 통계 분리·타입 정합화
+- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
+- **위치**: [`analytics.py :: get_analytics_stats`](../../../backend/app/api/analytics.py#L8-L11), [`schemas.py`](../../../backend/app/schemas.py#L26-L35), [`photo_repository.py :: _aggregate_field_stats / get_gear_analytics`](../../../backend/app/repositories/photo_repository.py#L495-L569)
+- **위반 규칙**: Type Safety & Defensive Coding (`bool`/`math.isfinite` 가드, API 응답 스키마 계약), Single Responsibility Principle (4개 도메인 결합 591줄 저장소), Hygiene (매직 넘버 `2`/`10`/`15` 및 `get_by_ids` 중복)
+- **발견된 문제**:
+  - `_format_focal_length_label`·`_format_aperture_label`이 `isinstance(value, bool)`과 `math.isfinite()`를 검사하지 않아 SQLite `REAL`의 `+Inf`/`NaN`(`+Inf > 0`으로 `positive_only` 통과) 입력 시 `round(float('inf'), 2)`에서 `OverflowError`/`ValueError` HTTP 500 크래시 위험이 있습니다.
+  - `schemas.py`에 `GearStatItem`/`GearStatsResponse`가 없고 `analytics.py`에 `response_model`·반환 타입이 누락되었으며, `PhotoRepository`(591줄)가 4개 도메인을 혼재하고 통계/필터 메서드 타입 어노테이션 및 상수(`APERTURE_ROUND_PRECISION = 2`, `TOP_*_LIMIT`)가 누락되었습니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```python
+  # schemas.py: GearStatItem / GearStatsResponse 정의 및 analytics.py response_model=schemas.GearStatsResponse 적용
+  # photo_repository.py: _is_finite_real(value) = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
+  # 통계 집계 메서드를 AnalyticsRepository로 분리하거나 상수·타입 힌트 일괄 적용
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-04] `useAppStore.ts`↔`api.ts` 순환 의존성 해소, 무선택자 스토어 구독 정리·God Store(317줄) 분리 및 폴더 삭제 상태 일원화
+- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
+- **위치**: [`useAppStore.ts`](../../../src/store/useAppStore.ts#L1-L317), [`api.ts :: ApiClient.baseUrl`](../../../src/services/api.ts#L1-L66), [`App.tsx`](../../../src/App.tsx#L30-L36), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L39), [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts#L6), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L13), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L33-L38)
+- **위반 규칙**: 단방향 계층 의존성(`Store ➔ ApiClient`), 파일 300줄 상한 및 도메인 분리, Zustand 선택자 격리, Rule 4.3 (`fetchFolders` 묵인·중복 취소 경로)
+- **발견된 문제**:
+  - `useAppStore.ts`가 `api.ts`를 임포트하고 `api.ts:1`이 `useAppStore`를 역임포트하여 순환 의존이 발생했습니다.
+  - `useAppStore.ts`(317줄)가 5개 도메인 상태를 단일 스토어에 결합하고, 미사용 `isSearching`/`setIsSearching`/`setFolders` 잔재, 중복 `cancelActiveCritique`, `removeFolder` 직접 호출 시 `selectedFolder` 미초기화(`folderDeletion.ts`로 분산), `fetchFolders` 에러 UI 미노출이 존재합니다.
+  - `App.tsx`, `PhotoGallery.tsx`, `useAnalyticsQuery.ts`, `useFullscreenControls.ts`, `usePhotoDetail.ts`가 선택자 없는 `useAppStore()`로 전체 스토어를 구독하여 `indexingProgress` 갱신 시 불필요한 리렌더링을 유발합니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```ts
+  // api.ts: useAppStore 직접 임포트 제거 후 port provider 콜백(configureApiPortProvider) 주입
+  // 컴포넌트/훅: useAppStore((state) => state.activeTab) 등 원자적 선택자로 전환 (TC-UI-07 테스트 동기화 포함)
+  // useAppStore.ts: 도메인 슬라이스 분리(<=300줄), 미사용 필드 제거, removeFolder 내 selectedFolder 초기화 통합
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-05] 풀스크린·갤러리·상세 뷰어 런타임 결함 (`zenHintTimerRef` 누수, `PhotoCard` 메모 누락, `AnimatePresence` exit 무효화, `null × null`, `onWheel` passive)
+- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
+- **위치**: [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L17-L118), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L48-L113), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L12), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L202-L206), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx#L177-L178)
+- **위반 규칙**: Resource/Timer Lifecycle, Defensive Rendering & Memoization, Guard Clause/복잡도(30줄 초과 `handleKeyDown`·중복 이전/다음 이동)
+- **발견된 문제**:
+  - `useFullscreenControls.ts`: `zenHintTimerRef`의 언마운트/리셋/Zen 해제/`Escape` 시 `clearTimeout`이 누락되어 메모리/타이머 누수가 발생하고, 미사용 `showZenHint`·`'cover'` 데드 코드, `resolveAdjacentPhotoId` 미재사용 중복, `metaKey`/`ctrlKey`/`altKey` 미차단 단축키(`handleKeyDown` 45줄)가 존재합니다.
+  - `FullscreenViewer.tsx:48`과 `FullscreenMetadataOverlay.tsx:12`가 `<AnimatePresence>` 바깥/내부에서 `return null`을 반환해 Framer Motion `exit` 애니메이션이 실행되지 않으며, React 합성 `onWheel`의 `preventDefault()`는 passive 리스너로 무시됩니다.
+  - `PhotoCard.tsx` `React.memo` 비교기가 `file_name`·`metadata`·콜백 변경을 무시하며, `DetailPanel.tsx:177`은 `width`/`height`가 `null`일 때 `"null × null"`을 렌더링합니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```tsx
+  // FullscreenViewer.tsx: AnimatePresence 내부 조건부 렌더링 + containerRef passive:false wheel 리스너 등록
+  // PhotoCard.tsx: memo 비교 대상에 file_name/metadata 포함 또는 기본 얕은 비교 사용
+  // DetailPanel.tsx: width != null && height != null 가드 및 color_space ?? 'sRGB' 폴백 적용
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-06] TypeScript API 계약(`photo.ts`/`system.ts`), 유틸리티(`exif.ts`/`formatters.ts`) 방어 가드 및 `usePhotoDetail.ts` 정리
 - **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: `src/services/api.ts`, `src/types/photo.ts`, `src/types/analytics.ts`, `src/types/system.ts`, `src/hooks/usePhotosQuery.ts`, `src/components/analytics/AnalyticsKpiGrid.tsx`, `src/components/analytics/ExifBarCharts.tsx`, `src/components/analytics/GearDonutCharts.tsx`, `src/components/AnalyticsView.tsx`, `src/components/fullscreen/FullscreenMetadataOverlay.tsx`, `src/components/PhotoGallery.tsx`, `src/components/gallery/PhotoCard.tsx`
-- **위반 규칙**: Type Safety & Defensive Coding (무분별한 `any` 지양 및 명시적 모델 인터페이스 바인딩)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정/신설 파일**: [`analytics.ts`](../../../src/types/analytics.ts), [`system.ts`](../../../src/types/system.ts), [`photo.ts`](../../../src/types/photo.ts), [`api.ts`](../../../src/services/api.ts), [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx), [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx), [`exif.ts`](../../../src/utils/exif.ts), [`useBackendInit.ts`](../../../src/hooks/useBackendInit.ts), [`useModelDownloadStatus.ts`](../../../src/hooks/useModelDownloadStatus.ts), [`ModelDownloadModal.tsx`](../../../src/components/ModelDownloadModal.tsx)
-  - **원인 및 조치**:
-    - 백엔드 스키마와 일치하는 `PhotoSummary`([`photo.ts`](../../../src/types/photo.ts)), `GearStatItem`/`GearStats`/`ChartTooltipProps`([`analytics.ts`](../../../src/types/analytics.ts)), `HealthCheckResponse`/`ApiMessageResponse`/`FolderResponse`/`IndexingStatusResponse`/`ModelDownloadStatusResponse`/`TriggerModelDownloadResponse`([`system.ts`](../../../src/types/system.ts)) 인터페이스를 정의하고 [`api.ts`](../../../src/services/api.ts)의 모든 `Promise<any>`/`any[]` 반환형을 구체화함.
-    - [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts)와 [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx)의 React Query 캐시 업데이트 제네릭을 `InfiniteData<PhotoSummary[]>`로 엄격 바인딩하고 [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx) props를 `PhotoSummary`로 정렬함.
-    - [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx)를 `PhotoDetail | null | undefined`로, [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx)·[`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx)·[`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx)·[`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx)의 props 및 툴팁 타입을 `GearStatItem[]`/`ChartTooltipProps`로 구체화함.
-    - 잔여 `any`였던 [`exif.ts`](../../../src/utils/exif.ts), [`useBackendInit.ts`](../../../src/hooks/useBackendInit.ts), [`useModelDownloadStatus.ts`](../../../src/hooks/useModelDownloadStatus.ts), [`ModelDownloadModal.tsx`](../../../src/components/ModelDownloadModal.tsx)까지 `unknown` 및 명시 타입으로 교정하여 `src/` 전역 `any` 0건 달성.
-  - **회귀 테스트 결과**: `grep -rn "\bany\b" src/` (`ZERO_ANY_FOUND`), `npx tsc --noEmit && npm run build` (`PASS`), `./venv/bin/pytest backend/tests/test_api_analytics.py` (`1 passed`)
+- **위치**: [`photo.ts`](../../../src/types/photo.ts#L17-L91), [`system.ts`](../../../src/types/system.ts#L35-L60), [`exif.ts`](../../../src/utils/exif.ts#L7-L66), [`formatters.ts`](../../../src/utils/formatters.ts#L1-L46), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L61-L279)
+- **위반 규칙**: Type Alignment, Defensive Coding (`Number.isFinite`·경계 가드·Rule 4.3 에러 전파), Rule 4.2 네이밍(`res`/`k`/`i`/`d`) & Dead Code 제거
+- **발견된 문제**:
+  - `photo.ts`: `PhotoDetail.metadata.color_space`가 `string | null`이 아닌 `string`으로 선언되어 백엔드와 불일치하고, 미사용 `Photo`/`PhotosResponse`·존재하지 않는 `PhotoMetadata` 8개 필드·런타임 미반환 `PhotoSummary.metadata`(컨펌 필요: `PhotoListResponse` 확장 vs `PhotoCard` 배지 제거)가 존재하며, `system.ts`의 `step`/`total_steps` 미사용 및 `overall` 선택성 불일치가 있습니다.
+  - `exif.ts`의 `Number.isFinite`/`> 0` 가드 누락·`res` 변수명·미사용 `formatExifSummary`, `formatters.ts` 모듈 전체 Dead Code·음수/비유한수/단위초과 경계 누락·빈 `catch`·단일 알파벳 변수(`k`,`i`,`d`)가 존재합니다.
+  - `usePhotoDetail.ts`(299줄)는 렌더 중 `editingRef.current = editing` 변이, `handleSave` 언마운트/사진 전환 후 비가드 `setEditing(false)`, `console.error`만의 묵인 에러 처리를 포함합니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```ts
+  // photo.ts: PhotoDetail.metadata.color_space: string | null 및 미사용 인터페이스/필드 정리
+  // exif.ts: Number.isFinite(num) && num > 0 가드, formattedLabel 리네이밍, 미사용 formatters.ts/formatExifSummary 정리
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-07] UI 컴포넌트 중복 JSX·인라인 EXIF 포맷팅 통일 및 디자인 토큰(`App.css` CSS 변수) 하드코딩 색상 제거
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx#L62-L156), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx#L69-L164), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx#L60-L213), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx#L15-L69), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L32-L40), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L24-L93), [`App.tsx`](../../../src/App.tsx#L63-L74), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L211)
+- **위반 규칙**: DRY (중복 JSX/포매터 제거), `04_studio_ui_analytics` 디자인 시스템 CSS 토큰 규율
+- **발견된 문제**:
+  - `GearDonutCharts.tsx` 카메라/렌즈 도넛 JSX(각 ~45줄)와 `ExifBarCharts.tsx` 막대 차트/토글 버튼, `FullscreenToolbar.tsx`·`FullscreenNavigation.tsx` 버튼 블록이 중복되어 있습니다.
+  - `PhotoCard.tsx`·`FullscreenMetadataOverlay.tsx`가 `exif.ts` 포매터를 재사용하지 않고 인라인 문자열 조합(`ƒ/${f_number}`, `shutter_speed`)을 중복 구현했으며, 다수 컴포넌트가 `--bg-canvas`/`--bg-elevated`/`--text-*`/`--border-subtle` 대신 `#111`, `#09090b`, `#27272a`, `#fff`, `#e4e4e7` 등을 하드코딩했습니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```tsx
+  // GearDonutCard / ExifToggleButton 공통 하위 컴포넌트 추출 및 exif.ts(formatAperture/formatShutterSpeed/formatIso) 재사용
+  // 하드코딩 hex/rgba 색상을 App.css CSS 변수(var(--bg-*), var(--text-*), var(--border-subtle))로 치환
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-08] 단위 테스트 실효성 보강(`TC-UI-07` `new Function` 제거·`test_api_analytics.py` 커버리지) 및 위키-코드 정합성 동기화
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`activePhotoNavigation.test.mjs :: TC-UI-07`](../../../tests/frontend/activePhotoNavigation.test.mjs#L257-L294), [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs#L150-L300), [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py#L45-L59), [`spec.md`](../../../docs/features/04_studio_ui_analytics/spec.md#L25-L76), [`architecture.md`](../../../docs/features/04_studio_ui_analytics/architecture.md#L63-L76)
+- **위반 규칙**: Test Reliability (정적 소스 정규식/동적 `new Function` 실행 지양 및 핵심 집계 커버리지), Wiki-Code Synchronization
+- **발견된 문제**:
+  - `TC-UI-07`이 `usePhotoDetail.ts` 소스 텍스트를 정규식으로 잘라 `new Function`으로 실행하고 있으며, `TC-UI-04.5~04.10`·`TC-UI-05.3`·`TC-UI-06.5`는 소스 문자열 매칭에 의존하고, 레이어 3 UI 컴포넌트 DOM 렌더링 테스트가 부재합니다.
+  - `test_api_analytics.py`에 `cameras`/`lenses` 집계, 빈 문자열 `""` 제외, 메타데이터 누락 `total_photos`, `focal_lengths` vs `focal_lengths_35mm` 분기 테스트가 없습니다.
+  - `spec.md`·`architecture.md`에 미존재 `PhotoRepository.get_analytics()`/`setIsFullscreenOpen`/`--border-default`/`--status-*` 표기, `selectedFolder`/`fullscreenPhotoId` 누락, `PhotoExifView.tsx` `reveal_in_finder` 오기 등 위키 불일치가 존재합니다.
+- **권장 개선안 (Suggested Diff)**:
+  ```text
+  // TC-UI-07 및 정적 grep 테스트를 순수 헬퍼/스토어·컴포넌트 실행 테스트로 대체, test_api_analytics.py 카메라/렌즈/35mm/빈문자열 케이스 추가
+  // spec.md·architecture.md·README.md를 현재 구현 계약(get_gear_analytics, fullscreenPhotoId/selectedFolder, App.css 토큰, DetailPanel.tsx)으로 동기화
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
