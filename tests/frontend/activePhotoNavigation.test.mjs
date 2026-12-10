@@ -253,3 +253,42 @@ test('TC-UI-06.5: usePhotoDetail, useFullscreenControls, and activePhotoList wir
   assert.equal(activeListSource.includes('isActive()'), true);
   assert.equal(activeListSource.includes('getObserversCount()'), true);
 });
+
+test('TC-UI-07 (DEFECT-06): usePhotoDetail handleTagClick sets searchQuery, switches activeTab to gallery, and closes DetailPanel', () => {
+  const hookSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/usePhotoDetail.ts'),
+    'utf8',
+  );
+
+  assert.equal(hookSource.trimEnd().split('\n').length <= 300, true);
+  assert.equal(/\bany\b/.test(hookSource), false);
+
+  const storeMatch = hookSource.match(/const\s*\{([\s\S]*?)\}\s*=\s*useAppStore\(\)/);
+  assert.notEqual(storeMatch, null);
+  assert.equal(/\bsetActiveTab\b/.test(storeMatch[1]), true);
+  assert.equal(/\bsetSearchQuery\b/.test(storeMatch[1]), true);
+  assert.equal(/\bsetSelectedPhotoId\b/.test(storeMatch[1]), true);
+
+  const match = hookSource.match(/const handleTagClick = (\([^)]*\)\s*=>\s*\{[\s\S]*?\n\s*\});/);
+  assert.notEqual(match, null);
+
+  const calls = [];
+  const fnExpr = match[1].replace('(tag: string)', '(tag)');
+  const handleTagClick = new Function(
+    'setSearchQuery',
+    'setActiveTab',
+    'setSelectedPhotoId',
+    `return (${fnExpr});`,
+  )(
+    (query) => calls.push(['setSearchQuery', query]),
+    (tab) => calls.push(['setActiveTab', tab]),
+    (id) => calls.push(['setSelectedPhotoId', id]),
+  );
+
+  handleTagClick('golden hour');
+  assert.deepEqual(calls, [
+    ['setSearchQuery', 'golden hour'],
+    ['setActiveTab', 'gallery'],
+    ['setSelectedPhotoId', null],
+  ]);
+});

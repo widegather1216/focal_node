@@ -31,9 +31,7 @@ export type { PhotoDetail };
 
 export function usePhotoDetail() {
   const {
-    selectedPhotoId,
-    setSelectedPhotoId,
-    setSearchQuery,
+    selectedPhotoId, setSelectedPhotoId, setSearchQuery, setActiveTab,
     generatingCritiquePhotoIds,
     addGeneratingCritiquePhotoId,
     removeGeneratingCritiquePhotoId
@@ -282,6 +280,7 @@ export function usePhotoDetail() {
 
   const handleTagClick = (tag: string) => {
     setSearchQuery(tag);
+    setActiveTab('gallery');
     setSelectedPhotoId(null);
   };
 
