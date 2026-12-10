@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 3건)`
+- **검증 상태**: `🩹 Debugging (Active DEFECT: 2건)`
 - **인수 조건 통과율**: `5 / 7 (71%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -38,7 +38,7 @@
 | `TC-UI-01` | Happy | 가상 스크롤 갤러리 렌더링 (1,000장 목록 스크롤 시 DOM 노드 최소화 및 360px 캐시 바인딩) | `AC-01` | `PASS` | - |
 | `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
-| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `FAIL (DEFECT-04, DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) |
+| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `FAIL (DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) |
 | `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
 | `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `PASS (Fixed in DEFECT-02)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
 | `TC-UI-07` | Boundary | `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `gallery` 탭 자동 전환 | `AC-01` | `FAIL (DEFECT-06)` | `deep-bug-hunter` 발굴 |
@@ -57,10 +57,11 @@
 
 ### [DEFECT-04] `_format_aperture_label` 반올림(`round(value, 2)`) 및 raw float `GROUP BY`와 정확 일치 필터(`f_number_min == f_number_max`) 불일치
 - **심각도**: 🟠 P1 High (`Round-Trip Precision Loss / Silent Zero-Result`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`photo_repository.py :: PhotoRepository._format_aperture_label`](../../../backend/app/repositories/photo_repository.py#L477-L551), [`photo_repository.py :: PhotoRepository._apply_exif_filters`](../../../backend/app/repositories/photo_repository.py#L220-L236), [`analyticsDrilldown.ts :: buildApertureDrilldownFilter`](../../../src/utils/analyticsDrilldown.ts#L93-L102)
-- **원인 및 재현 증거**: `_aggregate_field_stats`가 `ImageMetadata.f_number` 원시 실수로 `GROUP BY`한 뒤 `_format_aperture_label`에서 `round(value, 2)`로 포맷하므로, 기존 DB에 소수점 3자리 이상 값(`1.414` 등)이 존재하면 차트에 `"f/1.41"` 막대가 중복 생성되고 클릭 시 `f_number >= 1.41 AND f_number <= 1.41`에 매칭되지 않아 0건 유실이 발생함 (`APERTURES: [{'name': 'f/1.41', 'count': 1}, {'name': 'f/1.41', 'count': 1}]`, `F1.41_FILTER: ['p2']`로 `p1(1.414)` 누락 실증).
-- **최소 수정 설계**: 차트 집계/포맷 정밀도와 드릴다운 필터 기준을 통일(예: `round(f_number, 2)` 기준 집계·비교 또는 `±0.005` 반올림 허용 구간 조회).
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/추가 파일**: [`photo_repository.py :: PhotoRepository.get_gear_analytics`](../../../backend/app/repositories/photo_repository.py#L529-L560), [`photo_repository.py :: PhotoRepository._apply_exif_filters`](../../../backend/app/repositories/photo_repository.py#L202-L238), [`test_api_analytics.py :: test_tc_ui_04_analytics_merges_rounded_apertures_and_excludes_zero_rounded_values`](../../../backend/tests/test_api_analytics.py#L193-L208), [`test_api_search.py :: test_tc_ui_04_search_aperture_matches_two_decimal_rounded_values`](../../../backend/tests/test_api_search.py#L1154-L1170)
+  - **원인 및 조치**: `_aggregate_field_stats`가 원시 `ImageMetadata.f_number`로 `GROUP BY`한 뒤 `_format_aperture_label`에서 `round(value, 2)`를 적용하고 `_apply_exif_filters`는 원시 `f_number`와 정확 일치 비교해 소수점 3자리 이상 값(`1.414` 등)이 중복 `"f/1.41"` 막대 생성·드릴다운 0건 누락·`"f/0.0"`(`0.001`) 노출을 일으키던 문제를 교정함. `get_gear_analytics()`의 `"apertures"` 집계와 `_apply_exif_filters()`의 `f_number_min`/`f_number_max` 비교를 모두 `func.round(models.ImageMetadata.f_number, 2)`로 통일해(`positive_only=True`로 반올림 시 `0.0`인 값 자동 배제) 차트 집계와 드릴다운 검색 필터의 2자리 반올림 정밀도를 일치시킴.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`239 passed`), `node --test tests/frontend/*.test.mjs` (`91 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-05] 차트 드릴다운 카메라/렌즈 필터의 `ILIKE '%...%'` 무조건 부분 문자열 매칭으로 인한 타 기종 혼입
 - **심각도**: 🟠 P1 High (`Analytics-to-Search Semantic Seam`)
