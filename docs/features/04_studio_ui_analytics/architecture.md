@@ -42,7 +42,7 @@ flowchart TD
   - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `PhotoListMetadata`, `PhotoListResponse`, `GearStatItem`, `GearStatsResponse` Pydantic 응답 스키마
   - `[기존]` [`models.py`](../../../backend/app/models.py): `Image.to_list_response_dict()` 경량 목록 EXIF `metadata` 직렬화 포함
 - **Frontend / Client (`src/`)**:
-  - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--accent-focal` 등) 및 유틸리티
+  - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--bg-backdrop`, `--bg-glass-*`, `--border-default`, `--accent-focal`, `--status-danger` 등) 및 유틸리티
   - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
   - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoSummaryMetadata`, `PhotoDetail`, `SearchFilters` 타입 정의
   - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadEntry`, `ModelDownloadOverall`, `ModelDownloadStatusResponse` 타입 정의
@@ -55,11 +55,11 @@ flowchart TD
   - `[신설]` [`selectionSlice.ts`](../../../src/store/slices/selectionSlice.ts): 사진/폴더 선택, 다중 선택 및 풀스크린 뷰어 상태 슬라이스
   - `[신설]` [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts): 활성 비평 작업, 문서 모달 및 `executeCritiqueCancellation` 통합 취소 슬라이스
   - `[신설]` [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts): 폴더 목록 조회(`folderError` 노출) 및 `applyFolderDeletionToStoreState` 통합 삭제 슬라이스
-  - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 유틸리티
+  - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 및 `roundPositiveFocalLength` 유틸리티
   - `[기존]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성(`type: 'active'` / `isActive()`)·관측(`getObserversCount()`) 우선 사진/비평 목록 및 인접 ID 탐색 유틸리티
   - `[기존]` [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts): `DetailPanel`/`FullscreenViewer` 키보드 가드(`CritiqueDocumentModal`·`ModelDownloadModal`·`aria-modal` 차단) 및 액션 결정 유틸리티
   - `[신설]` [`fullscreenKeyboard.ts`](../../../src/utils/fullscreenKeyboard.ts): 풀스크린 단축키/수정자 키 가드, 줌 스케일 클램핑 및 `{ passive: false }` 휠 줌 판정 유틸리티
-  - `[신설]` [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts): `PhotoCard` `React.memo`용 메타데이터·콜백·파일명 비교 유틸리티 (`arePhotoCardPropsEqual`)
+  - `[신설]` [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts): `PhotoCard` `React.memo` 비교기(`arePhotoCardPropsEqual`) 및 `exif.ts` 기반 배지 빌더(`buildPhotoCardExifBadges`)
   - `[신설]` [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts): `DetailPanel` 해상도(`width != null && height != null`) 및 색상 공간(`color_space ?? 'sRGB'`) 포맷팅 유틸리티
   - `[기존]` [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts): 최다 활용 조리개(`selectMostUsedAperture` / `formatMostUsedApertureLabel`) 계산 유틸리티
   - `[기존]` [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts): 통계 차트 라벨 파싱, 드릴다운 필터 빌더, Recharts v3 엔트리 이름 추출 및 상태 전이 유틸리티
@@ -74,14 +74,14 @@ flowchart TD
   - `[신설]` [`PhotoErrorAlert.tsx`](../../../src/components/detail/PhotoErrorAlert.tsx): 상세 패널·AI 분석 공용 dismissible 에러 배너 컴포넌트
   - `[기존]` [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx): 풀스크린 원본 뷰어(`AnimatePresence` exit 지원 및 `{ passive: false }` 네이티브 휠 줌)
   - `[기존]` [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx): 장비 인사이트 대시보드 컨테이너
-  - `[기존]` [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx): 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스 (`arePhotoCardPropsEqual` 메모 적용)
+  - `[기존]` [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx): 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스 (`arePhotoCardPropsEqual`·`buildPhotoCardExifBadges` 및 CSS 변수 토큰 적용)
   - `[기존]` [`PhotoExifView.tsx`](../../../src/components/detail/PhotoExifView.tsx): EXIF 촬영 스펙 배지 및 Finder 열기(`reveal_in_finder`) 버튼
-  - `[기존]` [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx): 풀스크린 상단 제어 툴바 (줌/맞춤모드/몰입/EXIF 토글)
-  - `[기존]` [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx): 풀스크린 좌/우 이전·다음 사진 이동 버튼
-  - `[기존]` [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx): 풀스크린 플로팅 EXIF 오버레이 (`AnimatePresence` 내부 조건부 `exit` 지원)
+  - `[기존]` [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx): 풀스크린 상단 제어 툴바 (`ToolbarIconButton`·`FitModeButton`·`ToolbarGlassActionButton` 공통화 및 CSS 변수 토큰 적용)
+  - `[기존]` [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx): 풀스크린 좌/우 이전·다음 사진 이동 버튼 (`FullscreenNavButton` 공통화 및 CSS 변수 토큰 적용)
+  - `[기존]` [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx): 풀스크린 플로팅 EXIF 오버레이 (`exif.ts` 포매터·`ExifHudItem` 공통화 및 `AnimatePresence` exit 지원)
   - `[기존]` [`AnalyticsKpiGrid.tsx`](../../../src/components/analytics/AnalyticsKpiGrid.tsx): 총 사진 수, 카메라 기종 수, 렌즈 라인업 수, 최다 활용 조리개 KPI 카드
-  - `[기존]` [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx): 카메라 바디 및 렌즈 점유율 도넛 차트 (섹션·범례 클릭 드릴다운 지원)
-  - `[기존]` [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx): 물리 vs 35mm 환산 화각 토글 및 조리개 막대 차트 (막대 클릭 드릴다운 지원)
+  - `[기존]` [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx): 카메라/렌즈 점유율 도넛 차트 (`GearDonutCard` 공통화 및 섹션·범례 클릭 드릴다운 지원)
+  - `[기존]` [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx): 물리 vs 35mm 환산 화각 토글 및 조리개 막대 차트 (`ExifToggleButton`·`ExifBarCard` 공통화 및 막대 클릭 드릴다운 지원)
 
 ---
 

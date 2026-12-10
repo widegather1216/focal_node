@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (3 Open REFACTOR Tickets)`
+- **검증 상태**: `🩹 Debugging (1 Open REFACTOR Ticket)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건`
 
 ---
 
@@ -104,18 +104,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/fn_test venv/bin/pytest backend/tests` (`244 passed`), `node --test tests/frontend/*.test.mjs` (`114 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-07] UI 컴포넌트 중복 JSX·인라인 EXIF 포맷팅 통일 및 디자인 토큰(`App.css` CSS 변수) 하드코딩 색상 제거
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx#L62-L156), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx#L69-L164), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx#L60-L213), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx#L15-L69), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L32-L40), [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L24-L93), [`App.tsx`](../../../src/App.tsx#L63-L74), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L211)
-- **위반 규칙**: DRY (중복 JSX/포매터 제거), `04_studio_ui_analytics` 디자인 시스템 CSS 토큰 규율
-- **발견된 문제**:
-  - `GearDonutCharts.tsx` 카메라/렌즈 도넛 JSX(각 ~45줄)와 `ExifBarCharts.tsx` 막대 차트/토글 버튼, `FullscreenToolbar.tsx`·`FullscreenNavigation.tsx` 버튼 블록이 중복되어 있습니다.
-  - `PhotoCard.tsx`·`FullscreenMetadataOverlay.tsx`가 `exif.ts` 포매터를 재사용하지 않고 인라인 문자열 조합(`ƒ/${f_number}`, `shutter_speed`)을 중복 구현했으며, 다수 컴포넌트가 `--bg-canvas`/`--bg-elevated`/`--text-*`/`--border-subtle` 대신 `#111`, `#09090b`, `#27272a`, `#fff`, `#e4e4e7` 등을 하드코딩했습니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```tsx
-  // GearDonutCard / ExifToggleButton 공통 하위 컴포넌트 추출 및 exif.ts(formatAperture/formatShutterSpeed/formatIso) 재사용
-  // 하드코딩 hex/rgba 색상을 App.css CSS 변수(var(--bg-*), var(--text-*), var(--border-subtle))로 치환
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`App.css`](../../../src/App.css#L7-L42), [`exif.ts :: roundPositiveFocalLength`](../../../src/utils/exif.ts#L66-L71), [`photoCardHelpers.ts :: buildPhotoCardExifBadges`](../../../src/utils/photoCardHelpers.ts#L57-L76), [`GearDonutCharts.tsx :: GearDonutCard`](../../../src/components/analytics/GearDonutCharts.tsx#L31-L118), [`ExifBarCharts.tsx :: ExifToggleButton / ExifBarCard`](../../../src/components/analytics/ExifBarCharts.tsx#L21-L133), [`FullscreenToolbar.tsx :: ToolbarIconButton / FitModeButton / ToolbarGlassActionButton`](../../../src/components/fullscreen/FullscreenToolbar.tsx#L20-L115), [`FullscreenNavigation.tsx :: FullscreenNavButton`](../../../src/components/fullscreen/FullscreenNavigation.tsx#L36-L65), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx#L23-L194), [`FullscreenMetadataOverlay.tsx :: ExifHudItem`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx#L12-L120), [`App.tsx`](../../../src/App.tsx#L72-L83), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx#L97-L231), [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs#L192-L246), [`studioUiRefactor07.test.mjs`](../../../tests/frontend/studioUiRefactor07.test.mjs#L1-L121)
+  - **원인 및 조치**: `App.css`에 `--border-default`, `--border-glass`, `--border-control`, `--bg-backdrop`, `--bg-scrim`, `--bg-scrim-strong`, `--bg-glass-surface`, `--bg-glass-nav`, `--bg-glass-nav-hover`, `--bg-card-scrim`, `--accent-focal-glow-strong`, `--status-danger`, `--shadow-*` 토큰을 추가하고 8개 UI 파일의 하드코딩 hex/rgba 색상을 CSS 변수로 일원화함(`PhotoCard.tsx` `FALLBACK_SVG` data URI 보존). `GearDonutCard`, `ExifBarCard`, `ExifToggleButton`, `ToolbarIconButton`, `FitModeButton`, `ToolbarGlassActionButton`, `FullscreenNavButton`, `ExifHudItem` 추출로 중복 JSX를 제거하고(`isEffective35mmMode`·클릭 드릴다운·포인터 커서 계약 유지), `PhotoCard.tsx`·`FullscreenMetadataOverlay.tsx` 인라인 EXIF 포맷팅을 `exif.ts` 포매터로 통합함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`117 passed`, `studioUiRefactor07.test.mjs` `3 passed` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `src/` `any` `0건`
 
 ### [REFACTOR-08] 단위 테스트 실효성 보강(`TC-UI-07` `new Function` 제거·`test_api_analytics.py` 커버리지) 및 위키-코드 정합성 동기화
 - **심각도**: 🟡 Should Fix (권장 조치)

@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-06` 해결 완료 · 백엔드 `PhotoListMetadata` 경량 EXIF·`photo.ts`/`system.ts` 계약 정합화·`exif.ts` 방어/데드코드 정리·`usePhotoDetail.ts` 가드/에러 노출 · `pytest` `244 passed` · `node --test` `114 passed`)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-07` 해결 완료 · UI 중복 JSX 공통화·`exif.ts` 포매터 통합·`App.css` 디자인 토큰 일원화 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: 전 도메인 `0건` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md))*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-07~08)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-06` 해결 완료 (백엔드 `PhotoListMetadata`·`to_list_response_dict` 경량 `metadata` 직렬화 추가, `photo.ts`/`system.ts` TS 계약 정합화, `exif.ts` `Number.isFinite/>0` 방어 가드 및 `formatters.ts`/`formatExifSummary` 데드코드 삭제, `usePhotoDetail.ts` 렌더 중 ref 변이 제거·언마운트/사진 전환 가드 및 `saveError`/`detailActionError` UI 노출 · `pytest` `244 passed` · `node --test` `114 passed` · `tsc && vite build` `PASS`)
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-08)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-07` 해결 완료 (`GearDonutCharts`·`ExifBarCharts`·`FullscreenToolbar`·`FullscreenNavigation`·`FullscreenMetadataOverlay` 중복 JSX 공통화, `PhotoCard`·`FullscreenMetadataOverlay` `exif.ts` 포매터 통합, `App.css` 디자인 토큰 확충 및 8개 UI 파일 하드코딩 hex/rgba 색상 제거 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인의 REFACTOR-07 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"04_studio_ui_analytics 도메인의 REFACTOR-08 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 2` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-06 해결 완료 (백엔드 Phot... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 1` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-07 해결 완료 (App.css... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-07` 해결 완료 (`src/App.css`에 `--border-default`·`--bg-backdrop`·`--bg-glass-*`·`--bg-scrim*`·`--status-danger`·`--shadow-*` 토큰을 추가하고 `GearDonutCharts.tsx`·`ExifBarCharts.tsx`·`FullscreenToolbar.tsx`·`FullscreenNavigation.tsx`·`FullscreenMetadataOverlay.tsx`·`PhotoCard.tsx`(`FALLBACK_SVG` 보존)·`App.tsx`·`FullscreenViewer.tsx`의 하드코딩 hex/rgba 색상을 CSS 변수로 일원화함; `GearDonutCard`·`ExifToggleButton`/`ExifBarCard`·`ToolbarIconButton`/`FitModeButton`/`ToolbarGlassActionButton`·`FullscreenNavButton`·`ExifHudItem` 추출로 중복 JSX를 제거하면서 `isEffective35mmMode`·드릴다운·포인터 커서 계약을 유지함; `exif.ts :: roundPositiveFocalLength` 및 `photoCardHelpers.ts :: buildPhotoCardExifBadges`를 통해 `PhotoCard`·`FullscreenMetadataOverlay` 인라인 EXIF 포맷팅을 통합함(`studioUiRefactor07.test.mjs` 추가 · `analyticsDrilldown.test.mjs` 정합화 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-06` 해결 완료 (백엔드 `models.py :: to_list_response_dict()`/`schemas.py :: PhotoListMetadata` 경량 `metadata` 직렬화 추가 및 `test_api_photos.py` 검증; `src/types/photo.ts` `PhotoSummaryMetadata`·`color_space: string | null` 정합화 및 미사용 `Photo`/`PhotosResponse`/`PhotoMetadata` 정리, `src/types/system.ts` 미존재 `step`/`total_steps` 및 `overall` 선택성 정합화; `src/utils/exif.ts` `Number.isFinite(num) && num > 0` 가드·`formattedLabel` 리네이밍 및 미사용 `formatExifSummary`/`src/utils/formatters.ts` 삭제; `src/hooks/usePhotoDetail.ts` 렌더 중 `editingRef.current` 변이 제거 및 `photoMetadataEdit.ts`·`usePhotoScopedError.ts`·`PhotoErrorAlert.tsx`로 `handleSave` 언마운트/사진 전환 가드·`saveError`/`detailActionError` UI 노출 적용(`studioUiRefactor06.test.mjs` 추가 · `pytest` `244 passed` · `node --test` `114 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 
