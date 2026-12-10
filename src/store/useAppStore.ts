@@ -82,6 +82,9 @@ interface AppState {
   selectedPhotoId: string | null;
   setSelectedPhotoId: (id: string | null) => void;
 
+  selectedFolder: string | null;
+  setSelectedFolder: (folder: string | null) => void;
+
   isFullscreenOpen: boolean;
   fullscreenPhotoId: string | null;
   openFullscreen: (photoId: string) => void;
@@ -220,6 +223,9 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   selectedPhotoId: null,
   setSelectedPhotoId: (id) => set({ selectedPhotoId: id }),
+
+  selectedFolder: null,
+  setSelectedFolder: (selectedFolder) => set({ selectedFolder }),
 
   isFullscreenOpen: false,
   fullscreenPhotoId: null,

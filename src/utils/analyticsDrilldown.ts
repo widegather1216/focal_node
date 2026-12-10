@@ -10,6 +10,7 @@ export interface AnalyticsDrilldownState {
   searchFilters: SearchFilters;
   activeTab: 'gallery';
   selectedPhotoId: null;
+  selectedFolder: null;
 }
 
 function parsePositiveMetricLabel(label: string, pattern: RegExp): number | null {
@@ -116,6 +117,7 @@ export function resolveAnalyticsDrilldownState(
     searchFilters: sanitized,
     activeTab: 'gallery' as const,
     selectedPhotoId: null,
+    selectedFolder: null,
   };
 }
 

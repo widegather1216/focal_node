@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useEffect, lazy, Suspense } from "react";
 import { useAppStore } from "./store/useAppStore";
 import { useBackendInit } from "./hooks/useBackendInit";
 import { useTauriEvents } from "./hooks/useTauriEvents";
@@ -22,13 +22,18 @@ const FullscreenViewer = lazy(() => import("./components/FullscreenViewer").then
 const CritiqueDocumentModal = lazy(() => import("./components/critique/CritiqueDocumentModal").then(m => ({ default: m.CritiqueDocumentModal })));
 
 function App() {
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
   const { loading, backendStatus, backendError } = useBackendInit();
   useTauriEvents();
   useModelDownloadStatus();
   useIndexingStatus();
 
-  const { isDownloadingModel, activeTab, openCritiqueDocument } = useAppStore();
+  const {
+    isDownloadingModel,
+    activeTab,
+    openCritiqueDocument,
+    selectedFolder,
+    setSelectedFolder,
+  } = useAppStore();
 
   // Detect popout mode from query params
   const urlParams = new URLSearchParams(window.location.search);

@@ -67,7 +67,7 @@ test('TC-UI-04.2: camera, lens, focal-length (35mm & physical), and aperture dri
   assert.equal(buildApertureDrilldownFilter('f/0'), null);
 });
 
-test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets searchQuery and selectedPhotoId, switches to gallery, and rejects empty patches', () => {
+test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets searchQuery, selectedPhotoId, and selectedFolder, switches to gallery, and rejects empty patches', () => {
   const cameraTransition = resolveAnalyticsDrilldownState(
     buildCameraDrilldownFilter('ILCE-7RM5'),
   );
@@ -76,6 +76,7 @@ test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets
     searchFilters: { camera_model: 'ILCE-7RM5' },
     activeTab: 'gallery',
     selectedPhotoId: null,
+    selectedFolder: null,
   });
 
   const physicalFocalTransition = resolveAnalyticsDrilldownState(
@@ -90,6 +91,7 @@ test('TC-UI-04.3: resolveAnalyticsDrilldownState replaces active filters, resets
     },
     activeTab: 'gallery',
     selectedPhotoId: null,
+    selectedFolder: null,
   });
 
   assert.equal(resolveAnalyticsDrilldownState(null), null);
@@ -222,4 +224,46 @@ test('TC-UI-04.8: ExifBarCharts integrates focal-length (with isEffective35mmMod
   assert.equal(barSource.includes('onClick={handleFocalLengthClick}'), true);
   assert.equal(barSource.includes('onClick={handleApertureClick}'), true);
   assert.equal(/\bany\b/.test(barSource), false);
+});
+
+test('TC-UI-04.9 (DEFECT-03): resolveAnalyticsDrilldownState resets selectedFolder to null and App.tsx shares useAppStore selectedFolder without breaking findSimilarPhotos', () => {
+  const drilldownTransition = resolveAnalyticsDrilldownState(
+    buildApertureDrilldownFilter('f/2.8'),
+  );
+  assert.notEqual(drilldownTransition, null);
+  assert.equal(drilldownTransition?.selectedFolder, null);
+
+  const storeSource = readFileSync(
+    new URL('../../src/store/useAppStore.ts', import.meta.url),
+    'utf8',
+  );
+  const appSource = readFileSync(
+    new URL('../../src/App.tsx', import.meta.url),
+    'utf8',
+  );
+
+  assert.equal(storeSource.includes('selectedFolder: string | null;'), true);
+  assert.equal(storeSource.includes('setSelectedFolder: (folder: string | null) => void;'), true);
+  assert.equal(storeSource.includes('selectedFolder: null,'), true);
+  assert.equal(storeSource.includes('setSelectedFolder: (selectedFolder) => set({ selectedFolder }),'), true);
+
+  const similarMatch = storeSource.match(/findSimilarPhotos:\s*\(photoId\)\s*=>\s*set\(\{([\s\S]*?)\}\),/);
+  assert.notEqual(similarMatch, null);
+  assert.equal(similarMatch?.[1].includes('selectedFolder'), false);
+
+  assert.equal(appSource.includes('useState'), false);
+  assert.match(
+    appSource,
+    /const\s*\{[\s\S]*\bselectedFolder\b[\s\S]*\bsetSelectedFolder\b[\s\S]*\}\s*=\s*useAppStore\(\)/,
+  );
+  assert.equal(
+    appSource.includes('<Sidebar onSelectFolder={setSelectedFolder} selectedFolder={selectedFolder} />'),
+    true,
+  );
+  assert.equal(
+    appSource.includes('<PhotoGallery selectedFolder={selectedFolder} />'),
+    true,
+  );
+  assert.equal(/\bany\b/.test(storeSource), false);
+  assert.equal(/\bany\b/.test(appSource), false);
 });
