@@ -1,7 +1,7 @@
 ---
 domain: 04_studio_ui_analytics
 title: Studio UI, Design System & Gear Analytics
-status: auditing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage, 02_search_curation, 03_ai_critique]
 exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, FullscreenViewer]
 ---
@@ -10,9 +10,9 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 # 📊 [04_studio_ui_analytics] Studio UI, Design System & Gear Analytics
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `6/6 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `5/7 (71%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,20 +48,15 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / clean-code-developer / 04_studio_ui_analytics Step 4 [UI & Integration] 완료 (통계 차트 클릭 드릴다운 UI 통합, TC-UI-04 PASS 및 위키 As-Is 승격)`
+- **직전 완료 작업**: `2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_search_curation 3-Lens 수직 종단 헌팅 완료 (DEFECT-03~06 등록)`
 - **최근 커밋 (`Recent Commits`)**:
-  - `bd92eb6` - `refactor(api): define explicit domain response types in ApiClient`
-  - `c095184` - `refactor(ui): eliminate remaining any types across gallery, analytics, and hooks`
-- **생성/수정된 핵심 파일**:
-  - [`src/components/AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx) (`useAppStore` `applyAnalyticsDrilldown` 선택·전달 및 `CustomTooltip` `"클릭하여 갤러리에서 보기"` 안내 문구 추가)
-  - [`src/components/analytics/GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx) (`PieSectorDataItem`/`LegendPayload` 타입 안전 `handleCameraClick`/`handleLensClick` 및 `Pie`/`Cell`/`Legend` 포인터 커서 연동)
-  - [`src/components/analytics/ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx) (`isEffective35mmMode` 폴백 일치 및 `BarRectangleItem` `handleFocalLengthClick`/`handleApertureClick` 연동)
-  - 테스트: [`tests/frontend/analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) (`TC-UI-04.1~04.8` 전체 PASS)
-- **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`237 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`90 passed`)
-  - `npx tsc --noEmit && npm run build` (`PASS`)
-  - `grep -rn "\bany\b" src/` (`0` TypeScript `any` types)
+  - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
+  - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
+  - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
+- **발견된 미해결 결함 (`04_studio_ui_analytics`, `🟡 OPEN`)**:
+  - `DEFECT-03` (P1): `AnalyticsView` 전역 차트 드릴다운 시 `App.tsx` 로컬 `selectedFolder` 미초기화로 인한 교차 폴더 0건/부분 절삭 함정
+  - `DEFECT-04` (P1): `_format_aperture_label` `round(value, 2)`와 `f_number_min == f_number_max` 불일치로 인한 조리개 드릴다운 0건 및 중복 막대
+  - `DEFECT-05` (P1): 차트 드릴다운 카메라/렌즈 `ILIKE '%...%'` 부분 문자열 매칭으로 인한 타 기종 혼입 (`iPhone 15` ➔ `iPhone 15 Pro`)
+  - `DEFECT-06` (P1): `DetailPanel` `handleTagClick` 시 비-갤러리 탭에서 `activeTab = 'gallery'` 전환 누락
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 다음 단계: `clean-code-auditor` 품질 감사 (`"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"`).
-  - Recharts v3 `Pie`/`Legend`/`Bar` 클릭 페이로드 추출은 [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts)의 `extractChartEntryName`에 위임되어 있으며, `ExifBarCharts.tsx`는 `focal_lengths_35mm.length === 0`일 때 `isEffective35mmMode`로 물리 화각 드릴다운(`use_35mm_equivalent: false`)을 일치시킵니다.
+  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 `DEFECT-03`부터 순차 해결 권장 (`"04_studio_ui_analytics DEFECT-03 디버깅해줘"`).

@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `clean-code-developer` — `04_studio_ui_analytics` Step 4 `[UI & Integration]` 완료 · `🧐 Auditing` 진입 · 전 도메인 미해결 결함 `0 / 0`)
+> **최종 업데이트**: 2026-12-10 (by `deep-bug-hunter` — `04_studio_ui_analytics` ↔ `02_search_curation` 3-Lens 수직 종단 헌팅 완료 · 신규 미해결 결함 `6건` 등록)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md) `ADR-06`)*
-- **현재 단계 (Stage)**: `🧐 Auditing (04_studio_ui_analytics Step 4/4 완료)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) Step 4 `[UI & Integration]` 완료 (`AnalyticsView.tsx` `CustomTooltip` 안내 문구·`applyAnalyticsDrilldown` 전달, `GearDonutCharts.tsx` `PieSectorDataItem`/`LegendPayload` 카메라·렌즈 클릭 드릴다운, `ExifBarCharts.tsx` `isEffective35mmMode` 폴백 연동 화각·조리개 `BarRectangleItem` 클릭 드릴다운 및 `TC-UI-04.6~04.8` 보강; `pytest` `237 passed`, `node --test` `90 passed`, `npx tsc --noEmit && npm run build` `PASS`, `src/` `any` `0건`)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: `04_studio_ui_analytics` `4건` · `02_search_curation` `2건`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-03~06 · 02_search_curation DEFECT-15~16)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ↔ [`02_search_curation`](./features/02_search_curation/README.md) 3-Lens 수직 종단 딥버그 헌팅 완료 (`selectedFolder` 미초기화 `DEFECT-03`, 조리개 반올림/일치 필터 0건 `DEFECT-04`, 카메라/렌즈 `ILIKE` 과잉 매칭 `DEFECT-05`, `handleTagClick` 탭 미전환 `DEFECT-06`, `similar:` 디바운스 부활 `DEFECT-15`, `SearchFilter` `NaN`/`Infinity`/음수 float 미검증 `DEFECT-16` 실증 등록)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"` *(잔여 개발 도메인 착수 시 `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"04_studio_ui_analytics DEFECT-03 디버깅해줘"` *(또는 `"02_search_curation DEFECT-15 디버깅해줘"`)*
 
 ---
 
@@ -23,9 +23,9 @@
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
-| [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `16/21 (76%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-... |
+| [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `16/23 (70%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_sea... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🧐 Auditing | `[■■■■] 4/4` | `6/6 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / clean-code-developer / 04_studio_ui_analytics Ste... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `5/7 (71%)` | `4 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_sea... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[deep-bug-hunter]` [`04_studio_ui_analytics` · `02_search_curation`]**: 3-Lens 수직 종단 딥버그 헌팅 및 비파괴 마이크로 프로빙 완료 (`04_studio_ui_analytics` `DEFECT-03` `selectedFolder` 미초기화·`DEFECT-04` 조리개 반올림 0건/중복 막대·`DEFECT-05` 카메라/렌즈 `ILIKE` 과잉 매칭·`DEFECT-06` `handleTagClick` 탭 미전환 및 `02_search_curation` `DEFECT-15` `similar:` 디바운스 부활·`DEFECT-16` `SearchFilter` `NaN`/`Infinity`/음수 float 미검증 실증 등록; `recharts@3.10.0` `Pie`/`Legend` `itemSorter`·`Bar` 클릭 페이로드 정상 동작 확인).
 
 - **`[2026-12-10]` `[clean-code-developer]` [`04_studio_ui_analytics`]**: Step 4 `[UI & Integration]` 구현 완료 및 `🧐 Auditing` 승격 (`src/components/AnalyticsView.tsx` `applyAnalyticsDrilldown` 주입·`CustomTooltip` `"클릭하여 갤러리에서 보기"` 추가, `GearDonutCharts.tsx` `PieSectorDataItem`/`LegendPayload` 카메라·렌즈 `Pie`/`Cell`/`Legend` 포인터 커서 및 클릭 드릴다운 연결, `ExifBarCharts.tsx` `isEffective35mmMode` 폴백 일치 및 `BarRectangleItem` 화각·조리개 막대 클릭 연결, `analyticsDrilldown.test.mjs` `TC-UI-04.6~04.8` 보강 및 `spec.md`/`architecture.md`/`verification.md` `[As-Is]` 승격 병합; `pytest` `237 passed`, `node --test` `90 passed`, `npx tsc --noEmit && npm run build` `PASS`, `src/` `any` `0건`).
 

@@ -2,9 +2,9 @@
 
 # 🧪 [02_search_curation] Verification & Ticket Logs
 
-- **검증 상태**: `🛠️ Implementing (Active DEFECT: 0건)`
-- **인수 조건 통과율**: `16 / 21 (76%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (Active DEFECT: 2건)`
+- **인수 조건 통과율**: `16 / 23 (70%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -57,10 +57,26 @@
 | `TC-SRC-19` | Boundary | `useVirtualizer` 150ms 디바운스 타이머 언마운트 후 잔존 `scrollOffset` 부활 차단 | `-` | `PASS` | Fixed in `DEFECT-12` |
 | `TC-SRC-20` | Boundary | `PhotoGallery` 페이지 로드 실패 시 `fetchNextPage()` 무한 요청 폭주 차단 (`status === 'success' && !isFetchNextPageError`) | `AC-01` | `PASS` | Fixed in `DEFECT-13` ([`paginationGuard.test.mjs`](../../../tests/frontend/paginationGuard.test.mjs)) |
 | `TC-SRC-21` | Negative | `GET /api/photos`·`POST /api/search`·`/similar` 및 `SearchFilter.iso_min/max` 64비트 정수 상한 검증 (`OverflowError` 500 차단) | `AC-01` | `PASS` | Fixed in `DEFECT-14` ([`test_api_search.py`](../../../backend/tests/test_api_search.py#L975-L1041), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs#L94-L160)) |
+| `TC-SRC-22` | Boundary | `PhotoGallery` `similar:` 즉시 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 직전 `debouncedSearchQuery` 부활 차단 | `AC-01` | `FAIL (DEFECT-15)` | `deep-bug-hunter` 발굴 |
+| `TC-SRC-23` | Negative | `SearchFilter` `f_number_min/max`·`focal_length_min/max` `NaN`/`Infinity`/음수 float 입력 시 HTTP `422` 검증 | `AC-01` | `FAIL (DEFECT-16)` | `deep-bug-hunter` 발굴 |
 
 ---
 
 ## 🚨 3. 결함 리포트 (Defect Logs)
+
+### [DEFECT-15] `PhotoGallery` `similar:` 디바운스 바이패스 후 500ms 이내 검색어 변경 시 만료된 직전 `debouncedSearchQuery` 부활 레이스
+- **심각도**: 🟠 P1 High (`Debounce Timeline Race`)
+- **현재 상태**: 🟡 OPEN
+- **발생 위치**: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L42-L46), [`useDebounce.ts`](../../../src/hooks/useDebounce.ts#L3-L17), [`useAppStore.ts :: findSimilarPhotos`](../../../src/store/useAppStore.ts#L130-L135)
+- **원인 및 재현 증거**: 직전 검색어(`"sunset"`) 활성 상태에서 `findSimilarPhotos` 호출 시 `searchQuery`가 `"similar:photo_1"`로 바뀌고 `PhotoGallery`가 디바운스를 우회하지만 `useDebounce` 내부 `debouncedValue`는 500ms 동안 `"sunset"`으로 잔존함. 500ms 이내 검색창 초기화(`""`) 또는 새 문자 입력 시 `startsWith('similar:')`가 `false`가 되면서 `effectiveSearchQuery`가 구 `"sunset"`으로 역행해 불필요한 `POST /api/search`를 재발송함.
+- **최소 수정 설계**: `searchQuery`가 `"similar:"` 또는 `""`로 전이될 때 `useDebounce`가 이전 대기값을 즉시 동기화/무효화하도록 개선.
+
+### [DEFECT-16] `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
+- **심각도**: 🟡 P1/P2 High (`Input Validation Gap / Silent Degradation`)
+- **현재 상태**: 🟡 OPEN
+- **발생 위치**: [`schemas.py :: SearchFilter`](../../../backend/app/schemas.py#L104-L107)
+- **원인 및 재현 증거**: `iso_min`/`iso_max`와 달리 `f_number_min`/`f_number_max`/`focal_length_min`/`focal_length_max`에 `allow_inf_nan=False` 및 하한(`gt=0` 또는 `ge=0`) 제약이 없어 `SearchFilter.model_validate_json('{"f_number_min": NaN}')`·`Infinity`·`-10`이 `422` 없이 통과되어 SQLite 바인드 파라미터 `(nan, 50, 0)`·`(inf, 50, 0)`으로 유입됨.
+- **최소 수정 설계**: `Field(default=None, allow_inf_nan=False, ge=0)`(또는 `gt=0`) 제약을 4개 float 필드에 적용해 `422`로 차단.
 
 ### [DEFECT-01] `SigLIP2Adapter` 64토큰 초과 검색어 `ValueError` 크래시 및 시맨틱 검색 전면 무력화
 - **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)

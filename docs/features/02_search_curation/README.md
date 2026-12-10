@@ -1,7 +1,7 @@
 ---
 domain: 02_search_curation
 title: Hybrid Search, K-NN Curation & Smart Albums
-status: implementing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage, 03_ai_critique]
 exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 ---
@@ -10,9 +10,9 @@ exposes: [SearchService, SmartAlbumAPI, SearchFilterState, GalleryLayoutUtils]
 # 🔍 [02_search_curation] Hybrid Search, K-NN Curation & Smart Albums
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🛠️ Implementing (0/4)`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[□□□□] 0/4` Steps
-- **QA 통과율**: `16/21 (76%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `16/23 (70%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -44,15 +44,10 @@ SigLIP 2 자연어 시맨틱 검색(코사인 거리 임계값 절삭)과 SQLite
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-21 회귀 검증 완료 (02_search_curation 미해결 티켓 0건)`
-- **해결 내역 (`DEFECT-14`, `🟢 RESOLVED`)**:
-  - [`schemas.py`](../../../backend/app/schemas.py#L6-L141) (`MAX_PAGINATION_LIMIT = 500`, `MAX_SQLITE_INT32 = 2_147_483_647`, `SearchFilter.iso_min/max`, `SearchRequest`/`SimilarSearchRequest.offset`) 및 [`photos.py`](../../../backend/app/api/photos.py#L119-L125) `get_photos` `Query` 상한/하한 적용으로 SQLite 64비트 `OverflowError` 500을 HTTP `422`로 차단.
-  - [`searchFilters.ts`](../../../src/utils/searchFilters.ts#L1-L97) (`MAX_ISO_FILTER_VALUE`, `clampIsoFilterValue`, `parseIsoFilterInput`, `parseNumericFilterInput`, `normalizeIsoFilterRange`), [`FilterRangeInput.tsx`](../../../src/components/filter/FilterRangeInput.tsx), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx) 연동을 통해 프론트엔드 ISO 입력 정수 절사·클램핑(`0..2_147_483_647`) 및 역전 범위(`iso_min > iso_max`) 정규화 완료.
-- **잔여 미해결 결함**: 없음 (`0 / 0` Open Tickets)
-- **Working Tree State**: 🛠️ Modified (Uncommitted — `DEFECT-14` 코드·테스트·위키 반영)
-- **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`234 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`73 passed`, `TC-SRC-21.1~3` 포함)
-  - `npx tsc --noEmit && npm run build` (`PASS`)
+- **직전 완료 작업**: `2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_search_curation 3-Lens 수직 종단 헌팅 완료 (DEFECT-15~16 등록)`
+- **발견된 미해결 결함 (`02_search_curation`, `🟡 OPEN`)**:
+  - `DEFECT-15` (P1): `PhotoGallery` `similar:` 즉시 바이패스 후 500ms 이내 검색어 변경 시 만료된 직전 `debouncedSearchQuery` 부활 레이스
+  - `DEFECT-16` (P1): `SearchFilter` `f_number_*`/`focal_length_*` `NaN`/`Infinity`/음수 float 미검증
+- **Working Tree State**: 🟢 Committed (`6d5abbd`, `64e3b4b`, `0514f0e`) 이후 위키 티켓 등록만 반영됨
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `02_search_curation` 미해결 티켓 전량 해소됨(`status: implementing` 복귀). 전체 관제 우선순위상 잔여 결함 도메인인 [`04_studio_ui_analytics`](../04_studio_ui_analytics/README.md) `DEFECT-01` 해결 우선 권장 (또는 `02_search_curation` Active Iteration Step 1 진행 가능).
+  - `systematic-debugger`로 `04_studio_ui_analytics` `DEFECT-03~06` 및 `02_search_curation` `DEFECT-15~16` 순차 디버깅 진행 (`"02_search_curation DEFECT-15 디버깅해줘"`).
