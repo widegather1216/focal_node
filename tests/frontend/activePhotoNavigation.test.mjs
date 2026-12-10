@@ -263,11 +263,10 @@ test('TC-UI-07 (DEFECT-06): usePhotoDetail handleTagClick sets searchQuery, swit
   assert.equal(hookSource.trimEnd().split('\n').length <= 300, true);
   assert.equal(/\bany\b/.test(hookSource), false);
 
-  const storeMatch = hookSource.match(/const\s*\{([\s\S]*?)\}\s*=\s*useAppStore\(\)/);
-  assert.notEqual(storeMatch, null);
-  assert.equal(/\bsetActiveTab\b/.test(storeMatch[1]), true);
-  assert.equal(/\bsetSearchQuery\b/.test(storeMatch[1]), true);
-  assert.equal(/\bsetSelectedPhotoId\b/.test(storeMatch[1]), true);
+  assert.equal(/\buseAppStore\(\s*\)/.test(hookSource), false);
+  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setActiveTab\)/.test(hookSource), true);
+  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setSearchQuery\)/.test(hookSource), true);
+  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setSelectedPhotoId\)/.test(hookSource), true);
 
   const match = hookSource.match(/const handleTagClick = (\([^)]*\)\s*=>\s*\{[\s\S]*?\n\s*\});/);
   assert.notEqual(match, null);

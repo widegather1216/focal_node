@@ -43,13 +43,13 @@ test('TC-IDX-29.1: FolderList and useAppStore wire DEFECT-23 folder deletion cle
     path.resolve(process.cwd(), 'src/components/sidebar/FolderList.tsx'),
     'utf8',
   );
-  const storeSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/store/useAppStore.ts'),
+  const folderSliceSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/store/slices/folderSlice.ts'),
     'utf8',
   );
 
   assert.equal(folderListSource.includes('executeFolderRemoval'), true);
-  assert.equal(storeSource.includes('applyFolderDeletionToStoreState'), true);
+  assert.equal(folderSliceSource.includes('applyFolderDeletionToStoreState'), true);
   assert.equal(folderListSource.split('\n').length <= 300, true);
 });
 

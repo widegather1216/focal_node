@@ -147,7 +147,11 @@ test('TC-UI-04.4: extractChartEntryName extracts category names across Recharts 
   assert.equal(extractChartEntryName(undefined, items, 1.5), null);
 });
 
-test('TC-UI-04.5: useAppStore wires applyAnalyticsDrilldown using resolveAnalyticsDrilldownState and zero any types', () => {
+test('TC-UI-04.5: searchSlice wires applyAnalyticsDrilldown using resolveAnalyticsDrilldownState and zero any types', () => {
+  const searchSliceSource = readFileSync(
+    new URL('../../src/store/slices/searchSlice.ts', import.meta.url),
+    'utf8',
+  );
   const storeSource = readFileSync(
     new URL('../../src/store/useAppStore.ts', import.meta.url),
     'utf8',
@@ -157,8 +161,10 @@ test('TC-UI-04.5: useAppStore wires applyAnalyticsDrilldown using resolveAnalyti
     'utf8',
   );
 
-  assert.equal(storeSource.includes('applyAnalyticsDrilldown: (filterPatch: Partial<SearchFilters>) => void;'), true);
-  assert.equal(storeSource.includes('resolveAnalyticsDrilldownState(filterPatch)'), true);
+  assert.equal(searchSliceSource.includes('applyAnalyticsDrilldown: (filterPatch: Partial<SearchFilters>) => void;'), true);
+  assert.equal(searchSliceSource.includes('resolveAnalyticsDrilldownState(filterPatch)'), true);
+  assert.equal(storeSource.includes('createSearchSlice'), true);
+  assert.equal(/\bany\b/.test(searchSliceSource), false);
   assert.equal(/\bany\b/.test(drilldownSource), false);
 });
 
@@ -239,8 +245,12 @@ test('TC-UI-04.9 (DEFECT-03): resolveAnalyticsDrilldownState resets selectedFold
   assert.notEqual(drilldownTransition, null);
   assert.equal(drilldownTransition?.selectedFolder, null);
 
-  const storeSource = readFileSync(
-    new URL('../../src/store/useAppStore.ts', import.meta.url),
+  const searchSliceSource = readFileSync(
+    new URL('../../src/store/slices/searchSlice.ts', import.meta.url),
+    'utf8',
+  );
+  const selectionSliceSource = readFileSync(
+    new URL('../../src/store/slices/selectionSlice.ts', import.meta.url),
     'utf8',
   );
   const appSource = readFileSync(
@@ -248,19 +258,20 @@ test('TC-UI-04.9 (DEFECT-03): resolveAnalyticsDrilldownState resets selectedFold
     'utf8',
   );
 
-  assert.equal(storeSource.includes('selectedFolder: string | null;'), true);
-  assert.equal(storeSource.includes('setSelectedFolder: (folder: string | null) => void;'), true);
-  assert.equal(storeSource.includes('selectedFolder: null,'), true);
-  assert.equal(storeSource.includes('setSelectedFolder: (selectedFolder) => set({ selectedFolder }),'), true);
+  assert.equal(selectionSliceSource.includes('selectedFolder: string | null;'), true);
+  assert.equal(selectionSliceSource.includes('setSelectedFolder: (folder: string | null) => void;'), true);
+  assert.equal(selectionSliceSource.includes('selectedFolder: null,'), true);
+  assert.equal(selectionSliceSource.includes('setSelectedFolder: (selectedFolder) => set({ selectedFolder }),'), true);
 
-  const similarMatch = storeSource.match(/findSimilarPhotos:\s*\(photoId\)\s*=>\s*set\(\{([\s\S]*?)\}\),/);
+  const similarMatch = searchSliceSource.match(/findSimilarPhotos:\s*\(photoId\)\s*=>\s*set\(\{([\s\S]*?)\}\),/);
   assert.notEqual(similarMatch, null);
   assert.equal(similarMatch?.[1].includes('selectedFolder'), false);
 
   assert.equal(appSource.includes('useState'), false);
+  assert.equal(/\buseAppStore\(\s*\)/.test(appSource), false);
   assert.match(
     appSource,
-    /const\s*\{[\s\S]*\bselectedFolder\b[\s\S]*\bsetSelectedFolder\b[\s\S]*\}\s*=\s*useAppStore\(\)/,
+    /const\s*\{[\s\S]*\bselectedFolder\b[\s\S]*\bsetSelectedFolder\b[\s\S]*\}\s*=\s*useAppStore\(/,
   );
   assert.equal(
     appSource.includes('<Sidebar onSelectFolder={setSelectedFolder} selectedFolder={selectedFolder} />'),
@@ -270,7 +281,8 @@ test('TC-UI-04.9 (DEFECT-03): resolveAnalyticsDrilldownState resets selectedFold
     appSource.includes('<PhotoGallery selectedFolder={selectedFolder} />'),
     true,
   );
-  assert.equal(/\bany\b/.test(storeSource), false);
+  assert.equal(/\bany\b/.test(searchSliceSource), false);
+  assert.equal(/\bany\b/.test(selectionSliceSource), false);
   assert.equal(/\bany\b/.test(appSource), false);
 });
 

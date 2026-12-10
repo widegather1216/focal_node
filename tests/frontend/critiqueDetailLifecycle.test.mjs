@@ -111,8 +111,8 @@ test('TC-CRT-23.1: usePhotoDetail, PhotoCritiqueView, DetailPanel, CritiqueView,
     path.resolve(process.cwd(), 'src/components/DetailPanel.tsx'),
     'utf8',
   );
-  const storeSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/store/useAppStore.ts'),
+  const critiqueSliceSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/store/slices/critiqueSlice.ts'),
     'utf8',
   );
 
@@ -132,7 +132,8 @@ test('TC-CRT-23.1: usePhotoDetail, PhotoCritiqueView, DetailPanel, CritiqueView,
   assert.equal(detailPanelSource.includes('critiqueError={critiqueError}'), true);
   assert.equal(detailPanelSource.includes('onDismissCritiqueError={dismissCritiqueError}'), true);
 
-  assert.equal(storeSource.includes('abortCritiqueControllerForPhoto'), true);
+  assert.equal(critiqueSliceSource.includes('executeCritiqueCancellation'), true);
+  assert.equal(critiqueSliceSource.includes('activeCritiqueAbortControllers'), true);
 });
 
 test('TC-CRT-23.2: requesting critique for photo B while photo A is generating preserves A signal and isolates active critique text', async () => {
