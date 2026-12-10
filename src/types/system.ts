@@ -29,11 +29,9 @@ export interface ModelDownloadEntry {
   repo_id: string;
   label: string;
   status: ModelDownloadItemStatus;
-  progress?: number;
-  downloaded_bytes?: number;
-  total_bytes?: number;
-  step?: number;
-  total_steps?: number;
+  progress: number;
+  downloaded_bytes: number;
+  total_bytes: number;
   error_message: string | null;
   updated_at: number;
 }
@@ -43,14 +41,12 @@ export interface ModelDownloadOverall {
   downloaded_bytes: number;
   total_bytes: number;
   current_label: string;
-  step?: number;
-  total_steps?: number;
   is_all_done: boolean;
 }
 
 export interface ModelDownloadStatusResponse {
   statuses: Record<string, ModelDownloadEntry>;
-  overall?: ModelDownloadOverall;
+  overall: ModelDownloadOverall;
 }
 
 export interface TriggerModelDownloadResponse {

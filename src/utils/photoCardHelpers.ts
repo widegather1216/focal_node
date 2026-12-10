@@ -1,5 +1,5 @@
 import type { MouseEvent } from 'react';
-import type { PhotoMetadata, PhotoSummary } from '../types/photo.ts';
+import type { PhotoSummary, PhotoSummaryMetadata } from '../types/photo.ts';
 
 export interface PhotoCardComparableProps {
   photo: PhotoSummary;
@@ -13,8 +13,8 @@ export interface PhotoCardComparableProps {
  * Performs shallow key-by-key equality on optional photo metadata objects.
  */
 export function arePhotoMetadataEqual(
-  prevMetadata: PhotoMetadata | null | undefined,
-  nextMetadata: PhotoMetadata | null | undefined,
+  prevMetadata: PhotoSummaryMetadata | null | undefined,
+  nextMetadata: PhotoSummaryMetadata | null | undefined,
 ): boolean {
   if (prevMetadata === nextMetadata) {
     return true;
@@ -23,8 +23,8 @@ export function arePhotoMetadataEqual(
     return false;
   }
 
-  const prevKeys = Object.keys(prevMetadata) as Array<keyof PhotoMetadata>;
-  const nextKeys = Object.keys(nextMetadata) as Array<keyof PhotoMetadata>;
+  const prevKeys = Object.keys(prevMetadata) as Array<keyof PhotoSummaryMetadata>;
+  const nextKeys = Object.keys(nextMetadata) as Array<keyof PhotoSummaryMetadata>;
   if (prevKeys.length !== nextKeys.length) {
     return false;
   }

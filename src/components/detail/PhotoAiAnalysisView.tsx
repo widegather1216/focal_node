@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, RefreshCw, Save, X } from 'lucide-react';
+import { RefreshCw, Save } from 'lucide-react';
+import { PhotoErrorAlert } from './PhotoErrorAlert';
 
 interface PhotoAiAnalysisViewProps {
   aiAnalysis: {
@@ -10,6 +11,7 @@ interface PhotoAiAnalysisViewProps {
   editing: boolean;
   reindexing: boolean;
   reindexingError?: string | null;
+  saveError?: string | null;
   saving: boolean;
   captionEdit: string;
   tagsEdit: string[];
@@ -19,6 +21,7 @@ interface PhotoAiAnalysisViewProps {
   handleSave: () => void;
   handleReindex: () => void;
   onDismissReindexError?: () => void;
+  onDismissSaveError?: () => void;
   handleTagClick: (tag: string) => void;
 }
 
@@ -27,6 +30,7 @@ export const PhotoAiAnalysisView: React.FC<PhotoAiAnalysisViewProps> = ({
   editing,
   reindexing,
   reindexingError = null,
+  saveError = null,
   saving,
   captionEdit,
   tagsEdit,
@@ -36,6 +40,7 @@ export const PhotoAiAnalysisView: React.FC<PhotoAiAnalysisViewProps> = ({
   handleSave,
   handleReindex,
   onDismissReindexError,
+  onDismissSaveError,
   handleTagClick
 }) => {
   return (
@@ -104,47 +109,10 @@ export const PhotoAiAnalysisView: React.FC<PhotoAiAnalysisViewProps> = ({
       </div>
 
       {reindexingError && (
-        <div
-          role="alert"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-            padding: '8px 10px',
-            marginBottom: '10px',
-            borderRadius: '6px',
-            border: '1px solid rgba(225, 29, 72, 0.4)',
-            backgroundColor: 'rgba(225, 29, 72, 0.1)',
-            color: '#fda4af',
-            fontSize: '11.5px',
-            lineHeight: 1.4,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-            <AlertTriangle size={13} color="var(--accent-focal-hover)" style={{ flexShrink: 0 }} />
-            <span style={{ wordBreak: 'break-word' }}>{reindexingError}</span>
-          </div>
-          {onDismissReindexError && (
-            <button
-              type="button"
-              onClick={onDismissReindexError}
-              title="오류 닫기"
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#fda4af',
-                cursor: 'pointer',
-                padding: '2px',
-                display: 'flex',
-                alignItems: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
+        <PhotoErrorAlert message={reindexingError} onDismiss={onDismissReindexError} />
+      )}
+      {saveError && (
+        <PhotoErrorAlert message={saveError} onDismiss={onDismissSaveError} />
       )}
 
       {!editing ? (

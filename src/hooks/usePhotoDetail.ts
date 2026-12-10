@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAppStore } from '../store/useAppStore';
@@ -8,24 +8,14 @@ import { pollAndRecoverCritique } from './useCritiqueStatusPolling';
 import { recoverInterruptedCritique, syncCritiquesOnWakeUp } from '../utils/critiqueStatusHelpers';
 import { usePhotoDetailQuery, useUpdatePhotoMetadataMutation } from './usePhotoDetailQuery';
 import { useToggleFavoriteMutation } from './usePhotosQuery';
+import { usePhotoScopedError } from './usePhotoScopedError';
 import { hasDomModalDialogOpen, type KeyboardTargetLike, resolveDetailKeyboardAction } from '../utils/photoDetailKeyboard';
 import {
-  activeCritiqueAbortControllers,
-  clearAllPhotoJobCleanupTimers,
-  clearCritiqueError,
-  executeCritiqueCancellation,
-  executeCritiqueDeletion,
-  executeCritiqueRequest,
-  setCritiqueError,
+  activeCritiqueAbortControllers, clearAllPhotoJobCleanupTimers,
+  executeCritiqueCancellation, executeCritiqueDeletion, executeCritiqueRequest,
 } from '../utils/critiqueRequestHelpers';
-import {
-  addReindexingPhotoId,
-  clearPhotoReindexError,
-  executePhotoReindex,
-  removeReindexingPhotoId,
-  setPhotoReindexError,
-  shouldSyncPhotoEditFields,
-} from '../utils/photoReindex';
+import { addReindexingPhotoId, executePhotoReindex, removeReindexingPhotoId, shouldSyncPhotoEditFields } from '../utils/photoReindex';
+import { executePhotoDetailAction, executePhotoMetadataSave } from '../utils/photoMetadataEdit';
 
 export type { PhotoDetail };
 
@@ -47,22 +37,34 @@ export function usePhotoDetail() {
   const [captionEdit, setCaptionEdit] = useState('');
   const [tagsEdit, setTagsEdit] = useState<string[]>([]);
   const [critique, setCritique] = useState<string | null>(null);
-  const [critiqueErrors, setCritiqueErrors] = useState<Record<string, string>>({});
-  const loadingCritique = Boolean(selectedPhotoId && generatingCritiquePhotoIds.has(selectedPhotoId));
-  const critiqueError = selectedPhotoId ? (critiqueErrors[selectedPhotoId] ?? null) : null;
   const [reindexingPhotoIds, setReindexingPhotoIds] = useState<Set<string>>(() => new Set());
-  const [reindexingErrors, setReindexingErrors] = useState<Record<string, string>>({});
+
+  const getSelectedId = useCallback(() => useAppStore.getState().selectedPhotoId, []);
+  const critiqueErrorState = usePhotoScopedError(selectedPhotoId, getSelectedId);
+  const reindexErrorState = usePhotoScopedError(selectedPhotoId, getSelectedId);
+  const saveErrorState = usePhotoScopedError(selectedPhotoId, getSelectedId);
+  const actionErrorState = usePhotoScopedError(selectedPhotoId, getSelectedId);
+  const { error: critiqueError, clearError: clearCritiqueErrorForPhoto, dismiss: dismissCritiqueError } = critiqueErrorState;
+
+  const loadingCritique = Boolean(selectedPhotoId && generatingCritiquePhotoIds.has(selectedPhotoId));
   const reindexing = Boolean(selectedPhotoId && reindexingPhotoIds.has(selectedPhotoId));
-  const reindexingError = selectedPhotoId ? (reindexingErrors[selectedPhotoId] ?? null) : null;
 
   const isMountedRef = useRef(true);
   const inFlightReindexIdsRef = useRef<Set<string>>(new Set());
   const reindexRequestSeqRef = useRef<Map<string, number>>(new Map());
   const lastSyncedPhotoIdRef = useRef<string | null>(null);
   const editingRef = useRef(editing);
-  editingRef.current = editing;
   const critiqueAbortControllersRef = useRef<Map<string, AbortController>>(activeCritiqueAbortControllers);
   const clearJobTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+
+  const resetEditingState = () => {
+    editingRef.current = false;
+    setEditing(false);
+  };
+
+  useEffect(() => {
+    editingRef.current = editing;
+  }, [editing]);
 
   useEffect(() => {
     // Re-arm on mount because React.StrictMode invokes cleanup once between initial checks.
@@ -75,27 +77,20 @@ export function usePhotoDetail() {
   }, []);
 
   useEffect(() => {
-    editingRef.current = false;
-    setEditing(false);
+    resetEditingState();
   }, [selectedPhotoId]);
 
   useEffect(() => {
     if (!photo) {
       lastSyncedPhotoIdRef.current = null;
-      editingRef.current = false;
-      setEditing(false);
+      resetEditingState();
       setCritique(null);
       return;
     }
 
-    const shouldSyncEdits = shouldSyncPhotoEditFields(
-      photo.id,
-      lastSyncedPhotoIdRef.current,
-      editingRef.current,
-    );
+    const shouldSyncEdits = shouldSyncPhotoEditFields(photo.id, lastSyncedPhotoIdRef.current, editingRef.current);
     if (lastSyncedPhotoIdRef.current !== photo.id) {
-      editingRef.current = false;
-      setEditing(false);
+      resetEditingState();
     }
     lastSyncedPhotoIdRef.current = photo.id;
     setCritique(photo.ai_analysis?.critique || null);
@@ -111,14 +106,8 @@ export function usePhotoDetail() {
       const action = resolveDetailKeyboardAction(
         { key: event.key, defaultPrevented: event.defaultPrevented, target: event.target as KeyboardTargetLike | null },
         {
-          selectedPhotoId,
-          isFullscreenOpen,
-          critiqueDocumentPhotoId,
-          isDownloadingModel,
-          hasOpenModalDialog: hasDomModalDialogOpen(),
-          editing,
-          activeTab,
-          queryClient,
+          selectedPhotoId, isFullscreenOpen, critiqueDocumentPhotoId, isDownloadingModel,
+          hasOpenModalDialog: hasDomModalDialogOpen(), editing, activeTab, queryClient,
         },
       );
       if (action.type === 'close') setSelectedPhotoId(null);
@@ -128,16 +117,11 @@ export function usePhotoDetail() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [selectedPhotoId, setSelectedPhotoId, editing, queryClient]);
 
-  const getSelectedId = () => useAppStore.getState().selectedPhotoId;
   const isHookMounted = () => isMountedRef.current;
-  const invalidateCritiqueQueries = (targetId: string) => {
+  const invalidateCritiqueQueries = useCallback((targetId: string) => {
     queryClient.invalidateQueries({ queryKey: ['critiques'] });
     queryClient.invalidateQueries({ queryKey: ['photoDetail', targetId] });
-  };
-  const setErrorForPhoto = (targetId: string, errorMessage: string) =>
-    setCritiqueErrors((prev) => setCritiqueError(prev, targetId, errorMessage));
-  const clearErrorForPhoto = (targetId: string) =>
-    setCritiqueErrors((prev) => clearCritiqueError(prev, targetId));
+  }, [queryClient]);
 
   // Re-sync on sleep wake-up (visibility change, window focus, network online)
   useEffect(() => {
@@ -153,7 +137,7 @@ export function usePhotoDetail() {
         isMounted: isHookMounted,
         getSelectedPhotoId: getSelectedId,
         onCompleted: (targetId, critiqueText, isSelected) => {
-          clearErrorForPhoto(targetId);
+          clearCritiqueErrorForPhoto(targetId);
           if (isSelected) setCritique(critiqueText);
         },
         invalidateCritiqueQueries,
@@ -168,26 +152,43 @@ export function usePhotoDetail() {
       window.removeEventListener('online', handleWakeOrFocus);
       document.removeEventListener('visibilitychange', handleWakeOrFocus);
     };
-  }, [queryClient]);
+  }, [clearCritiqueErrorForPhoto, getSelectedId, invalidateCritiqueQueries]);
 
-  const handleSave = async () => {
-    if (!selectedPhotoId) return;
-    try {
-      await updateMetadataMutation.mutateAsync({ photoId: selectedPhotoId, caption: captionEdit, tags: tagsEdit });
-      setEditing(false);
-    } catch (error: unknown) {
-      console.error("Failed to save metadata:", error);
-    }
-  };
+  const handleSave = () =>
+    executePhotoMetadataSave({
+      targetId: getSelectedId(),
+      caption: captionEdit,
+      tags: tagsEdit,
+      saveMetadata: (payload) => updateMetadataMutation.mutateAsync(payload),
+      isMounted: isHookMounted,
+      getSelectedPhotoId: getSelectedId,
+      onStart: saveErrorState.clearError,
+      onSuccessActive: resetEditingState,
+      onError: saveErrorState.setError,
+    });
 
-  const handleReveal = async () => {
-    if (!photo) return;
-    try {
-      await invoke('reveal_in_finder', { path: photo.file_path });
-    } catch (error: unknown) {
-      console.error("Failed to reveal in finder", error);
-    }
-  };
+  const runPhotoAction = (
+    runAction: () => Promise<unknown>,
+    actionPrefix: string,
+    defaultErrorMessage: string,
+    logContext: string,
+  ) =>
+    executePhotoDetailAction({
+      targetId: photo?.id ?? null,
+      runAction,
+      actionPrefix,
+      defaultErrorMessage,
+      logContext,
+      isMounted: isHookMounted,
+      onStart: actionErrorState.clearError,
+      onError: actionErrorState.setError,
+    });
+
+  const handleReveal = () =>
+    runPhotoAction(
+      () => invoke('reveal_in_finder', { path: photo?.file_path ?? '' }),
+      'Finder 열기 실패', '파일 위치를 열 수 없습니다.', 'Failed to reveal in finder',
+    );
 
   const handleRequestCritique = () =>
     executeCritiqueRequest({
@@ -206,8 +207,8 @@ export function usePhotoDetail() {
       setActiveCritiqueJob: (job) => useAppStore.getState().setActiveCritiqueJob(job),
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       onSetActiveCritiqueText: setCritique,
-      onSetError: setErrorForPhoto,
-      onClearError: clearErrorForPhoto,
+      onSetError: critiqueErrorState.setError,
+      onClearError: clearCritiqueErrorForPhoto,
       invalidateCritiqueQueries,
     });
 
@@ -221,7 +222,7 @@ export function usePhotoDetail() {
       removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       clearActiveCritiqueJob: () => useAppStore.getState().setActiveCritiqueJob(null),
-      onClearError: clearErrorForPhoto,
+      onClearError: clearCritiqueErrorForPhoto,
       invalidateCritiqueQueries,
     });
 
@@ -232,19 +233,9 @@ export function usePhotoDetail() {
       isMounted: isHookMounted,
       getSelectedPhotoId: getSelectedId,
       deleteCritique: (targetId) => api.deleteCritique(targetId),
-      onClearError: clearErrorForPhoto,
+      onClearError: clearCritiqueErrorForPhoto,
       onClearActiveCritiqueText: () => setCritique(null),
     });
-
-  const dismissCritiqueError = () => {
-    const activeId = getSelectedId();
-    if (activeId) clearErrorForPhoto(activeId);
-  };
-
-  const dismissReindexError = () => {
-    const activeId = getSelectedId();
-    if (activeId) setReindexingErrors((prev) => clearPhotoReindexError(prev, activeId));
-  };
 
   const handleReindex = () =>
     executePhotoReindex({
@@ -257,27 +248,23 @@ export function usePhotoDetail() {
       isMounted: isHookMounted,
       onStart: (targetId) => {
         setReindexingPhotoIds((prev) => addReindexingPhotoId(prev, targetId));
-        setReindexingErrors((prev) => clearPhotoReindexError(prev, targetId));
+        reindexErrorState.clearError(targetId);
       },
       onSuccessActive: (updatedPhoto) => {
-        editingRef.current = false;
-        setEditing(false);
+        resetEditingState();
         setCaptionEdit(updatedPhoto.ai_analysis?.caption || '');
         setTagsEdit(updatedPhoto.ai_analysis?.tags ? [...updatedPhoto.ai_analysis.tags] : []);
         setCritique(updatedPhoto.ai_analysis?.critique || null);
       },
-      onError: (targetId, errorMessage) => setReindexingErrors((prev) => setPhotoReindexError(prev, targetId, errorMessage)),
+      onError: reindexErrorState.setError,
       onFinish: (targetId) => setReindexingPhotoIds((prev) => removeReindexingPhotoId(prev, targetId)),
     });
 
-  const handleToggleFavorite = async () => {
-    if (!photo) return;
-    try {
-      await toggleFavoriteMutation.mutateAsync(photo.id);
-    } catch (error: unknown) {
-      console.error("Failed to toggle favorite:", error);
-    }
-  };
+  const handleToggleFavorite = () =>
+    runPhotoAction(
+      () => toggleFavoriteMutation.mutateAsync(photo?.id ?? ''),
+      '즐겨찾기 변경 실패', '즐겨찾기 상태를 변경할 수 없습니다.', 'Failed to toggle favorite',
+    );
 
   const handleTagClick = (tag: string) => {
     setSearchQuery(tag);
@@ -292,9 +279,13 @@ export function usePhotoDetail() {
     captionEdit, setCaptionEdit,
     tagsEdit, setTagsEdit,
     saving: updateMetadataMutation.isPending,
-    critique, critiqueError, loadingCritique, reindexing, reindexingError,
+    saveError: saveErrorState.error, detailActionError: actionErrorState.error,
+    critique, critiqueError, loadingCritique, reindexing, reindexingError: reindexErrorState.error,
     handleSave, handleReveal, handleRequestCritique, handleCancelCritique,
-    handleDeleteCritique, dismissCritiqueError, handleReindex, dismissReindexError,
-    handleToggleFavorite, handleTagClick
+    handleDeleteCritique, dismissCritiqueError, handleReindex,
+    dismissReindexError: reindexErrorState.dismiss,
+    dismissSaveError: saveErrorState.dismiss,
+    dismissDetailActionError: actionErrorState.dismiss,
+    handleToggleFavorite, handleTagClick,
   };
 }

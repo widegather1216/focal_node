@@ -6,6 +6,7 @@ import { useAppStore } from '../store/useAppStore';
 import { PhotoExifView } from './detail/PhotoExifView';
 import { PhotoCritiqueView } from './detail/PhotoCritiqueView';
 import { PhotoAiAnalysisView } from './detail/PhotoAiAnalysisView';
+import { PhotoErrorAlert } from './detail/PhotoErrorAlert';
 import { LoadingSpinner } from './common/LoadingSpinner';
 import { formatPhotoColorSpace, formatPhotoResolution } from '../utils/photoDetailDisplay';
 
@@ -24,6 +25,8 @@ export function DetailPanel() {
     tagsEdit,
     setTagsEdit,
     saving,
+    saveError,
+    detailActionError,
     critique,
     critiqueError,
     loadingCritique,
@@ -37,6 +40,8 @@ export function DetailPanel() {
     dismissCritiqueError,
     handleReindex,
     dismissReindexError,
+    dismissSaveError,
+    dismissDetailActionError,
     handleToggleFavorite,
     handleTagClick
   } = usePhotoDetail();
@@ -170,6 +175,11 @@ export function DetailPanel() {
                     <span>유사한 무드 사진 찾기</span>
                   </button>
 
+                  {/* Detail Action Error */}
+                  {detailActionError && (
+                    <PhotoErrorAlert message={detailActionError} onDismiss={dismissDetailActionError} />
+                  )}
+
                   {/* File Info */}
                   <div style={{ marginBottom: '18px' }}>
                     <h4 style={{ margin: '0 0 6px 0', fontSize: '14px', fontWeight: 600, wordBreak: 'break-all' }}>{photo.file_name}</h4>
@@ -213,6 +223,7 @@ export function DetailPanel() {
                     editing={editing}
                     reindexing={reindexing}
                     reindexingError={reindexingError}
+                    saveError={saveError}
                     saving={saving}
                     captionEdit={captionEdit}
                     tagsEdit={tagsEdit}
@@ -222,6 +233,7 @@ export function DetailPanel() {
                     handleSave={handleSave}
                     handleReindex={handleReindex}
                     onDismissReindexError={dismissReindexError}
+                    onDismissSaveError={dismissSaveError}
                     handleTagClick={handleTagClick}
                   />
 
