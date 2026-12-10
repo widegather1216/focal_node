@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (5 Open REFACTOR Tickets)`
+- **검증 상태**: `🩹 Debugging (4 Open REFACTOR Tickets)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 4건`
 
 ---
 
@@ -83,20 +83,11 @@
   - **회귀 테스트 결과**: `venv/bin/pytest backend/tests` (`243 passed`, [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py#L215-L287) `6 passed` 포함) (`PASS`)
 
 ### [REFACTOR-04] `useAppStore.ts`↔`api.ts` 순환 의존성 해소, 무선택자 스토어 구독 정리·God Store(317줄) 분리 및 폴더 삭제 상태 일원화
-- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
-- **위치**: [`useAppStore.ts`](../../../src/store/useAppStore.ts#L1-L317), [`api.ts :: ApiClient.baseUrl`](../../../src/services/api.ts#L1-L66), [`App.tsx`](../../../src/App.tsx#L30-L36), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L39), [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts#L6), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts#L13), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L33-L38)
-- **위반 규칙**: 단방향 계층 의존성(`Store ➔ ApiClient`), 파일 300줄 상한 및 도메인 분리, Zustand 선택자 격리, Rule 4.3 (`fetchFolders` 묵인·중복 취소 경로)
-- **발견된 문제**:
-  - `useAppStore.ts`가 `api.ts`를 임포트하고 `api.ts:1`이 `useAppStore`를 역임포트하여 순환 의존이 발생했습니다.
-  - `useAppStore.ts`(317줄)가 5개 도메인 상태를 단일 스토어에 결합하고, 미사용 `isSearching`/`setIsSearching`/`setFolders` 잔재, 중복 `cancelActiveCritique`, `removeFolder` 직접 호출 시 `selectedFolder` 미초기화(`folderDeletion.ts`로 분산), `fetchFolders` 에러 UI 미노출이 존재합니다.
-  - `App.tsx`, `PhotoGallery.tsx`, `useAnalyticsQuery.ts`, `useFullscreenControls.ts`, `usePhotoDetail.ts`가 선택자 없는 `useAppStore()`로 전체 스토어를 구독하여 `indexingProgress` 갱신 시 불필요한 리렌더링을 유발합니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```ts
-  // api.ts: useAppStore 직접 임포트 제거 후 port provider 콜백(configureApiPortProvider) 주입
-  // 컴포넌트/훅: useAppStore((state) => state.activeTab) 등 원자적 선택자로 전환 (TC-UI-07 테스트 동기화 포함)
-  // useAppStore.ts: 도메인 슬라이스 분리(<=300줄), 미사용 필드 제거, removeFolder 내 selectedFolder 초기화 통합
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`api.ts :: configureApiPortProvider`](../../../src/services/api.ts#L50-L72), [`useAppStore.ts`](../../../src/store/useAppStore.ts#L1-L25), [`slices/types.ts`](../../../src/store/slices/types.ts), [`systemSlice.ts`](../../../src/store/slices/systemSlice.ts), [`indexingSlice.ts`](../../../src/store/slices/indexingSlice.ts), [`searchSlice.ts`](../../../src/store/slices/searchSlice.ts), [`selectionSlice.ts`](../../../src/store/slices/selectionSlice.ts), [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts), [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts), [`folderDeletion.ts :: applyFolderDeletionToStoreState`](../../../src/utils/folderDeletion.ts#L109-L120), [`critiqueRequestHelpers.ts :: executeCritiqueCancellation`](../../../src/utils/critiqueRequestHelpers.ts#L282-L304), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L77-L113), [`appStoreRefactor.test.mjs`](../../../tests/frontend/appStoreRefactor.test.mjs) 외 무선택자 구독 20개 컴포넌트/훅
+  - **원인 및 조치**: `api.ts`의 `useAppStore` 역임포트를 제거하고 `configureApiPortProvider` 콜백 주입으로 단방향 의존성을 확립함. 317줄 God Store를 6개 도메인 슬라이스(`systemSlice`·`indexingSlice`·`searchSlice`·`selectionSlice`·`critiqueSlice`·`folderSlice`)로 분리하고 미사용 `isSearching`/`setIsSearching`/`setFolders`를 제거함. `cancelActiveCritique`를 `executeCritiqueCancellation`으로 일원화하고 `applyFolderDeletionToStoreState`에 `selectedFolder` 초기화를 통합했으며 `fetchFolders` 에러를 `folderError` 상태로 `FolderList.tsx`에 노출함. `App.tsx`, `PhotoGallery.tsx`, `useAnalyticsQuery.ts`, `useFullscreenControls.ts`, `usePhotoDetail.ts` 등 `src/` 전역 무선택자 `useAppStore()` 호출부를 원자적/`useShallow` 선택자로 전환함(`usePhotoDetail.ts` 300줄 이하 유지 및 `TC-UI-07` 동기화).
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`105 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-05] 풀스크린·갤러리·상세 뷰어 런타임 결함 (`zenHintTimerRef` 누수, `PhotoCard` 메모 누락, `AnimatePresence` exit 무효화, `null × null`, `onWheel` passive)
 - **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)

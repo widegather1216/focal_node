@@ -45,8 +45,15 @@ flowchart TD
   - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
   - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoDetail`, `SearchFilters` 타입 정의
   - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadStatusResponse` 타입 정의
-  - `[기존]` [`api.ts`](../../../src/services/api.ts): 강타입 FastAPI HTTP 클라이언트
-  - `[기존]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): `activeTab`, `selectedPhotoId` 및 `applyAnalyticsDrilldown` 액션 추가
+  - `[기존]` [`api.ts`](../../../src/services/api.ts): 강타입 FastAPI HTTP 클라이언트 (`configureApiPortProvider` 역주입으로 순환 의존성 해소)
+  - `[기존]` [`useAppStore.ts`](../../../src/store/useAppStore.ts): 6개 도메인 슬라이스 결합 스토어 및 API 포트 프로바이더 바인딩 (`appStoreRefactor.test.mjs` 검증)
+  - `[신설]` [`slices/types.ts`](../../../src/store/slices/types.ts): `AppState` & `AppSliceCreator` 결합 스토어 타입 계약
+  - `[신설]` [`systemSlice.ts`](../../../src/store/slices/systemSlice.ts): 백엔드 포트/상태 및 AI 모델 다운로드 진행 슬라이스
+  - `[신설]` [`indexingSlice.ts`](../../../src/store/slices/indexingSlice.ts): 인덱싱 라이프사이클/진행률/run_id 에러 방어 슬라이스
+  - `[신설]` [`searchSlice.ts`](../../../src/store/slices/searchSlice.ts): 탭 라우팅, 검색어/EXIF 필터, 유사 검색 및 `applyAnalyticsDrilldown` 슬라이스
+  - `[신설]` [`selectionSlice.ts`](../../../src/store/slices/selectionSlice.ts): 사진/폴더 선택, 다중 선택 및 풀스크린 뷰어 상태 슬라이스
+  - `[신설]` [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts): 활성 비평 작업, 문서 모달 및 `executeCritiqueCancellation` 통합 취소 슬라이스
+  - `[신설]` [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts): 폴더 목록 조회(`folderError` 노출) 및 `applyFolderDeletionToStoreState` 통합 삭제 슬라이스
   - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 유틸리티
   - `[기존]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성(`type: 'active'` / `isActive()`)·관측(`getObserversCount()`) 우선 사진/비평 목록 및 인접 ID 탐색 유틸리티
   - `[기존]` [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts): `DetailPanel`/`FullscreenViewer` 키보드 가드(`CritiqueDocumentModal`·`ModelDownloadModal`·`aria-modal` 차단) 및 액션 결정 유틸리티
