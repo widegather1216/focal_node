@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-04` 해결 완료 · 잔여 Open `DEFECT` `4건`)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-05` 해결 완료 · 잔여 Open `DEFECT` `3건`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: `04_studio_ui_analytics` `2건` · `02_search_curation` `2건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-05~06 · 02_search_curation DEFECT-15~16)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-04` 해결 완료 (`PhotoRepository.get_gear_analytics` 조리개 `func.round(..., 2)` 집계·`0.0` 배제 및 `_apply_exif_filters` `f_number_min`/`f_number_max` 반올림 비교 일치화)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: `04_studio_ui_analytics` `1건` · `02_search_curation` `2건`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-06 · 02_search_curation DEFECT-15~16)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-05` 해결 완료 (`exact_gear_match` 기반 차트 드릴다운 카메라/렌즈 `==` 정확 일치 적용, 고아/`false` 수식어 정리 및 `SearchFilterMenu` 수동 편집 시 `ILIKE` 복원)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics DEFECT-05 디버깅해줘"` *(또는 `"02_search_curation DEFECT-15 디버깅해줘"`)*
+  > `"04_studio_ui_analytics DEFECT-06 디버깅해줘"` *(또는 `"02_search_curation DEFECT-15 디버깅해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `16/23 (70%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_sea... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `5/7 (71%)` | `2 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-04 (P1) 해결 완료 (get_g... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `6/7 (86%)` | `1 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-05 (P1) 해결 완료 (exact... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-05` (P1) 해결 완료 (`backend/app/schemas.py` `SearchFilter.exact_gear_match: bool = False` 추가·`_has_active_filters` 미트리거 유지 및 `photo_repository.py` `_apply_gear_model_filter`로 `exact_gear_match=True`일 때 `==` 정확 일치/`False`일 때 기존 `ilike` 보존; 프론트엔드 `src/types/photo.ts` `exact_gear_match?: boolean`, `searchFilters.ts` `FILTER_MODIFIER_KEYS` 고아/`false` 정리 및 배지 카운트 제외, `analyticsDrilldown.ts` `buildCameraDrilldownFilter`/`buildLensDrilldownFilter` `exact_gear_match: true` 반환 및 `SearchFilterMenu.tsx` 수동 입력 시 `exact_gear_match: undefined` 해제 연동; `test_api_search.py`·`analyticsDrilldown.test.mjs`·`searchFilters.test.mjs` 보강, `pytest` `240 passed`, `node --test` `93 passed`, `tsc && vite build` `PASS`, `src/` `any` `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-04` (P1) 해결 완료 (`backend/app/repositories/photo_repository.py` `get_gear_analytics()` `"apertures"` 집계 및 `_apply_exif_filters()` `f_number_min`/`f_number_max` 비교를 `func.round(models.ImageMetadata.f_number, 2)`로 통일해 `1.414`/`1.41` 단일 `"f/1.41"` 막대 병합·`"f/0.0"`(`0.001`) 배제·조리개 드릴다운 전수 매칭을 복구함; `test_api_analytics.py`·`test_api_search.py` 회귀 테스트 추가, `pytest` `239 passed`, `node --test` `91 passed`, `tsc && vite build` `PASS`).
 

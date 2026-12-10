@@ -12,7 +12,7 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `5/7 (71%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `6/7 (86%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,13 +48,12 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-04 (P1) 해결 완료 (get_gear_analytics 및 _apply_exif_filters 조리개 func.round(..., 2) 통일; pytest 239 passed · node --test 91 passed · tsc/build PASS)`
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-05 (P1) 해결 완료 (exact_gear_match 기반 차트 드릴다운 == 정확 일치 및 SearchFilterMenu 수동 편집 ILIKE 보존; pytest 240 passed · node --test 93 passed · tsc/build PASS · src/ any 0건)`
 - **최근 커밋 (`Recent Commits`)**:
   - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
   - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
   - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
 - **발견된 미해결 결함 (`04_studio_ui_analytics`, `🟡 OPEN`)**:
-  - `DEFECT-05` (P1): 차트 드릴다운 카메라/렌즈 `ILIKE '%...%'` 부분 문자열 매칭으로 인한 타 기종 혼입 (`iPhone 15` ➔ `iPhone 15 Pro`)
   - `DEFECT-06` (P1): `DetailPanel` `handleTagClick` 시 비-갤러리 탭에서 `activeTab = 'gallery'` 전환 누락
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 `DEFECT-05`부터 순차 해결 권장 (`"04_studio_ui_analytics DEFECT-05 디버깅해줘"`).
+  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 잔여 `DEFECT-06` 해결 권장 (`"04_studio_ui_analytics DEFECT-06 디버깅해줘"`).

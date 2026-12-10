@@ -45,8 +45,8 @@ interface AppState {
 ```
 
 ### 2.1. `[As-Is 기구현]` 차트 항목별 드릴다운 매핑 규격 (`applyAnalyticsDrilldown`)
-* **카메라 도넛 차트 클릭 (`GearDonutCharts.tsx`)**: `{ camera_model: entry.name }` 세팅 후 `activeTab = 'gallery'` 전환
-* **렌즈 도넛 차트 클릭 (`GearDonutCharts.tsx`)**: `{ lens_model: entry.name }` 세팅 후 `activeTab = 'gallery'` 전환
+* **카메라 도넛 차트 클릭 (`GearDonutCharts.tsx`)**: `{ camera_model: entry.name, exact_gear_match: true }` 세팅 후 `activeTab = 'gallery'` 전환 (`SearchFilterMenu` 수동 입력 변경 시 `exact_gear_match: undefined`로 해제해 부분 문자열 `ILIKE` 검색 보존)
+* **렌즈 도넛 차트 클릭 (`GearDonutCharts.tsx`)**: `{ lens_model: entry.name, exact_gear_match: true }` 세팅 후 `activeTab = 'gallery'` 전환 (`SearchFilterMenu` 수동 입력 변경 시 `exact_gear_match: undefined`로 해제해 부분 문자열 `ILIKE` 검색 보존)
 * **초점거리 막대 차트 클릭 (`ExifBarCharts.tsx`)**: `entry.name`(예: `"35mm"`)에서 수치 `val = 35`를 파싱하여 `{ focal_length_min: val, focal_length_max: val, use_35mm_equivalent: isEffective35mmMode }` 세팅 후 `activeTab = 'gallery'` 전환
 * **조리개 막대 차트 클릭 (`ExifBarCharts.tsx`)**: `entry.name`(예: `"f/1.4"`)에서 수치 `val = 1.4`를 파싱하여 `{ f_number_min: val, f_number_max: val }` 세팅 후 `activeTab = 'gallery'` 전환
 

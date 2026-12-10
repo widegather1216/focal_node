@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 2건)`
-- **인수 조건 통과율**: `5 / 7 (71%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (Active DEFECT: 1건)`
+- **인수 조건 통과율**: `6 / 7 (86%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -38,7 +38,7 @@
 | `TC-UI-01` | Happy | 가상 스크롤 갤러리 렌더링 (1,000장 목록 스크롤 시 DOM 노드 최소화 및 360px 캐시 바인딩) | `AC-01` | `PASS` | - |
 | `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
-| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `FAIL (DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) |
+| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `PASS (Fixed in DEFECT-03, DEFECT-04, DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) · [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) |
 | `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
 | `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `PASS (Fixed in DEFECT-02)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
 | `TC-UI-07` | Boundary | `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `gallery` 탭 자동 전환 | `AC-01` | `FAIL (DEFECT-06)` | `deep-bug-hunter` 발굴 |
@@ -65,10 +65,11 @@
 
 ### [DEFECT-05] 차트 드릴다운 카메라/렌즈 필터의 `ILIKE '%...%'` 무조건 부분 문자열 매칭으로 인한 타 기종 혼입
 - **심각도**: 🟠 P1 High (`Analytics-to-Search Semantic Seam`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`photo_repository.py :: PhotoRepository._apply_exif_filters`](../../../backend/app/repositories/photo_repository.py#L206-L214), [`analyticsDrilldown.ts :: buildCameraDrilldownFilter`](../../../src/utils/analyticsDrilldown.ts#L53-L70)
-- **원인 및 재현 증거**: `get_gear_analytics()`는 `camera_model`/`lens_model`을 정확 일치 `GROUP BY`로 분리 집계하지만, 드릴다운이 사용하는 `_apply_exif_filters`는 항상 `ilike(f"%{escaped}%")` 부분 일치를 수행해 `"iPhone 15"` 클릭 시 `"iPhone 15 Pro"`까지 함께 반환됨 (`CAMERAS: [{'name': 'iPhone 15', 'count': 1}, {'name': 'iPhone 15 Pro', 'count': 1}]`, `CAM_IPHONE15: ['p1', 'p2']` 실증).
-- **최소 수정 설계**: `SearchFilter`에 드릴다운용 정확 일치 플래그(예: `exact_gear_match: bool = False`)를 추가해 차트 클릭 시 `==` 비교를 적용하고 수동 텍스트 필터의 `ILIKE`는 유지.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/추가 파일**: [`schemas.py :: SearchFilter.exact_gear_match`](../../../backend/app/schemas.py#L98-L111), [`photo_repository.py :: PhotoRepository._apply_gear_model_filter`](../../../backend/app/repositories/photo_repository.py#L202-L222), [`photo.ts :: SearchFilters`](../../../src/types/photo.ts#L1-L15), [`searchFilters.ts :: sanitizeSearchFilters / countActiveSearchFilters`](../../../src/utils/searchFilters.ts#L5-L139), [`analyticsDrilldown.ts :: buildCameraDrilldownFilter / buildLensDrilldownFilter`](../../../src/utils/analyticsDrilldown.ts#L54-L71), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L120-L140), [`test_api_search.py :: test_tc_ui_04_search_gear_supports_exact_match_and_preserves_default_ilike`](../../../backend/tests/test_api_search.py#L1199-L1266), [`analyticsDrilldown.test.mjs :: TC-UI-04.10`](../../../tests/frontend/analyticsDrilldown.test.mjs#L273-L296), [`searchFilters.test.mjs :: TC-UI-04.10`](../../../tests/frontend/searchFilters.test.mjs#L216-L278)
+  - **원인 및 조치**: `get_gear_analytics()`는 `camera_model`/`lens_model`을 정확 일치 `GROUP BY`로 분리 집계하지만 `_apply_exif_filters`가 항상 `ilike(f"%{escaped}%")` 부분 일치를 수행해 `"iPhone 15"` 드릴다운 시 `"iPhone 15 Pro"` 등이 함께 혼입되던 문제를 교정함. 백엔드 `SearchFilter`에 `exact_gear_match: bool = False`를 추가(`_has_active_filters` 미트리거)하고 `_apply_gear_model_filter`가 `exact_gear_match=True`일 때 `==` 정확 일치, `False`일 때 기존 `ilike`를 적용하도록 분기함. 프론트엔드는 `SearchFilters.exact_gear_match` 추가, `FILTER_MODIFIER_KEYS` 기반 `sanitizeSearchFilters` 고아/`false` 정리 및 `countActiveSearchFilters` 배지 카운트 제외, `buildCameraDrilldownFilter`/`buildLensDrilldownFilter` `exact_gear_match: true` 부여, `SearchFilterMenu.tsx` 수동 입력 변경 시 `exact_gear_match: undefined` 해제를 연동함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`), `node --test tests/frontend/*.test.mjs` (`93 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
 
 ### [DEFECT-06] `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `activeTab = 'gallery'` 전환 누락
 - **심각도**: 🟠 P1 High (`State Transition Incompleteness`)
