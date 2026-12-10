@@ -7,6 +7,13 @@ const FILTER_MODIFIER_KEYS = new Set<string>([
   'exact_gear_match',
 ]);
 
+const NON_NEGATIVE_FLOAT_FILTER_FIELDS = [
+  'f_number_min',
+  'f_number_max',
+  'focal_length_min',
+  'focal_length_max',
+] as const;
+
 function isActiveFilterValue(filterValue: unknown): boolean {
   if (filterValue === undefined || filterValue === null) {
     return false;
@@ -41,6 +48,21 @@ export function parseNumericFilterInput(rawInput: string): number | undefined {
   }
   const parsed = Number(trimmed);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+export function clampNonNegativeFloat(rawValue: number): number | undefined {
+  if (!Number.isFinite(rawValue)) {
+    return undefined;
+  }
+  return rawValue < 0 ? 0 : rawValue;
+}
+
+export function parseNonNegativeNumericFilterInput(rawInput: string): number | undefined {
+  const parsed = parseNumericFilterInput(rawInput);
+  if (parsed === undefined) {
+    return undefined;
+  }
+  return clampNonNegativeFloat(parsed);
 }
 
 export function parseIsoFilterInput(rawInput: string): number | undefined {
@@ -88,6 +110,26 @@ function normalizeIsoFilterRange(filters: SearchFilters): SearchFilters {
   return normalized;
 }
 
+function normalizeNonNegativeFloatFilters(filters: SearchFilters): SearchFilters {
+  let updatedFilters: SearchFilters | null = null;
+  for (const field of NON_NEGATIVE_FLOAT_FILTER_FIELDS) {
+    const rawValue = filters[field];
+    if (rawValue === undefined) {
+      continue;
+    }
+    const clamped = clampNonNegativeFloat(rawValue);
+    if (clamped !== rawValue) {
+      updatedFilters ??= { ...filters };
+      if (clamped === undefined) {
+        delete updatedFilters[field];
+      } else {
+        updatedFilters[field] = clamped;
+      }
+    }
+  }
+  return updatedFilters ?? filters;
+}
+
 export function sanitizeSearchFilters(
   filters: SearchFilters | null | undefined,
 ): SearchFilters {
@@ -111,7 +153,7 @@ export function sanitizeSearchFilters(
   ) {
     delete activeFilters.exact_gear_match;
   }
-  return normalizeIsoFilterRange(activeFilters);
+  return normalizeNonNegativeFloatFilters(normalizeIsoFilterRange(activeFilters));
 }
 
 export function toggleFavoriteFilter(

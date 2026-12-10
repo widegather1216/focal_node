@@ -30,9 +30,13 @@ if getattr(sys, 'frozen', False):
             break
 
 from contextlib import asynccontextmanager
+import math
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 # Import DB configurations and SQLAlchemy ORM models
 from database import run_migrations
@@ -57,6 +61,28 @@ async def lifespan(app: FastAPI):
     yield
 
 app = FastAPI(title="Focal Node Backend API", lifespan=lifespan)
+
+
+def _encode_validation_float(value: float) -> float | str:
+    if math.isfinite(value):
+        return value
+    return str(value)
+
+
+@app.exception_handler(RequestValidationError)
+async def request_validation_exception_handler(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    # Starlette JSONResponse rejects NaN/Infinity floats inside Pydantic error `input` payloads.
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": jsonable_encoder(
+                exc.errors(),
+                custom_encoder={float: _encode_validation_float},
+            )
+        },
+    )
 
 # CORS configurations
 origins = [

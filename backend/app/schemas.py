@@ -102,10 +102,10 @@ class SearchFilter(BaseModel):
     exact_gear_match: bool = False
     iso_min: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
     iso_max: Optional[int] = Field(default=None, ge=0, le=MAX_SQLITE_INT32)
-    f_number_min: Optional[float] = None
-    f_number_max: Optional[float] = None
-    focal_length_min: Optional[float] = None
-    focal_length_max: Optional[float] = None
+    f_number_min: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    f_number_max: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    focal_length_min: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    focal_length_max: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     use_35mm_equivalent: bool = True
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None

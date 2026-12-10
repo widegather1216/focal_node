@@ -7,6 +7,7 @@ import {
   countActiveSearchFilters,
   hasActiveSearchFilters,
   parseIsoFilterInput,
+  parseNonNegativeNumericFilterInput,
   parseNumericFilterInput,
   sanitizeSearchFilters,
   toggleFavoriteFilter,
@@ -151,7 +152,7 @@ test('TC-SRC-21.3: SearchFilterMenu and FilterRangeInput wire integer ISO input 
   const rangeInputSource = readFileSync(new URL('../../src/components/filter/FilterRangeInput.tsx', import.meta.url), 'utf8');
 
   assert.equal(menuSource.includes('parseIsoFilterInput'), true);
-  assert.equal(menuSource.includes('parseNumericFilterInput'), true);
+  assert.equal(menuSource.includes('parseNonNegativeNumericFilterInput'), true);
   assert.equal(menuSource.includes('MAX_ISO_FILTER_VALUE'), true);
   assert.equal(rangeInputSource.includes('min?: number'), true);
   assert.equal(rangeInputSource.includes('max?: number'), true);
@@ -275,5 +276,63 @@ test('TC-UI-04.10 (DEFECT-05): exact_gear_match acts as gear modifier, strips or
   );
   assert.equal(countActiveSearchFilters({ exact_gear_match: true }), 0);
   assert.equal(hasActiveSearchFilters({ exact_gear_match: true }), false);
+});
+
+test('TC-SRC-23.1: parseNonNegativeNumericFilterInput preserves decimals >= 0 and clamps negative inputs to 0', () => {
+  assert.equal(parseNonNegativeNumericFilterInput(''), undefined);
+  assert.equal(parseNonNegativeNumericFilterInput('   '), undefined);
+  assert.equal(parseNonNegativeNumericFilterInput('abc'), undefined);
+  assert.equal(parseNonNegativeNumericFilterInput('1e400'), undefined);
+  assert.equal(parseNonNegativeNumericFilterInput('0'), 0);
+  assert.equal(parseNonNegativeNumericFilterInput('1.4'), 1.4);
+  assert.equal(parseNonNegativeNumericFilterInput('35.5'), 35.5);
+  assert.equal(parseNonNegativeNumericFilterInput('-1.4'), 0);
+  assert.equal(parseNonNegativeNumericFilterInput('-35'), 0);
+});
+
+test('TC-SRC-23.2: sanitizeSearchFilters clamps negative aperture and focal length floats to 0 while stripping non-finite values', () => {
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      f_number_min: -1.4,
+      f_number_max: 2.8,
+      focal_length_min: -35,
+      focal_length_max: 85.5,
+    }),
+    {
+      f_number_min: 0,
+      f_number_max: 2.8,
+      focal_length_min: 0,
+      focal_length_max: 85.5,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      f_number_min: Number.NaN,
+      f_number_max: Number.POSITIVE_INFINITY,
+      focal_length_min: Number.NEGATIVE_INFINITY,
+      focal_length_max: -0.5,
+      use_35mm_equivalent: true,
+    }),
+    {
+      focal_length_max: 0,
+      use_35mm_equivalent: true,
+    },
+  );
+});
+
+test('TC-SRC-23.3: SearchFilterMenu wires min={0} and parseNonNegativeNumericFilterInput to aperture and focal length inputs', () => {
+  const menuSource = readFileSync(new URL('../../src/components/SearchFilterMenu.tsx', import.meta.url), 'utf8');
+
+  assert.equal(menuSource.includes('parseNonNegativeNumericFilterInput'), true);
+  assert.equal(menuSource.includes('parseNumericFilterInput('), false);
+  assert.match(
+    menuSource,
+    /label="조리개 \(ƒ\/\)"[\s\S]*?min=\{0\}[\s\S]*?parseNonNegativeNumericFilterInput/,
+  );
+  assert.match(
+    menuSource,
+    /label="화각 \(mm\)"[\s\S]*?min=\{0\}[\s\S]*?parseNonNegativeNumericFilterInput/,
+  );
 });
 

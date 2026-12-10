@@ -1266,6 +1266,97 @@ def test_tc_ui_04_search_gear_supports_exact_match_and_preserves_default_ilike(
     assert {item["id"] for item in exact_lens_resp.json()} == {"cam_iphone15"}
 
 
+def test_tc_src_23_rejects_non_finite_and_negative_float_search_filters(
+    client, db_session, monkeypatch
+):
+    _seed_photo(
+        db_session,
+        photo_id="float_filter_photo",
+        file_name="float_filter.jpg",
+        caption="Portrait daylight",
+        tags_json='["portrait"]',
+    )
+    collection = _build_mock_chroma_collection(
+        count_val=1, embeddings=[[0.2] * 768], query_ids=["float_filter_photo"]
+    )
+    monkeypatch.setattr(
+        "repositories.vector_repository.get_chroma_collection", lambda: collection
+    )
 
+    float_fields = (
+        "f_number_min",
+        "f_number_max",
+        "focal_length_min",
+        "focal_length_max",
+    )
+    for field_name in float_fields:
+        for raw_token in ("NaN", "Infinity", "-Infinity"):
+            raw_body = f'{{"filters": {{"{field_name}": {raw_token}}}, "limit": 10, "offset": 0}}'
+            resp = client.post(
+                "/api/search",
+                content=raw_body,
+                headers={"Content-Type": "application/json"},
+            )
+            assert resp.status_code == 422, (
+                f"Expected 422 for POST /api/search {field_name}={raw_token}, got {resp.status_code}"
+            )
+            assert isinstance(resp.json()["detail"], list)
 
+            similar_body = (
+                f'{{"photo_id": "float_filter_photo", "filters": {{"{field_name}": {raw_token}}}, '
+                f'"limit": 10, "offset": 0}}'
+            )
+            similar_resp = client.post(
+                "/api/search/similar",
+                content=similar_body,
+                headers={"Content-Type": "application/json"},
+            )
+            assert similar_resp.status_code == 422, (
+                f"Expected 422 for POST /api/search/similar {field_name}={raw_token}, got {similar_resp.status_code}"
+            )
+            assert isinstance(similar_resp.json()["detail"], list)
+
+    negative_payloads = [
+        {"filters": {"f_number_min": -1.4}},
+        {"filters": {"f_number_max": -0.1}},
+        {"filters": {"focal_length_min": -35}},
+        {"filters": {"focal_length_max": -24.5}},
+    ]
+    for payload in negative_payloads:
+        resp = client.post("/api/search", json=payload)
+        assert resp.status_code == 422, (
+            f"Expected 422 for POST /api/search {payload}, got {resp.status_code}"
+        )
+
+    valid_zero_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {
+                "f_number_min": 0,
+                "f_number_max": 4.0,
+                "focal_length_min": 0,
+                "focal_length_max": 85.5,
+            },
+            "limit": 10,
+            "offset": 0,
+        },
+    )
+    assert valid_zero_resp.status_code == 200
+    assert [item["id"] for item in valid_zero_resp.json()] == ["float_filter_photo"]
+
+    valid_positive_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {
+                "f_number_min": 1.4,
+                "f_number_max": 2.8,
+                "focal_length_min": 35.5,
+                "focal_length_max": 50.0,
+            },
+            "limit": 10,
+            "offset": 0,
+        },
+    )
+    assert valid_positive_resp.status_code == 200
+    assert [item["id"] for item in valid_positive_resp.json()] == ["float_filter_photo"]
 

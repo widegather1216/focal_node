@@ -5,7 +5,7 @@ import {
   MAX_ISO_FILTER_VALUE,
   countActiveSearchFilters,
   parseIsoFilterInput,
-  parseNumericFilterInput,
+  parseNonNegativeNumericFilterInput,
   sanitizeSearchFilters,
 } from '../utils/searchFilters';
 import { SlidersHorizontal, X } from 'lucide-react';
@@ -154,16 +154,18 @@ export function SearchFilterMenu() {
               label="조리개 (ƒ/)"
               minValue={localFilters.f_number_min ?? ''}
               maxValue={localFilters.f_number_max ?? ''}
-              onMinChange={val => setLocalFilters({...localFilters, f_number_min: parseNumericFilterInput(val)})}
-              onMaxChange={val => setLocalFilters({...localFilters, f_number_max: parseNumericFilterInput(val)})}
+              min={0}
+              onMinChange={val => setLocalFilters({...localFilters, f_number_min: parseNonNegativeNumericFilterInput(val)})}
+              onMaxChange={val => setLocalFilters({...localFilters, f_number_max: parseNonNegativeNumericFilterInput(val)})}
             />
 
             <FilterRangeInput
               label="화각 (mm)"
               minValue={localFilters.focal_length_min ?? ''}
               maxValue={localFilters.focal_length_max ?? ''}
-              onMinChange={val => setLocalFilters({...localFilters, focal_length_min: parseNumericFilterInput(val)})}
-              onMaxChange={val => setLocalFilters({...localFilters, focal_length_max: parseNumericFilterInput(val)})}
+              min={0}
+              onMinChange={val => setLocalFilters({...localFilters, focal_length_min: parseNonNegativeNumericFilterInput(val)})}
+              onMaxChange={val => setLocalFilters({...localFilters, focal_length_max: parseNonNegativeNumericFilterInput(val)})}
             />
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
