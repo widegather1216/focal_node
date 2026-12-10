@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `deep-bug-hunter` — `04_studio_ui_analytics` ↔ `02_search_curation` 3-Lens 수직 종단 헌팅 완료 · 신규 미해결 결함 `6건` 등록)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-03` 해결 완료 · 잔여 Open `DEFECT` `5건`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: `04_studio_ui_analytics` `4건` · `02_search_curation` `2건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-03~06 · 02_search_curation DEFECT-15~16)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ↔ [`02_search_curation`](./features/02_search_curation/README.md) 3-Lens 수직 종단 딥버그 헌팅 완료 (`selectedFolder` 미초기화 `DEFECT-03`, 조리개 반올림/일치 필터 0건 `DEFECT-04`, 카메라/렌즈 `ILIKE` 과잉 매칭 `DEFECT-05`, `handleTagClick` 탭 미전환 `DEFECT-06`, `similar:` 디바운스 부활 `DEFECT-15`, `SearchFilter` `NaN`/`Infinity`/음수 float 미검증 `DEFECT-16` 실증 등록)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: `04_studio_ui_analytics` `3건` · `02_search_curation` `2건`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics DEFECT-04~06 · 02_search_curation DEFECT-15~16)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-03` 해결 완료 (`selectedFolder`/`setSelectedFolder` `useAppStore` 승격, `App.tsx` 스토어 연동, `resolveAnalyticsDrilldownState` `selectedFolder: null` 초기화 및 `findSimilarPhotos` 스코프 유지 불변식 검증)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics DEFECT-03 디버깅해줘"` *(또는 `"02_search_curation DEFECT-15 디버깅해줘"`)*
+  > `"04_studio_ui_analytics DEFECT-04 디버깅해줘"` *(또는 `"02_search_curation DEFECT-15 디버깅해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🩹 Debugging | `[□□□□] 0/4` | `16/23 (70%)` | `2 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_sea... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `5/7 (71%)` | `4 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_sea... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `5/7 (71%)` | `3 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-03 (P1) 해결 완료 (useAp... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-03` (P1) 해결 완료 (`src/store/useAppStore.ts`에 `selectedFolder`/`setSelectedFolder`를 승격하고 `src/App.tsx` 로컬 `useState`를 제거해 스토어 기반으로 `Sidebar`·`PhotoGallery`를 연동했으며, `src/utils/analyticsDrilldown.ts` `AnalyticsDrilldownState`·`resolveAnalyticsDrilldownState`에 `selectedFolder: null`을 추가해 전역 통계 차트 드릴다운 시 기존 폴더 필터를 초기화함 — `findSimilarPhotos`는 `TC-SRC-11` 스코프 유지 불변식 보존; `TC-UI-04.9` 포함 `node --test` `91 passed`, `pytest` `237 passed`, `tsc && vite build` `PASS`, `src/` `any` `0건`).
 
 - **`[2026-12-10]` `[deep-bug-hunter]` [`04_studio_ui_analytics` · `02_search_curation`]**: 3-Lens 수직 종단 딥버그 헌팅 및 비파괴 마이크로 프로빙 완료 (`04_studio_ui_analytics` `DEFECT-03` `selectedFolder` 미초기화·`DEFECT-04` 조리개 반올림 0건/중복 막대·`DEFECT-05` 카메라/렌즈 `ILIKE` 과잉 매칭·`DEFECT-06` `handleTagClick` 탭 미전환 및 `02_search_curation` `DEFECT-15` `similar:` 디바운스 부활·`DEFECT-16` `SearchFilter` `NaN`/`Infinity`/음수 float 미검증 실증 등록; `recharts@3.10.0` `Pie`/`Legend` `itemSorter`·`Bar` 클릭 페이로드 정상 동작 확인).
 

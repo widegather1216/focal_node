@@ -12,7 +12,7 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `5/7 (71%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `5/7 (71%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,15 +48,14 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / deep-bug-hunter / 04_studio_ui_analytics ↔ 02_search_curation 3-Lens 수직 종단 헌팅 완료 (DEFECT-03~06 등록)`
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-03 (P1) 해결 완료 (useAppStore selectedFolder 승격 및 applyAnalyticsDrilldown 초기화; pytest 237 passed · node --test 91 passed · tsc/build PASS)`
 - **최근 커밋 (`Recent Commits`)**:
   - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
   - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
   - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
 - **발견된 미해결 결함 (`04_studio_ui_analytics`, `🟡 OPEN`)**:
-  - `DEFECT-03` (P1): `AnalyticsView` 전역 차트 드릴다운 시 `App.tsx` 로컬 `selectedFolder` 미초기화로 인한 교차 폴더 0건/부분 절삭 함정
   - `DEFECT-04` (P1): `_format_aperture_label` `round(value, 2)`와 `f_number_min == f_number_max` 불일치로 인한 조리개 드릴다운 0건 및 중복 막대
   - `DEFECT-05` (P1): 차트 드릴다운 카메라/렌즈 `ILIKE '%...%'` 부분 문자열 매칭으로 인한 타 기종 혼입 (`iPhone 15` ➔ `iPhone 15 Pro`)
   - `DEFECT-06` (P1): `DetailPanel` `handleTagClick` 시 비-갤러리 탭에서 `activeTab = 'gallery'` 전환 누락
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 `DEFECT-03`부터 순차 해결 권장 (`"04_studio_ui_analytics DEFECT-03 디버깅해줘"`).
+  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 `DEFECT-04`부터 순차 해결 권장 (`"04_studio_ui_analytics DEFECT-04 디버깅해줘"`).

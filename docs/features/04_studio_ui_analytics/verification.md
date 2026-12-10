@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 4건)`
+- **검증 상태**: `🩹 Debugging (Active DEFECT: 3건)`
 - **인수 조건 통과율**: `5 / 7 (71%)`
-- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -38,7 +38,7 @@
 | `TC-UI-01` | Happy | 가상 스크롤 갤러리 렌더링 (1,000장 목록 스크롤 시 DOM 노드 최소화 및 360px 캐시 바인딩) | `AC-01` | `PASS` | - |
 | `TC-UI-02` | Happy | 35mm 환산 통계 토글 (Insights 탭 35mm 토글 시 환산 화각 기준 막대 차트 즉시 갱신) | `AC-02` | `PASS` | - |
 | `TC-UI-03` | Boundary | 검색/폴더 0개 Empty State (`"일치하는 사진이 없습니다"` Empty State 노출) | `AC-01` | `PASS` | - |
-| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `FAIL (DEFECT-03, DEFECT-04, DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) |
+| `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `FAIL (DEFECT-04, DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) |
 | `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
 | `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `PASS (Fixed in DEFECT-02)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
 | `TC-UI-07` | Boundary | `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `gallery` 탭 자동 전환 | `AC-01` | `FAIL (DEFECT-06)` | `deep-bug-hunter` 발굴 |
@@ -49,10 +49,11 @@
 
 ### [DEFECT-03] `AnalyticsView` 전역 차트 드릴다운 시 `App.tsx` 로컬 `selectedFolder` 미초기화로 인한 교차 폴더 0건/부분 절삭 함정
 - **심각도**: 🟠 P1 High (`State Desynchronization / Silent Zero-Result`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`App.tsx`](../../../src/App.tsx#L25-L80), [`useAppStore.ts :: applyAnalyticsDrilldown`](../../../src/store/useAppStore.ts#L136-L141), [`analyticsDrilldown.ts :: resolveAnalyticsDrilldownState`](../../../src/utils/analyticsDrilldown.ts#L107-L120), [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx#L74-L89)
-- **원인 및 재현 증거**: 사이드바에서 특정 폴더(`"/Photos/TripA"`)를 선택한 채 `AnalyticsView`로 이동하면 `GET /api/analytics/stats`는 전체 보관함 통계를 렌더링하지만, 차트 클릭으로 `applyAnalyticsDrilldown`이 실행될 때 `App.tsx` 로컬 `useState`인 `selectedFolder`가 `null`로 초기화되지 않아 `PhotoGallery`가 `POST /api/search`에 `parent_dir: "/Photos/TripA"`를 함께 전송함 (`buildSearchRequestSpec('', drilldown.searchFilters, 50, 0, '/Photos/TripA')` 실증). 다른 폴더 사진에 대한 드릴다운 시 조용히 `0건`이 노출되며 `findSimilarPhotos`도 동일 경합을 가짐.
-- **최소 수정 설계**: `selectedFolder`를 `useAppStore`로 승격하거나 드릴다운·`findSimilarPhotos`·태그 검색 전환 시 `selectedFolder`를 `null`로 초기화.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`useAppStore.ts :: selectedFolder / applyAnalyticsDrilldown`](../../../src/store/useAppStore.ts#L85-L228), [`App.tsx :: App`](../../../src/App.tsx#L30-L81), [`analyticsDrilldown.ts :: resolveAnalyticsDrilldownState`](../../../src/utils/analyticsDrilldown.ts#L8-L122), [`analyticsDrilldown.test.mjs :: TC-UI-04.9`](../../../tests/frontend/analyticsDrilldown.test.mjs#L229-L266)
+  - **원인 및 조치**: `selectedFolder`가 `App.tsx` 로컬 `useState`로만 격리되어 있어 `AnalyticsView`에서 `applyAnalyticsDrilldown` 호출 시 `selectedFolder`가 `null`로 초기화되지 않고 `PhotoGallery`가 기존 폴더 `parent_dir` 조건을 유지하던 문제를 교정함. `selectedFolder`/`setSelectedFolder`를 `useAppStore`로 승격하고 `App.tsx`가 스토어를 구독해 `Sidebar`/`PhotoGallery`로 동일하게 전달(`FolderList.tsx`·`folderDeletion.ts` 호환 유지 및 미사용 `useState` 제거)하도록 수정했으며, `resolveAnalyticsDrilldownState` 반환 객체에 `selectedFolder: null`을 추가함(`findSimilarPhotos`는 `TC-SRC-11` 스코프 유지 불변식에 따라 `selectedFolder`를 초기화하지 않음).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`237 passed`), `node --test tests/frontend/*.test.mjs` (`91 passed`, `TC-UI-04.3`·`TC-UI-04.9` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
 
 ### [DEFECT-04] `_format_aperture_label` 반올림(`round(value, 2)`) 및 raw float `GROUP BY`와 정확 일치 필터(`f_number_min == f_number_max`) 불일치
 - **심각도**: 🟠 P1 High (`Round-Trip Precision Loss / Silent Zero-Result`)
