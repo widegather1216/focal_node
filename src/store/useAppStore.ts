@@ -8,6 +8,7 @@ import {
   activeCritiqueAbortControllers,
 } from '../utils/critiqueRequestHelpers';
 import { applyFolderDeletionToStoreState } from '../utils/folderDeletion';
+import { resolveAnalyticsDrilldownState } from '../utils/analyticsDrilldown';
 
 export type { SearchFilters };
 
@@ -42,6 +43,7 @@ interface AppState {
   setSearchFilters: (filters: SearchFilters) => void;
   clearSearchFilters: () => void;
   findSimilarPhotos: (photoId: string) => void;
+  applyAnalyticsDrilldown: (filterPatch: Partial<SearchFilters>) => void;
 
   isIndexing: boolean;
   indexingState: IndexingLifecycleState;
@@ -132,6 +134,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     searchFilters: {},
     activeTab: 'gallery',
     selectedPhotoId: null,
+  }),
+  applyAnalyticsDrilldown: (filterPatch) => set((state) => {
+    const nextState = resolveAnalyticsDrilldownState(filterPatch);
+    return nextState ?? state;
   }),
 
   isIndexing: false,

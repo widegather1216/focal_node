@@ -1,21 +1,62 @@
 import React from 'react';
-import { ResponsiveContainer, PieChart, Pie, Cell, Tooltip, Legend } from 'recharts';
+import {
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Tooltip,
+  Legend,
+  type PieSectorDataItem,
+  type LegendPayload,
+} from 'recharts';
 import { Camera, Focus } from 'lucide-react';
 import { ChartTooltipProps, GearStatItem } from '../../types/analytics';
+import type { SearchFilters } from '../../types/photo';
+import {
+  buildCameraDrilldownFilter,
+  buildLensDrilldownFilter,
+  extractChartEntryName,
+} from '../../utils/analyticsDrilldown';
 
 interface GearDonutChartsProps {
   cameras: GearStatItem[];
   lenses: GearStatItem[];
   colors: string[];
   customTooltip: React.ComponentType<ChartTooltipProps>;
+  onDrilldown: (filterPatch: Partial<SearchFilters>) => void;
 }
 
 export const GearDonutCharts: React.FC<GearDonutChartsProps> = ({
   cameras,
   lenses,
   colors,
-  customTooltip: CustomTooltip
+  customTooltip: CustomTooltip,
+  onDrilldown,
 }) => {
+  const triggerDrilldown = (
+    entry: PieSectorDataItem | LegendPayload,
+    items: readonly GearStatItem[],
+    index: number,
+    buildFilter: (name: string) => Partial<SearchFilters> | null,
+  ) => {
+    const label = extractChartEntryName(entry, items, index);
+    if (!label) {
+      return;
+    }
+    const filterPatch = buildFilter(label);
+    if (filterPatch) {
+      onDrilldown(filterPatch);
+    }
+  };
+
+  const handleCameraClick = (entry: PieSectorDataItem | LegendPayload, index: number) => {
+    triggerDrilldown(entry, cameras, index, buildCameraDrilldownFilter);
+  };
+
+  const handleLensClick = (entry: PieSectorDataItem | LegendPayload, index: number) => {
+    triggerDrilldown(entry, lenses, index, buildLensDrilldownFilter);
+  };
+
   return (
     <>
       {/* Camera Donut Chart */}
@@ -36,9 +77,15 @@ export const GearDonutCharts: React.FC<GearDonutChartsProps> = ({
                   outerRadius={85}
                   paddingAngle={4}
                   dataKey="count"
+                  style={{ cursor: 'pointer' }}
+                  onClick={handleCameraClick}
                 >
                   {cameras.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
+                    <Cell
+                      key={`cell-${index}`}
+                      fill={colors[index % colors.length]}
+                      style={{ cursor: 'pointer' }}
+                    />
                   ))}
                 </Pie>
                 <Tooltip content={<CustomTooltip />} />
@@ -46,8 +93,9 @@ export const GearDonutCharts: React.FC<GearDonutChartsProps> = ({
                   layout="horizontal"
                   verticalAlign="bottom"
                   align="center"
+                  onClick={handleCameraClick}
                   formatter={(value: string) => value.length > 18 ? `${value.substring(0, 18)}...` : value}
-                  wrapperStyle={{ fontSize: '11px', paddingTop: '16px', color: 'var(--text-secondary)' }}
+                  wrapperStyle={{ fontSize: '11px', paddingTop: '16px', color: 'var(--text-secondary)', cursor: 'pointer' }}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -77,9 +125,15 @@ export const GearDonutCharts: React.FC<GearDonutChartsProps> = ({
                   outerRadius={85}
                   paddingAngle={4}
                   dataKey="count"
+                  style={{ cursor: 'pointer' }}
+                  onClick={handleLensClick}
                 >
                   {lenses.map((_, index) => (
-                    <Cell key={`cell-${index}`} fill={colors[index % colors.length]} />
+                    <Cell
+                      key={`cell-${index}`}
+                      fill={colors[index % colors.length]}
+                      style={{ cursor: 'pointer' }}
+                    />
                   ))}
                 </Pie>
                 <Tooltip content={<CustomTooltip />} />
@@ -87,8 +141,9 @@ export const GearDonutCharts: React.FC<GearDonutChartsProps> = ({
                   layout="horizontal"
                   verticalAlign="bottom"
                   align="center"
+                  onClick={handleLensClick}
                   formatter={(value: string) => value.length > 18 ? `${value.substring(0, 18)}...` : value}
-                  wrapperStyle={{ fontSize: '11px', paddingTop: '16px', color: 'var(--text-secondary)' }}
+                  wrapperStyle={{ fontSize: '11px', paddingTop: '16px', color: 'var(--text-secondary)', cursor: 'pointer' }}
                 />
               </PieChart>
             </ResponsiveContainer>

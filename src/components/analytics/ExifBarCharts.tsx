@@ -1,23 +1,67 @@
 import React, { useState } from 'react';
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  type BarRectangleItem,
+} from 'recharts';
 import { Focus, Aperture } from 'lucide-react';
 import { ChartTooltipProps, GearStatItem } from '../../types/analytics';
+import type { SearchFilters } from '../../types/photo';
+import {
+  buildApertureDrilldownFilter,
+  buildFocalLengthDrilldownFilter,
+  extractChartEntryName,
+} from '../../utils/analyticsDrilldown';
 
 interface ExifBarChartsProps {
   focal_lengths: GearStatItem[];
   focal_lengths_35mm: GearStatItem[];
   apertures: GearStatItem[];
   customTooltip: React.ComponentType<ChartTooltipProps>;
+  onDrilldown: (filterPatch: Partial<SearchFilters>) => void;
 }
 
 export const ExifBarCharts: React.FC<ExifBarChartsProps> = ({
   focal_lengths,
   focal_lengths_35mm,
   apertures,
-  customTooltip: CustomTooltip
+  customTooltip: CustomTooltip,
+  onDrilldown,
 }) => {
   const [use35mmMode, setUse35mmMode] = useState(true);
-  const activeFocalLengths = (use35mmMode && focal_lengths_35mm?.length > 0) ? focal_lengths_35mm : focal_lengths;
+  const isEffective35mmMode = use35mmMode && focal_lengths_35mm.length > 0;
+  const activeFocalLengths = isEffective35mmMode ? focal_lengths_35mm : focal_lengths;
+
+  const triggerBarDrilldown = (
+    entry: BarRectangleItem,
+    items: readonly GearStatItem[],
+    index: number,
+    buildFilter: (label: string) => Partial<SearchFilters> | null,
+  ) => {
+    const label = extractChartEntryName(entry, items, index);
+    if (!label) {
+      return;
+    }
+    const filterPatch = buildFilter(label);
+    if (filterPatch) {
+      onDrilldown(filterPatch);
+    }
+  };
+
+  const handleFocalLengthClick = (entry: BarRectangleItem, index: number) => {
+    triggerBarDrilldown(entry, activeFocalLengths, index, (label) =>
+      buildFocalLengthDrilldownFilter(label, isEffective35mmMode),
+    );
+  };
+
+  const handleApertureClick = (entry: BarRectangleItem, index: number) => {
+    triggerBarDrilldown(entry, apertures, index, buildApertureDrilldownFilter);
+  };
 
   return (
     <>
@@ -71,7 +115,13 @@ export const ExifBarCharts: React.FC<ExifBarChartsProps> = ({
                 <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
                 <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} />
                 <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="count" fill="var(--accent-focal)" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="count"
+                  fill="var(--accent-focal)"
+                  radius={[4, 4, 0, 0]}
+                  cursor="pointer"
+                  onClick={handleFocalLengthClick}
+                />
               </BarChart>
             </ResponsiveContainer>
           ) : (
@@ -96,7 +146,13 @@ export const ExifBarCharts: React.FC<ExifBarChartsProps> = ({
                 <XAxis dataKey="name" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
                 <YAxis stroke="var(--text-muted)" fontSize={11} tickLine={false} />
                 <Tooltip content={<CustomTooltip />} />
-                <Bar dataKey="count" fill="var(--text-secondary)" radius={[4, 4, 0, 0]} />
+                <Bar
+                  dataKey="count"
+                  fill="var(--text-secondary)"
+                  radius={[4, 4, 0, 0]}
+                  cursor="pointer"
+                  onClick={handleApertureClick}
+                />
               </BarChart>
             </ResponsiveContainer>
           ) : (

@@ -1,5 +1,6 @@
 import { BarChart3 } from 'lucide-react';
 import { useAnalyticsQuery } from '../hooks/useAnalyticsQuery';
+import { useAppStore } from '../store/useAppStore';
 import { ChartTooltipProps } from '../types/analytics';
 import { LoadingSpinner } from './common/LoadingSpinner';
 import { AnalyticsKpiGrid } from './analytics/AnalyticsKpiGrid';
@@ -31,6 +32,9 @@ const CustomTooltip = ({ active, payload, label }: ChartTooltipProps) => {
           <span className="font-mono" style={{ fontSize: '13px', fontWeight: 700 }}>{item.value}</span>
           <span style={{ color: 'var(--text-muted)' }}>장의 사진</span>
         </div>
+        <div style={{ marginTop: '4px', fontSize: '10px', color: 'var(--text-muted)' }}>
+          클릭하여 갤러리에서 보기
+        </div>
       </div>
     );
   }
@@ -39,6 +43,7 @@ const CustomTooltip = ({ active, payload, label }: ChartTooltipProps) => {
 
 export function AnalyticsView() {
   const { data: stats, isLoading, isError } = useAnalyticsQuery();
+  const applyAnalyticsDrilldown = useAppStore((state) => state.applyAnalyticsDrilldown);
 
   if (isLoading) {
     return <LoadingSpinner fullScreen message="장비 메타데이터 및 분석 통계를 집계하는 중입니다..." />;
@@ -82,12 +87,14 @@ export function AnalyticsView() {
           lenses={stats.lenses}
           colors={MONOCHROME_ACCENT_COLORS}
           customTooltip={CustomTooltip}
+          onDrilldown={applyAnalyticsDrilldown}
         />
         <ExifBarCharts
           focal_lengths={stats.focal_lengths}
           focal_lengths_35mm={stats.focal_lengths_35mm}
           apertures={stats.apertures}
           customTooltip={CustomTooltip}
+          onDrilldown={applyAnalyticsDrilldown}
         />
       </div>
     </div>
