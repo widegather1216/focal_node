@@ -23,6 +23,14 @@ def normalize_date_filter_bound(raw_value: Any, *, end_of_day: bool) -> Any:
             return datetime.combine(date.fromisoformat(stripped), boundary_time)
     return raw_value
 
+class PhotoListMetadata(BaseModel):
+    f_number: Optional[float] = None
+    shutter_speed: Optional[str] = None
+    iso: Optional[int] = None
+    focal_length: Optional[float] = None
+    focal_length_35mm: Optional[float] = None
+
+
 class PhotoListResponse(BaseModel):
     id: str
     file_name: str
@@ -32,6 +40,7 @@ class PhotoListResponse(BaseModel):
     camera_model: Optional[str] = None
     width: Optional[int] = None
     height: Optional[int] = None
+    metadata: Optional[PhotoListMetadata] = None
 
 class PhotoMetadataSchema(BaseModel):
     width: Optional[int] = None

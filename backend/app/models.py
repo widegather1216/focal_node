@@ -39,25 +39,30 @@ class Image(Base):
     ai_analysis_rel = relationship("AIAnalysis", back_populates="image", uselist=False, cascade="all, delete-orphan")
 
     def to_list_response_dict(self):
-        capture_date_str = None
-        camera_model_str = None
-        width_val = None
-        height_val = None
-        if self.metadata_rel:
-            capture_date_str = self.metadata_rel.capture_date.isoformat() if self.metadata_rel.capture_date else None
-            camera_model_str = self.metadata_rel.camera_model
-            width_val = self.metadata_rel.width
-            height_val = self.metadata_rel.height
-            
+        image_metadata = self.metadata_rel
+        capture_date_str = image_metadata.capture_date.isoformat() if image_metadata and image_metadata.capture_date else None
+        lightweight_metadata = (
+            {
+                "f_number": image_metadata.f_number,
+                "shutter_speed": image_metadata.shutter_speed,
+                "iso": image_metadata.iso,
+                "focal_length": image_metadata.focal_length,
+                "focal_length_35mm": image_metadata.focal_length_35mm,
+            }
+            if image_metadata
+            else None
+        )
+
         return {
             "id": self.id,
             "file_name": self.file_name,
             "file_path": self.file_path,
             "is_favorite": self.is_favorite,
             "capture_date": capture_date_str,
-            "camera_model": camera_model_str,
-            "width": width_val,
-            "height": height_val
+            "camera_model": image_metadata.camera_model if image_metadata else None,
+            "width": image_metadata.width if image_metadata else None,
+            "height": image_metadata.height if image_metadata else None,
+            "metadata": lightweight_metadata,
         }
 
     def to_detail_dict(self):
