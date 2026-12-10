@@ -105,6 +105,38 @@ export interface CritiqueItem {
 
 ---
 
-## 🔮 5. [To-Be] 신규 개발 예정 명세
+## 🔮 5. [To-Be] 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 명세 (ADR-06)
 
-(현재 예정된 추가 변경사항 없음 — 전 계층 Step 1~4 구현 완료)
+### 5.1. API 상태 응답 & 프론트엔드 타입 확장 (`schemas.py::CritiqueStatusResponse`, `src/types/critique.ts::CritiqueStatus`)
+기존 `step`, `total_steps`, `message`, `progress`, `status` 계약은 100% 유지하며, 아래 `Optional` 텔레메트리 필드를 추가합니다(미전달/DB 폴백 시 `None`/`undefined`로 하위 호환).
+* `sub_phase`: `Optional[CritiqueSubPhase]` (`"loading_model" | "vision_encode" | "scoring" | "prefill" | "generating" | "saving"`)
+* `model_name`: `Optional[str] = None` (`"UniPercept 14B"` | `"Gemma 4 12B"` — UI 표시명 기준, 내부 식별자는 `unipercept`/`gemma4` 유지)
+* `loaded_items`: `Optional[int] = None` (가중치 적재 완료 텐서 수 또는 VR 채점 완료 수)
+* `total_items`: `Optional[int] = None` (전체 텐서 수 또는 VR 총 항목 수 `3`)
+* `generated_tokens`: `Optional[int] = None` (현재 생성 단계의 실제 누적 토큰 수)
+* `expected_tokens`: `Optional[int] = None` (로컬 EMA 보정 기준 예상 출력 토큰 수)
+* `tokens_per_sec`: `Optional[float] = None` (실시간 토큰 생성 속도, `tok/s`)
+* `prompt_tokens`: `Optional[int] = None` (입력 프롬프트 + 이미지 패치 토큰 수)
+* `prompt_tps`: `Optional[float] = None` (Prefill 처리 속도, `tok/s`)
+* `elapsed_sec`: `Optional[float] = None` (현재 비평 실행 누적 경과 시간, 초)
+* `live_scores`: `Optional[CritiqueLiveScores] = None` (TS `{ iaa?: number; iqa?: number; ista?: number; overall?: number }`)
+
+### 5.2. 백엔드 단계별 실측 계측, `vit_embeds` 1회 재사용 & 토큰 단위 즉시 중단
+1. **Step 1-A (`loading_model`, UniPercept 14B)**: `load_unipercept_components`에서 `transformers.utils.logging.set_tqdm_hook()` 컨텍스트 매니저로 실제 파라미터 텐서 적재량(`loaded_items / total_items`)을 `150~200ms` 쓰로틀링으로 보고합니다(`finally`에서 이전 훅 반드시 원복).
+2. **Step 1-B (`vision_encode`)**: `UniPerceptAdapter.generate_full_ensemble_critique`에서 `extract_feature(pixel_values)`를 1회만 실행하여 `vit_embeds`(약 24MB)를 VR 채점 3회(IAA/IQA/ISTA)와 VQA 1회에 공유하고, `finally`에서 `del vit_embeds` 및 `clear_mps_cache`로 즉시 해제합니다.
+3. **Step 1-C (`scoring`, VR 3-Way)**: IAA → IQA → ISTA 각 도메인 완료 시 `loaded_items`(`1..3 / 3`) 및 `live_scores`에 실제 점수를 즉시 반영합니다.
+4. **Step 2 (`prefill` → `generating`, UniPercept VQA)**: `language_model.generate()`에 커스텀 `BaseStreamer` + `StoppingCriteria`를 주입하여 첫 토큰 수신 전 `prefill`, 생성 중 `generated_tokens`·`tokens_per_sec`를 `150~200ms` 간격으로 갱신하고, `is_cancelled(photo_id, run_id)` 감지 시 다음 토큰 직전에 즉시 중단합니다.
+5. **Step 3 (`loading_model` → `prefill` → `generating`, Gemma 4 12B)**: 60초 Keep-alive 캐시 히트 시 `loading_model`을 스킵하고, 콜드 로드 시 `"Gemma 4 12B 메모리 적재 중"`을 표시합니다. `mlx_vlm.generate()`를 `mlx_vlm.stream_generate()`로 전환해 `GenerationResult`에서 `prompt_tokens`, `prompt_tps`, `generation_tokens`, `generation_tps`를 직접 수집합니다. 서버 사이드 내부 버퍼에서 출력 헤더(`한 줄 총평` → `## 1.` → `## 2.` → `## 3.`) 출현을 감지해 상태 문구만 즉시 전환합니다(미완성 원문은 프론트엔드 미노출):
+   - `한 줄 총평 정리 중` → `[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중` → `[2/3] 구도 및 화질 결함·왜곡 분석 작성 중` → `[3/3] 현장 재촬영 및 보정 솔루션 작성 중`
+   - 매 토큰 이터레이션마다 `check_cancelled()`를 확인하여 취소 시 즉시 `break` 및 모델 언로드를 수행합니다.
+6. **Gemma 단독 폴백 (`engine="gemma4"`)**: Step 1·2를 생략하고 Step 3(`stream_generate` 텔레메트리 + 섹션 마일스톤) 계약을 동일하게 적용합니다.
+
+### 5.3. 로컬 EMA 보정, 실측 기반 프로그레스 산출 & Out-of-Scope
+* **로컬 EMA 학습 (`backend/app/services/critique_telemetry.py`)**: `CONFIG_DIR/critique_telemetry_ema.json`에 완료된 UniPercept VQA 토큰 수(초기값 `220`)와 Gemma 4 출력 토큰 수(초기값 `1400`)를 EMA($\alpha = 0.3$)로 저장합니다(파일 미존재/손상/권한 오류 시 기본값 폴백, 비평 실패 전파 금지).
+* **구간 가중치 & 단조 증가 정책**: Step 1 `0~30%`(적재 `0~15%`, 비전 인코딩 `15~18%`, VR 3-Way `18~30%`), Step 2 `30~50%`(VQA 토큰/EMA, 상한 `49%` 점근), Step 3 `50~98%`(모델 전환/적재 `50~55%`, 생성 토큰/EMA + 섹션 마일스톤, 상한 `96%` 점근), Step 4 `98~100%`(DB 저장 및 완료). 적재/Prefill 대기 중에는 가짜 타이머로 `%`를 인위 상승시키지 않고 `elapsed_sec`와 `sub_phase`만 정직하게 갱신합니다.
+* **명시적 제외 범위 (Out-of-Scope)**: 미완성 비평 본문 실시간 타이핑 미리보기, SSE 별도 스트리밍 채널 도입, VR 단일 도메인 forward pass 내부의 레이어별 `torch.mps.synchronize()` 강제 동기화.
+
+### 5.4. 프론트엔드 Polling & UI 상태 계약
+* `useCritiqueStatusPolling.ts`: 기본 Polling 주기를 `1200ms` → `400ms`로 단축하되 기존 `inFlight`·`visibility`·절전 복귀 가드를 100% 유지합니다.
+* `CritiqueProgressWidget.tsx`: 현재 세부 단계 문구 + 실측 텔레메트리 행(`model_name`, 적재 시 `loaded/total 텐서`, Prefill 시 `Prefill N tok`, 생성 시 `N tok · X.X tok/s`, 공통 `mm:ss` 경과시간) + VR 완료 `live_scores` 컴팩트 칩(`IAA`, `IQA`, `ISTA`)을 렌더링합니다. 텔레메트리 필드가 없는 구응답은 기존 4단계 UI로 안전 폴백합니다.
+* `GlobalCritiqueToast.tsx` & `critiqueStatusHelpers.ts`: 진행 중 상태에서 세부 단계 문구와 속도/진행량 요약(`X.X tok/s` 등)을 표시하고, 기존 터미널 우선순위(`error` → `cancelled` → `completed` → `processing`)를 100% 유지합니다.

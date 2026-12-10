@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-09 (by `systematic-debugger` — `04_studio_ui_analytics` `DEFECT-02` P1 Resolved · 전 도메인 미해결 결함 `0 / 0` 달성)
+> **최종 업데이트**: 2026-12-10 (by `interactive-feature-planner` — `03_ai_critique` `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 기획 추가 · 전 도메인 미해결 결함 `0 / 0`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0`)*
-- **현재 단계 (Stage)**: `🛠️ Implementing (04_studio_ui_analytics Step 3~4)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `DEFECT-02` (P1) 해결 완료 (`activePhotoList.ts`에서 `useAppStore` 직접 의존성을 제거하고 `getPrioritizedQueryEntries`로 `findAll({ queryKey, type: 'active' })`·`isActive()` 활성 쿼리 최우선 선택, `getObserversCount() > 0` 관측 쿼리 차순위, settled 빈 결과 시 비활성 캐시 폴백 차단 및 언마운트 시 캐시 폴백을 적용함. `photoDetailKeyboard.ts`를 신설해 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`resolveDetailKeyboardAction`을 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동해 `CritiqueDocumentModal`(`critiqueDocumentPhotoId`)·`ModelDownloadModal`·`aria-modal` 활성 시 `Escape`/`Arrow` 가로채기를 차단함; `TC-UI-06` 포함 `node --test tests/frontend/*.test.mjs` `81 passed`, `npx tsc --noEmit && npm run build` `PASS`, 전 5개 도메인 Open `D/R` `0 / 0` 달성)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0` · 진행 중: `04_studio_ui_analytics` Step 3~4)*
+- **현재 단계 (Stage)**: `📐 Planning Complete (03_ai_critique ADR-06 Step 1~4)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 기획 추가 완료 (`set_tqdm_hook` 가중치 적재 실측, `vit_embeds` 1회 공유·해제, VR 3-Way `live_scores` 중간 점수, `BaseStreamer`/`StoppingCriteria` 및 `mlx_vlm.stream_generate()` 토큰/속도 계측, 원문 미노출 서버 사이드 4단계 섹션 마일스톤 감지, 로컬 EMA 진행률 보정 및 `400ms` Polling UI 스펙을 `spec.md`·`architecture.md`·`decisions.md`·`verification.md` `AC-06`/`TC-CRT-24~30`에 반영하고 1차 resolved 티켓 상세를 `archive/iter-01-resolved-tickets.md`로 아카이빙함)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"` *(통계 차트 클릭 갤러리 드릴다운 `applyAnalyticsDrilldown` 구현 및 `GearDonutCharts`/`ExifBarCharts` 연동)*
+  > `"03_ai_critique 도메인 Step 1 개발 진행해줘"` *(텔레메트리 상태 스키마·타입 확장 착수; 병행 과제로 `"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"` 가능)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `16/21 (76%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `23/23 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-08 / systematic-debugger / DEFECT-11 (P1) 해결 및 도메인 🟢 S... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `5/6 (83%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-02 (P1) 해결 및 TC-UI-0... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[interactive-feature-planner]` [`03_ai_critique`]**: `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 기획 추가 완료 (`CritiqueStatusResponse`·`CritiqueStatus` 텔레메트리 선택 필드, `backend/app/services/critique_telemetry.py` 로컬 EMA 보정·쓰로틀링·섹션 감지 설계, `set_tqdm_hook` 가중치 적재 실측, `vit_embeds` 1회 추출 공유, VR `live_scores` 중간 점수, `BaseStreamer`/`StoppingCriteria` 및 `mlx_vlm.stream_generate()` 토큰·속도 계측, 원문 미노출 서버 사이드 4단계 섹션 마일스톤 전환 및 `400ms` Polling 위젯/토스트 스펙을 `spec.md`·`architecture.md`·`decisions.md`·`verification.md` `AC-06`/`TC-CRT-24~30`에 반영하고 1차 완료 티켓 상세를 `archive/iter-01-resolved-tickets.md`로 아카이빙함).
 
 - **`[2026-12-09]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `DEFECT-02` (P1) 해결 완료 (`src/utils/activePhotoList.ts`에서 `useAppStore` 직접 의존성을 제거하고 `getPrioritizedQueryEntries`를 신설해 `findAll({ queryKey, type: 'active' })`·`isActive()` 활성 쿼리를 최우선 선택, settled 빈 결과 시 비활성 캐시 폴백 차단, `getObserversCount() > 0` 차순위 및 언마운트 시 캐시 폴백을 `['critiques']`·`['photos']`에 공통 적용함. `src/utils/photoDetailKeyboard.ts`를 신설해 `isEditableKeyboardTarget`·`hasBlockingPhotoOverlay`·`hasDomModalDialogOpen`·`resolveDetailKeyboardAction`을 `usePhotoDetail.ts`·`useFullscreenControls.ts`에 연동하여 `CritiqueDocumentModal`(`critiqueDocumentPhotoId !== null`)·`ModelDownloadModal`·`ScoringGuideModal`(`aria-modal`) 활성 시 `Escape`/`ArrowLeft`/`ArrowRight` 가로채기를 차단함; `TC-UI-06` 포함 `node --test tests/frontend/*.test.mjs` `81 passed`, `npx tsc --noEmit && npm run build` `PASS`, `04_studio_ui_analytics` `implementing` 복귀 및 전 도메인 Open `D/R` `0 / 0` 달성).
 

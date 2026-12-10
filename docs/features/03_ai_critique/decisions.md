@@ -40,3 +40,20 @@
   - UniPercept 어휘 붕괴 및 사물 분해표 나열 문제 100% 원천 해결.
   - UniPercept의 뛰어난 미학/화질 감지력과 Gemma 4의 유려한 한국어 문장력/사진학 지식의 시너지 극대화.
   - 기존 DB 스키마, REST API, 프론트엔드 UI 100% 하위 호환 유지.
+
+---
+
+### [ADR-06] 실측 모델 텔레메트리 기반 비평 진행률 추적, 서버 사이드 섹션 마일스톤 감지 및 `vit_embeds` 1회 재사용
+- **배경**:
+  1. 기존 비평 진행률(`CritiqueStatus`)은 `5% → 12% → 22% → 32% → 50% → 75% → 100%` 고정 상수만 보고하며, 전체 시간의 대부분을 차지하는 UniPercept 가중치 적재(`AutoModel.from_pretrained`), VQA 생성(`language_model.generate`), Gemma 4 생성(`mlx_vlm.generate`)이 모두 블로킹 호출이어서 수십 초 동안 UI가 정지된 것처럼 보이고 중단 버튼 반응도 늦어짐.
+  2. 비평 본문은 스코어보드·한 줄 총평·3대 테마 카드로 조립되는 에디토리얼 문서이므로, 미완성 마크다운 원문을 생으로 타이핑 노출하기보다 현재 모델이 어느 섹션/단계를 어느 속도와 분량으로 처리 중인지 정직하게 보여주는 UI가 적합함.
+  3. 또한 `extract_feature(pixel_values)`가 IAA·IQA·ISTA·VQA에서 매번 중복 호출되어 불필요한 비전 인코딩 비용이 발생함.
+- **결정**:
+  1. **기존 JSON Polling 확장 (`400ms`)**: 별도 SSE 채널 없이 `CritiqueStatusResponse`에 `sub_phase`, `model_name`, `loaded_items`/`total_items`, `generated_tokens`/`expected_tokens`, `tokens_per_sec`, `prompt_tokens`/`prompt_tps`, `elapsed_sec`, `live_scores` 선택 필드를 추가하고 프론트엔드 Polling 주기를 `400ms`로 단축함.
+  2. **실측 계측 & 토큰 단위 즉시 중단**: UniPercept 가중치 적재는 `transformers.utils.logging.set_tqdm_hook()`으로, VQA는 `BaseStreamer` + `StoppingCriteria`로, Gemma 4는 `mlx_vlm.stream_generate()`로 교체해 실제 적재량·토큰 수·`tok/s`를 `150~200ms` 쓰로틀링 수집하고 매 토큰 취소 체크로 즉시 중단함.
+  3. **원문 미노출 서버 사이드 섹션 감지 & 로컬 EMA 보정**: Gemma 4 출력 버퍼의 `한 줄 총평` → `## 1.` → `## 2.` → `## 3.` 헤더 출현을 백엔드에서만 감지해 상태 문구를 자동 전환하고, `CONFIG_DIR/critique_telemetry_ema.json`의 EMA(초기값 `220`/`1400`)로 진행률 바를 보정함.
+  4. **`vit_embeds` 1회 공유 & 레이어별 MPS 동기화 배제**: `extract_feature()`를 초반 1회만 호출해 VR/VQA에 공유 후 `finally`에서 해제하며, VR 1회 forward pass 내부의 레이어별 `torch.mps.synchronize()` 훅은 GPU 파이프라인 정체 방지를 위해 배제함.
+- **영향**:
+  - 가짜 애니메이션 없이 실제 모델 적재량·토큰·`tok/s`·중간 VR 점수·작성 섹션을 실시간 시각화하고 중단 반응성을 즉시 수준으로 개선 (`UniPercept` UI 표시명은 `InternViT-6B + Qwen2.5-8B` 합산 파라미터 기준 `"UniPercept 14B"`로 표기).
+  - `vit_embeds` 4회 중복 인코딩 제거로 스코어링·앵커 추출 속도 향상.
+  - 선택 필드 기반 확장으로 기존 DB 폴백·테스트·클라이언트와 100% 하위 호환 유지.
