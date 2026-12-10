@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-07` 해결 완료 · UI 중복 JSX 공통화·`exif.ts` 포매터 통합·`App.css` 디자인 토큰 일원화 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-08` 해결 및 `🟢 Sign-Off` 달성 · 프론트엔드 실행 테스트 전환·백엔드 통계 커버리지 보강·위키-코드 동기화 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: 전 도메인 `0건` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md))*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-08)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-07` 해결 완료 (`GearDonutCharts`·`ExifBarCharts`·`FullscreenToolbar`·`FullscreenNavigation`·`FullscreenMetadataOverlay` 중복 JSX 공통화, `PhotoCard`·`FullscreenMetadataOverlay` `exif.ts` 포매터 통합, `App.css` 디자인 토큰 확충 및 8개 UI 파일 하드코딩 hex/rgba 색상 제거 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: 전 도메인 `0건`)*
+- **현재 단계 (Stage)**: `🟢 Sign-Off (04_studio_ui_analytics) ➔ 🛠️ Implementing (잔여 개발 도메인)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-08` 해결 및 `🟢 Sign-Off` 달성 (`TC-UI-07` `new Function` 제거 및 `applyTagClickNavigation`·`dispatchDetailKeyboardEvent`·`updateGearModelFilter`·`resolveFocalLengthChartState` 기반 React SSR/스토어 실행 테스트 전환, `AnalyticsRepository` 공백 문자열 필터 및 `test_api_analytics.py` 카메라/렌즈/35mm/누락 메타 커버리지 보강, `spec.md`/`architecture.md` 위키-코드 동기화 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인의 REFACTOR-08 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"01_indexing_storage 도메인 Step 1 개발 진행해줘"` *(또는 `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 1` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-07 해결 완료 (App.css... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-08` 해결 완료 및 도메인 `🟢 Sign-Off` 달성 (`src/utils/photoDetailNavigation.ts`·`photoDetailKeyboard.ts :: dispatchDetailKeyboardEvent`·`searchFilters.ts :: updateGearModelFilter`·`analyticsDrilldown.ts :: resolveFocalLengthChartState`를 추출해 `TC-UI-07` `new Function` 및 `TC-UI-04.5~04.10`·`TC-UI-05.3`·`TC-UI-06.5` 정적 문자열 매칭을 React SSR(`react-dom/server`)·`useAppStore` 실상태 실행 테스트로 전환함; `analytics_repository.py` `func.trim(column) != ""` 공백 문자열 필터 보강 및 `test_api_analytics.py` 카메라/렌즈 상위 10·동률 정렬·공백/None 제외·메타데이터 누락 `total_photos`·`focal_lengths` vs `focal_lengths_35mm` 분기 테스트 추가; `spec.md`·`architecture.md`의 `AnalyticsRepository.get_gear_analytics()`, `AppState`, `App.css` 전체 토큰, `DetailPanel.tsx`(`reveal_in_finder`) vs `PhotoExifView.tsx` 정합화 완료 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-07` 해결 완료 (`src/App.css`에 `--border-default`·`--bg-backdrop`·`--bg-glass-*`·`--bg-scrim*`·`--status-danger`·`--shadow-*` 토큰을 추가하고 `GearDonutCharts.tsx`·`ExifBarCharts.tsx`·`FullscreenToolbar.tsx`·`FullscreenNavigation.tsx`·`FullscreenMetadataOverlay.tsx`·`PhotoCard.tsx`(`FALLBACK_SVG` 보존)·`App.tsx`·`FullscreenViewer.tsx`의 하드코딩 hex/rgba 색상을 CSS 변수로 일원화함; `GearDonutCard`·`ExifToggleButton`/`ExifBarCard`·`ToolbarIconButton`/`FitModeButton`/`ToolbarGlassActionButton`·`FullscreenNavButton`·`ExifHudItem` 추출로 중복 JSX를 제거하면서 `isEffective35mmMode`·드릴다운·포인터 커서 계약을 유지함; `exif.ts :: roundPositiveFocalLength` 및 `photoCardHelpers.ts :: buildPhotoCardExifBadges`를 통해 `PhotoCard`·`FullscreenMetadataOverlay` 인라인 EXIF 포맷팅을 통합함(`studioUiRefactor07.test.mjs` 추가 · `analyticsDrilldown.test.mjs` 정합화 · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 

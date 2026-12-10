@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (1 Open REFACTOR Ticket)`
+- **검증 상태**: `🟢 Sign-Off (All Tickets Resolved)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -111,16 +111,8 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`117 passed`, `studioUiRefactor07.test.mjs` `3 passed` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `src/` `any` `0건`
 
 ### [REFACTOR-08] 단위 테스트 실효성 보강(`TC-UI-07` `new Function` 제거·`test_api_analytics.py` 커버리지) 및 위키-코드 정합성 동기화
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`activePhotoNavigation.test.mjs :: TC-UI-07`](../../../tests/frontend/activePhotoNavigation.test.mjs#L257-L294), [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs#L150-L300), [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py#L45-L59), [`spec.md`](../../../docs/features/04_studio_ui_analytics/spec.md#L25-L76), [`architecture.md`](../../../docs/features/04_studio_ui_analytics/architecture.md#L63-L76)
-- **위반 규칙**: Test Reliability (정적 소스 정규식/동적 `new Function` 실행 지양 및 핵심 집계 커버리지), Wiki-Code Synchronization
-- **발견된 문제**:
-  - `TC-UI-07`이 `usePhotoDetail.ts` 소스 텍스트를 정규식으로 잘라 `new Function`으로 실행하고 있으며, `TC-UI-04.5~04.10`·`TC-UI-05.3`·`TC-UI-06.5`는 소스 문자열 매칭에 의존하고, 레이어 3 UI 컴포넌트 DOM 렌더링 테스트가 부재합니다.
-  - `test_api_analytics.py`에 `cameras`/`lenses` 집계, 빈 문자열 `""` 제외, 메타데이터 누락 `total_photos`, `focal_lengths` vs `focal_lengths_35mm` 분기 테스트가 없습니다.
-  - `spec.md`·`architecture.md`에 미존재 `PhotoRepository.get_analytics()`/`setIsFullscreenOpen`/`--border-default`/`--status-*` 표기, `selectedFolder`/`fullscreenPhotoId` 누락, `PhotoExifView.tsx` `reveal_in_finder` 오기 등 위키 불일치가 존재합니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // TC-UI-07 및 정적 grep 테스트를 순수 헬퍼/스토어·컴포넌트 실행 테스트로 대체, test_api_analytics.py 카메라/렌즈/35mm/빈문자열 케이스 추가
-  // spec.md·architecture.md·README.md를 현재 구현 계약(get_gear_analytics, fullscreenPhotoId/selectedFolder, App.css 토큰, DetailPanel.tsx)으로 동기화
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/신설 파일**: [`photoDetailNavigation.ts :: applyTagClickNavigation`](../../../src/utils/photoDetailNavigation.ts#L12-L19), [`photoDetailKeyboard.ts :: dispatchDetailKeyboardEvent`](../../../src/utils/photoDetailKeyboard.ts#L118-L139), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L104-L280), [`searchFilters.ts :: updateGearModelFilter`](../../../src/utils/searchFilters.ts#L133-L143), [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx#L133-L144), [`analyticsDrilldown.ts :: resolveFocalLengthChartState`](../../../src/utils/analyticsDrilldown.ts#L132-L142), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx#L155-L159), [`analytics_repository.py :: AnalyticsRepository._aggregate_field_stats`](../../../backend/app/repositories/analytics_repository.py#L59-L60), [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs#L276-L390), [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs#L240-L491), [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs#L82-L115), [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py#L298-L458), [`spec.md`](../../../docs/features/04_studio_ui_analytics/spec.md), [`architecture.md`](../../../docs/features/04_studio_ui_analytics/architecture.md)
+  - **원인 및 조치**: `TC-UI-07`의 정규식 추출+`new Function` 실행을 제거하고 `applyTagClickNavigation`·`dispatchDetailKeyboardEvent`를 추출해 실제 `usePhotoDetail`/`useFullscreenControls`/`useAppStore` 상태 전이 테스트로 대체함. Node `registerHooks` + `react-dom/server` SSR 렌더링으로 `TC-UI-04.5~04.10`·`TC-UI-05.3`·`TC-UI-06.5`의 소스 문자열 매칭을 실제 `AnalyticsView`/`GearDonutCharts`/`ExifBarCharts`/`AnalyticsKpiGrid`/`SearchFilterMenu`·`useAppStore` 실행 테스트로 전환함. `AnalyticsRepository` 공백 문자열(`func.trim(column) != ""`) 필터를 보강하고 `test_api_analytics.py`에 `cameras`/`lenses` 내림차순·동률·상위 10 제한, `""`/`"   "`/`None` 제외, 메타데이터 누락 사진 `total_photos` 합산, `focal_lengths` vs `focal_lengths_35mm` 분기 테스트를 추가함. `spec.md`·`architecture.md`의 `AnalyticsRepository.get_gear_analytics()`, `AppState`(`fullscreenPhotoId`/`openFullscreen`/`closeFullscreen`/`selectedFolder`), `App.css` 전체 토큰, `DetailPanel.tsx`(`reveal_in_finder`) vs `PhotoExifView.tsx` 및 파일 트리를 실제 구현과 100% 동기화함.
+  - **회귀 테스트 결과**: `HOME=/tmp/fn_test venv/bin/pytest backend/tests` (`PASS`), `node --test tests/frontend/*.test.mjs` (`117 passed`), `npx tsc --noEmit && npm run build` (`PASS`), `check_wiki_health.py docs --sync` (`exit code 0`)

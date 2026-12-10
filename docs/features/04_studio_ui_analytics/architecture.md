@@ -38,11 +38,13 @@ flowchart TD
 
 - **Backend / Core (`backend/app/`)**:
   - `[기존]` [`analytics.py`](../../../backend/app/api/analytics.py): 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터 (`GearStatsResponse` 응답 계약 적용)
-  - `[기존]` [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py): `AnalyticsRepository` — 카메라/렌즈/화각/조리개 통계 집계, 상수(`TOP_*_LIMIT`, `APERTURE_ROUND_PRECISION`) 및 `_is_finite_real` 방어 포맷터
+  - `[기존]` [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py): `AnalyticsRepository` — 카메라/렌즈/화각/조리개 통계 집계, 상수(`TOP_*_LIMIT`, `APERTURE_ROUND_PRECISION`), 공백/비유한 실수 방어
+  - `[기존]` [`photo_repository.py`](../../../backend/app/repositories/photo_repository.py): `PhotoRepository.get_gear_analytics()` 위임 및 `use_35mm_equivalent`/`exact_gear_match` 필터 연동
   - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `PhotoListMetadata`, `PhotoListResponse`, `GearStatItem`, `GearStatsResponse` Pydantic 응답 스키마
   - `[기존]` [`models.py`](../../../backend/app/models.py): `Image.to_list_response_dict()` 경량 목록 EXIF `metadata` 직렬화 포함
 - **Frontend / Client (`src/`)**:
   - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--bg-backdrop`, `--bg-glass-*`, `--border-default`, `--accent-focal`, `--status-danger` 등) 및 유틸리티
+  - `[기존]` [`App.tsx`](../../../src/App.tsx): 탭 라우터(`gallery`/`analytics`/`critique`) 및 스토어 기반 `selectedFolder` 공유 루트
   - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
   - `[기존]` [`photo.ts`](../../../src/types/photo.ts): `PhotoSummary`, `PhotoSummaryMetadata`, `PhotoDetail`, `SearchFilters` 타입 정의
   - `[기존]` [`system.ts`](../../../src/types/system.ts): `FolderResponse`, `IndexingStatusResponse`, `ModelDownloadEntry`, `ModelDownloadOverall`, `ModelDownloadStatusResponse` 타입 정의
@@ -57,25 +59,28 @@ flowchart TD
   - `[신설]` [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts): 폴더 목록 조회(`folderError` 노출) 및 `applyFolderDeletionToStoreState` 통합 삭제 슬라이스
   - `[기존]` [`exif.ts`](../../../src/utils/exif.ts): EXIF 셔터스피드/조리개/화각 포맷팅 및 `roundPositiveFocalLength` 유틸리티
   - `[기존]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성(`type: 'active'` / `isActive()`)·관측(`getObserversCount()`) 우선 사진/비평 목록 및 인접 ID 탐색 유틸리티
-  - `[기존]` [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts): `DetailPanel`/`FullscreenViewer` 키보드 가드(`CritiqueDocumentModal`·`ModelDownloadModal`·`aria-modal` 차단) 및 액션 결정 유틸리티
+  - `[기존]` [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts): `DetailPanel`/`FullscreenViewer` 키보드 가드(`CritiqueDocumentModal`·`ModelDownloadModal`·`aria-modal` 차단) 및 `dispatchDetailKeyboardEvent` 유틸리티
+  - `[신설]` [`photoDetailNavigation.ts`](../../../src/utils/photoDetailNavigation.ts): `applyTagClickNavigation` — 상세 패널 AI 태그 클릭 시 갤러리 검색/탭 전환 및 패널 닫기 순수 헬퍼
   - `[신설]` [`fullscreenKeyboard.ts`](../../../src/utils/fullscreenKeyboard.ts): 풀스크린 단축키/수정자 키 가드, 줌 스케일 클램핑 및 `{ passive: false }` 휠 줌 판정 유틸리티
   - `[신설]` [`photoCardHelpers.ts`](../../../src/utils/photoCardHelpers.ts): `PhotoCard` `React.memo` 비교기(`arePhotoCardPropsEqual`) 및 `exif.ts` 기반 배지 빌더(`buildPhotoCardExifBadges`)
   - `[신설]` [`photoDetailDisplay.ts`](../../../src/utils/photoDetailDisplay.ts): `DetailPanel` 해상도(`width != null && height != null`) 및 색상 공간(`color_space ?? 'sRGB'`) 포맷팅 유틸리티
   - `[기존]` [`analyticsKpi.ts`](../../../src/utils/analyticsKpi.ts): 최다 활용 조리개(`selectMostUsedAperture` / `formatMostUsedApertureLabel`) 계산 유틸리티
-  - `[기존]` [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts): 통계 차트 라벨 파싱, 드릴다운 필터 빌더, Recharts v3 엔트리 이름 추출 및 상태 전이 유틸리티
+  - `[기존]` [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts): 통계 차트 라벨 파싱, 드릴다운 필터 빌더, Recharts v3 엔트리 이름 추출, `resolveFocalLengthChartState` 및 상태 전이 유틸리티
+  - `[기존]` [`searchFilters.ts`](../../../src/utils/searchFilters.ts): 검색 필터 정제, `updateGearModelFilter`(`exact_gear_match` 해제) 및 활성 필터 카운트 유틸리티
   - `[신설]` [`photoMetadataEdit.ts`](../../../src/utils/photoMetadataEdit.ts): 메타데이터 저장 언마운트/사진 전환 가드(`executePhotoMetadataSave`), 상세 액션 에러 전파(`executePhotoDetailAction`) 및 사진별 에러 맵 유틸리티
   - `[기존]` [`useAnalyticsQuery.ts`](../../../src/hooks/useAnalyticsQuery.ts): 장비 통계 TanStack Query 훅
   - `[기존]` [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts): 풀스크린 줌/패닝/키보드 네비게이션(`resolveAdjacentPhotoId`·`fullscreenKeyboard.ts` 연동) 및 모달 오버레이 가드 제어 훅
-  - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 데이터/메타데이터/키보드 탐색 제어 훅
+  - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 데이터/메타데이터/키보드 탐색 및 `applyTagClickNavigation` 제어 훅
   - `[신설]` [`usePhotoScopedError.ts`](../../../src/hooks/usePhotoScopedError.ts): 사진 ID별 격리 에러 상태 관리(`saveError`, `detailActionError`, `reindexingError`, `critiqueError`) 훅
   - `[기존]` [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts): 즐겨찾기 낙관적 업데이트 뮤테이션 훅
   - `[기존]` [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx): 반응형 가상화 그리드 계산 및 무한 스크롤
-  - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너 (`formatPhotoResolution`/`formatPhotoColorSpace` 방어 및 에러 배너 연동)
+  - `[기존]` [`SearchFilterMenu.tsx`](../../../src/components/SearchFilterMenu.tsx): EXIF 하이브리드 필터 메뉴 (`updateGearModelFilter` 수동 편집 시 `exact_gear_match` 해제 연동)
+  - `[기존]` [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx): 우측 슬라이드 인 상세 컨테이너 (`formatPhotoResolution`/`formatPhotoColorSpace` 방어, 에러 배너 및 Finder 열기(`reveal_in_finder` / `handleReveal`) 버튼 연동)
   - `[신설]` [`PhotoErrorAlert.tsx`](../../../src/components/detail/PhotoErrorAlert.tsx): 상세 패널·AI 분석 공용 dismissible 에러 배너 컴포넌트
   - `[기존]` [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx): 풀스크린 원본 뷰어(`AnimatePresence` exit 지원 및 `{ passive: false }` 네이티브 휠 줌)
   - `[기존]` [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx): 장비 인사이트 대시보드 컨테이너
   - `[기존]` [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx): 개별 썸네일 카드, 즐겨찾기 토글, 다중 선택 체크박스 (`arePhotoCardPropsEqual`·`buildPhotoCardExifBadges` 및 CSS 변수 토큰 적용)
-  - `[기존]` [`PhotoExifView.tsx`](../../../src/components/detail/PhotoExifView.tsx): EXIF 촬영 스펙 배지 및 Finder 열기(`reveal_in_finder`) 버튼
+  - `[기존]` [`PhotoExifView.tsx`](../../../src/components/detail/PhotoExifView.tsx): EXIF 촬영 스펙 배지 뷰 (`camera_model`, `lens_model`, `sensor_format`, 조리개, 화각, 셔터스피드, ISO)
   - `[기존]` [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx): 풀스크린 상단 제어 툴바 (`ToolbarIconButton`·`FitModeButton`·`ToolbarGlassActionButton` 공통화 및 CSS 변수 토큰 적용)
   - `[기존]` [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx): 풀스크린 좌/우 이전·다음 사진 이동 버튼 (`FullscreenNavButton` 공통화 및 CSS 변수 토큰 적용)
   - `[기존]` [`FullscreenMetadataOverlay.tsx`](../../../src/components/fullscreen/FullscreenMetadataOverlay.tsx): 풀스크린 플로팅 EXIF 오버레이 (`exif.ts` 포매터·`ExifHudItem` 공통화 및 `AnimatePresence` exit 지원)
@@ -88,7 +93,7 @@ flowchart TD
 ## 🤝 3. 타 도메인 참조 및 경계 계약 (Cross-Domain Dependencies)
 
 * **참조하는 외부 도메인 (Inbound/Read)**:
-  - [`01_indexing_storage`](../01_indexing_storage/README.md): [`PhotoRepository.get_analytics()`](../../../backend/app/repositories/photo_repository.py)를 통해 장비/화각/조리개 집계 조회 및 `/api/photos/{id}/thumbnail`, `/api/photos/{id}/original` 스트림 바인딩.
+  - [`01_indexing_storage`](../01_indexing_storage/README.md): [`AnalyticsRepository.get_gear_analytics()`](../../../backend/app/repositories/analytics_repository.py)([`PhotoRepository.get_gear_analytics()`](../../../backend/app/repositories/photo_repository.py) 위임 포함)를 통해 장비/화각/조리개 집계 조회 및 `/api/photos/{id}/thumbnail`, `/api/photos/{id}/original` 스트림 바인딩.
   - [`02_search_curation`](../02_search_curation/README.md): `useAppStore`의 `searchQuery`, `searchFilters`(`use_35mm_equivalent` 포함)를 구독하여 [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx) 뷰포트 목록을 갱신하고, 통계 차트 클릭 시 검색 필터를 역방향으로 주입합니다.
   - [`03_ai_critique`](../03_ai_critique/README.md): [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx) 내부에 [`PhotoCritiqueView`](../../../src/components/detail/PhotoCritiqueView.tsx) 및 [`PhotoAiAnalysisView`](../../../src/components/detail/PhotoAiAnalysisView.tsx) 마운트.
 * **외부 도메인에 노출하는 계약 (Outbound/Expose)**:
