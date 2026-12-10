@@ -57,7 +57,7 @@ class AnalyticsRepository:
         count_expr = func.count(models.ImageMetadata.image_id)
         query = self.db.query(column, count_expr).filter(column.isnot(None))
         if filter_empty_str:
-            query = query.filter(column != "")
+            query = query.filter(column != "", func.trim(column) != "")
         if positive_only:
             # Exclude +Inf in SQLite REAL because +Inf > 0 evaluates to true in SQL.
             query = query.filter(column > 0, column < float("inf"))

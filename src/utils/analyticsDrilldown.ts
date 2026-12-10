@@ -121,6 +121,26 @@ export function resolveAnalyticsDrilldownState(
   };
 }
 
+export interface FocalLengthChartState {
+  isEffective35mmMode: boolean;
+  activeFocalLengths: GearStatItem[];
+}
+
+/**
+ * Resolves effective 35mm mode (falling back to physical focal lengths when 35mm data is empty).
+ */
+export function resolveFocalLengthChartState(
+  use35mmMode: boolean,
+  focalLengths: readonly GearStatItem[],
+  focalLengths35mm: readonly GearStatItem[],
+): FocalLengthChartState {
+  const isEffective35mmMode = use35mmMode && focalLengths35mm.length > 0;
+  return {
+    isEffective35mmMode,
+    activeFocalLengths: [...(isEffective35mmMode ? focalLengths35mm : focalLengths)],
+  };
+}
+
 /**
  * Safely extracts a category label from Recharts v3 Pie, Bar, or Legend click payloads.
  */

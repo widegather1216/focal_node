@@ -130,6 +130,18 @@ function normalizeNonNegativeFloatFilters(filters: SearchFilters): SearchFilters
   return updatedFilters ?? filters;
 }
 
+export function updateGearModelFilter(
+  filters: SearchFilters,
+  field: 'camera_model' | 'lens_model',
+  value: string,
+): SearchFilters {
+  return {
+    ...filters,
+    [field]: value,
+    exact_gear_match: undefined,
+  };
+}
+
 export function sanitizeSearchFilters(
   filters: SearchFilters | null | undefined,
 ): SearchFilters {

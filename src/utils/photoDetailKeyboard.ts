@@ -31,6 +31,13 @@ export type DetailKeyboardAction =
   | { type: 'close' }
   | { type: 'select'; photoId: string };
 
+export interface DetailKeyboardDispatchState extends BlockingOverlayState {
+  selectedPhotoId: string | null;
+  isFullscreenOpen: boolean;
+  activeTab: WorkspaceTab;
+  setSelectedPhotoId: (id: string | null) => void;
+}
+
 /**
  * Returns true when the keyboard event target is an editable form element or contentEditable node.
  */
@@ -104,4 +111,31 @@ export function resolveDetailKeyboardAction(
     context.activeTab,
   );
   return nextPhotoId ? { type: 'select', photoId: nextPhotoId } : { type: 'ignore' };
+}
+
+/**
+ * Resolves and dispatches a DetailPanel keyboard event against store selection state.
+ */
+export function dispatchDetailKeyboardEvent(
+  event: DetailKeyboardEventLike,
+  state: DetailKeyboardDispatchState,
+  editing: boolean,
+  queryClient: QueryClient,
+): DetailKeyboardAction {
+  const action = resolveDetailKeyboardAction(event, {
+    selectedPhotoId: state.selectedPhotoId,
+    isFullscreenOpen: state.isFullscreenOpen,
+    critiqueDocumentPhotoId: state.critiqueDocumentPhotoId,
+    isDownloadingModel: state.isDownloadingModel,
+    hasOpenModalDialog: state.hasOpenModalDialog ?? hasDomModalDialogOpen(),
+    editing,
+    activeTab: state.activeTab,
+    queryClient,
+  });
+  if (action.type === 'close') {
+    state.setSelectedPhotoId(null);
+  } else if (action.type === 'select') {
+    state.setSelectedPhotoId(action.photoId);
+  }
+  return action;
 }

@@ -9,7 +9,8 @@ import { recoverInterruptedCritique, syncCritiquesOnWakeUp } from '../utils/crit
 import { usePhotoDetailQuery, useUpdatePhotoMetadataMutation } from './usePhotoDetailQuery';
 import { useToggleFavoriteMutation } from './usePhotosQuery';
 import { usePhotoScopedError } from './usePhotoScopedError';
-import { hasDomModalDialogOpen, type KeyboardTargetLike, resolveDetailKeyboardAction } from '../utils/photoDetailKeyboard';
+import { dispatchDetailKeyboardEvent, type KeyboardTargetLike } from '../utils/photoDetailKeyboard';
+import { applyTagClickNavigation } from '../utils/photoDetailNavigation';
 import {
   activeCritiqueAbortControllers, clearAllPhotoJobCleanupTimers,
   executeCritiqueCancellation, executeCritiqueDeletion, executeCritiqueRequest,
@@ -103,15 +104,19 @@ export function usePhotoDetail() {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const { isFullscreenOpen, critiqueDocumentPhotoId, isDownloadingModel, activeTab } = useAppStore.getState();
-      const action = resolveDetailKeyboardAction(
+      dispatchDetailKeyboardEvent(
         { key: event.key, defaultPrevented: event.defaultPrevented, target: event.target as KeyboardTargetLike | null },
         {
-          selectedPhotoId, isFullscreenOpen, critiqueDocumentPhotoId, isDownloadingModel,
-          hasOpenModalDialog: hasDomModalDialogOpen(), editing, activeTab, queryClient,
+          selectedPhotoId,
+          isFullscreenOpen,
+          critiqueDocumentPhotoId,
+          isDownloadingModel,
+          activeTab,
+          setSelectedPhotoId,
         },
+        editing,
+        queryClient,
       );
-      if (action.type === 'close') setSelectedPhotoId(null);
-      if (action.type === 'select') setSelectedPhotoId(action.photoId);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
@@ -267,9 +272,11 @@ export function usePhotoDetail() {
     );
 
   const handleTagClick = (tag: string) => {
-    setSearchQuery(tag);
-    setActiveTab('gallery');
-    setSelectedPhotoId(null);
+    applyTagClickNavigation(tag, {
+      setSearchQuery,
+      setActiveTab,
+      setSelectedPhotoId,
+    });
   };
 
   return {

@@ -16,6 +16,7 @@ import {
   buildApertureDrilldownFilter,
   buildFocalLengthDrilldownFilter,
   extractChartEntryName,
+  resolveFocalLengthChartState,
 } from '../../utils/analyticsDrilldown';
 
 interface ExifToggleButtonProps {
@@ -151,8 +152,11 @@ export const ExifBarCharts: React.FC<ExifBarChartsProps> = ({
   onDrilldown,
 }) => {
   const [use35mmMode, setUse35mmMode] = useState(true);
-  const isEffective35mmMode = use35mmMode && focal_lengths_35mm.length > 0;
-  const activeFocalLengths = isEffective35mmMode ? focal_lengths_35mm : focal_lengths;
+  const { isEffective35mmMode, activeFocalLengths } = resolveFocalLengthChartState(
+    use35mmMode,
+    focal_lengths,
+    focal_lengths_35mm,
+  );
 
   const triggerBarDrilldown = (
     entry: BarRectangleItem,
