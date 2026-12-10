@@ -2,17 +2,59 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { InfiniteQueryObserver, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { InfiniteQueryObserver, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 import {
   getActivePhotoList,
   resolveAdjacentPhotoId,
 } from '../../src/utils/activePhotoList.ts';
 import {
   canHandlePhotoDetailKeyboardEvent,
+  dispatchDetailKeyboardEvent,
   hasBlockingPhotoOverlay,
   isEditableKeyboardTarget,
   resolveDetailKeyboardAction,
 } from '../../src/utils/photoDetailKeyboard.ts';
+import { applyTagClickNavigation } from '../../src/utils/photoDetailNavigation.ts';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !path.extname(specifier)) {
+      const parentDir = context.parentURL ? path.dirname(fileURLToPath(context.parentURL)) : process.cwd();
+      for (const ext of ['.tsx', '.ts']) {
+        const candidate = path.resolve(parentDir, specifier + ext);
+        if (fs.existsSync(candidate)) {
+          return { url: pathToFileURL(candidate).href, shortCircuit: true };
+        }
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.tsx') || url.endsWith('.ts')) {
+      const filePath = fileURLToPath(url);
+      const source = fs.readFileSync(filePath, 'utf8');
+      const { outputText } = ts.transpileModule(source, {
+        fileName: filePath,
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.ReactJSX,
+        },
+      });
+      return { format: 'module', source: outputText, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { useAppStore } = await import('../../src/store/useAppStore.ts');
+const { usePhotoDetail } = await import('../../src/hooks/usePhotoDetail.ts');
+const { useFullscreenControls } = await import('../../src/hooks/useFullscreenControls.ts');
 
 function makePages(ids) {
   return {
@@ -231,63 +273,160 @@ test('TC-UI-06.4: resolveDetailKeyboardAction closes DetailPanel and navigates a
   );
 });
 
-test('TC-UI-06.5: usePhotoDetail, useFullscreenControls, and activePhotoList wire DEFECT-02 guards cleanly', () => {
-  const hookSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/usePhotoDetail.ts'),
-    'utf8',
-  );
-  const fullscreenHookSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/useFullscreenControls.ts'),
-    'utf8',
-  );
-  const activeListSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/utils/activePhotoList.ts'),
-    'utf8',
-  );
+test('TC-UI-06.5: usePhotoDetail, useFullscreenControls, and dispatchDetailKeyboardEvent enforce DEFECT-02 guards against real store state', (t) => {
+  const initialState = useAppStore.getState();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  const activeKey = ['photos', '/Active', '', {}];
+  const staleKey = ['photos', '/Stale', '', {}];
+  queryClient.setQueryData(activeKey, makePages(['A1', 'A2', 'A3']), { updatedAt: 1000 });
+  queryClient.setQueryData(staleKey, makePages(['S1', 'S2']), { updatedAt: 9000 });
+  const detach = attachInfiniteObserver(queryClient, activeKey, true);
+  t.after(() => {
+    detach();
+    useAppStore.setState({
+      activeTab: initialState.activeTab,
+      selectedPhotoId: initialState.selectedPhotoId,
+      isFullscreenOpen: initialState.isFullscreenOpen,
+      fullscreenPhotoId: initialState.fullscreenPhotoId,
+      critiqueDocumentPhotoId: initialState.critiqueDocumentPhotoId,
+      isDownloadingModel: initialState.isDownloadingModel,
+    });
+  });
 
-  assert.equal(hookSource.trimEnd().split('\n').length <= 300, true);
-  assert.equal(hookSource.includes('resolveDetailKeyboardAction'), true);
-  assert.equal(hookSource.includes('critiqueDocumentPhotoId'), true);
-  assert.equal(fullscreenHookSource.includes('hasBlockingPhotoOverlay'), true);
-  assert.equal(activeListSource.includes("type: 'active'"), true);
-  assert.equal(activeListSource.includes('isActive()'), true);
-  assert.equal(activeListSource.includes('getObserversCount()'), true);
+  // 1. Real usePhotoDetail hook + dispatchDetailKeyboardEvent with CritiqueDocumentModal open -> blocked
+  useAppStore.setState({
+    activeTab: 'gallery',
+    selectedPhotoId: 'A1',
+    isFullscreenOpen: false,
+    fullscreenPhotoId: null,
+    critiqueDocumentPhotoId: 'A1',
+    isDownloadingModel: false,
+  });
+
+  let photoDetailApi = null;
+  function PhotoDetailProbe() {
+    photoDetailApi = usePhotoDetail();
+    return null;
+  }
+  renderToStaticMarkup(
+    React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(PhotoDetailProbe)),
+  );
+  assert.equal(typeof photoDetailApi.setSelectedPhotoId, 'function');
+  assert.equal(photoDetailApi.editing, false);
+
+  const blockedAction = dispatchDetailKeyboardEvent(
+    { key: 'ArrowRight', target: null },
+    {
+      ...useAppStore.getState(),
+      selectedPhotoId: useAppStore.getState().selectedPhotoId,
+      setSelectedPhotoId: photoDetailApi.setSelectedPhotoId,
+    },
+    photoDetailApi.editing,
+    queryClient,
+  );
+  assert.deepEqual(blockedAction, { type: 'ignore' });
+  assert.equal(useAppStore.getState().selectedPhotoId, 'A1');
+
+  // 2. Unblock CritiqueDocumentModal -> ArrowRight selects A2 from active query, Escape closes DetailPanel
+  useAppStore.setState({ critiqueDocumentPhotoId: null });
+  const nextAction = dispatchDetailKeyboardEvent(
+    { key: 'ArrowRight', target: null },
+    {
+      ...useAppStore.getState(),
+      selectedPhotoId: useAppStore.getState().selectedPhotoId,
+      setSelectedPhotoId: photoDetailApi.setSelectedPhotoId,
+    },
+    photoDetailApi.editing,
+    queryClient,
+  );
+  assert.deepEqual(nextAction, { type: 'select', photoId: 'A2' });
+  assert.equal(useAppStore.getState().selectedPhotoId, 'A2');
+
+  const closeAction = dispatchDetailKeyboardEvent(
+    { key: 'Escape', target: null },
+    {
+      ...useAppStore.getState(),
+      selectedPhotoId: useAppStore.getState().selectedPhotoId,
+      setSelectedPhotoId: photoDetailApi.setSelectedPhotoId,
+    },
+    photoDetailApi.editing,
+    queryClient,
+  );
+  assert.deepEqual(closeAction, { type: 'close' });
+  assert.equal(useAppStore.getState().selectedPhotoId, null);
+
+  // 3. Real useFullscreenControls hook wires active-query navigation & closeFullscreen against real store state
+  useAppStore.setState({
+    activeTab: 'gallery',
+    selectedPhotoId: 'A1',
+    isFullscreenOpen: true,
+    fullscreenPhotoId: 'A1',
+  });
+  let fullscreenApi = null;
+  function FullscreenProbe() {
+    fullscreenApi = useFullscreenControls();
+    return null;
+  }
+  renderToStaticMarkup(
+    React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(FullscreenProbe)),
+  );
+  assert.equal(
+    hasBlockingPhotoOverlay({
+      critiqueDocumentPhotoId: 'A1',
+      isDownloadingModel: false,
+    }),
+    true,
+  );
+  assert.equal(resolveAdjacentPhotoId(queryClient, 'A1', 'ArrowRight', useAppStore.getState().activeTab), 'A2');
+
+  fullscreenApi.closeFullscreen();
+  assert.equal(useAppStore.getState().isFullscreenOpen, false);
+  assert.equal(useAppStore.getState().fullscreenPhotoId, null);
 });
 
-test('TC-UI-07 (DEFECT-06): usePhotoDetail handleTagClick sets searchQuery, switches activeTab to gallery, and closes DetailPanel', () => {
-  const hookSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/usePhotoDetail.ts'),
-    'utf8',
+test('TC-UI-07 (DEFECT-06): applyTagClickNavigation and usePhotoDetail.handleTagClick set searchQuery, switch activeTab to gallery, and close DetailPanel', (t) => {
+  const initialState = useAppStore.getState();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  t.after(() => {
+    useAppStore.setState({
+      activeTab: initialState.activeTab,
+      searchQuery: initialState.searchQuery,
+      selectedPhotoId: initialState.selectedPhotoId,
+    });
+  });
+
+  // 1. Direct execution of pure helper against real store actions from critique tab
+  useAppStore.setState({
+    activeTab: 'critique',
+    searchQuery: '',
+    selectedPhotoId: 'photo-critique-1',
+  });
+  applyTagClickNavigation('golden hour', useAppStore.getState());
+  assert.equal(useAppStore.getState().searchQuery, 'golden hour');
+  assert.equal(useAppStore.getState().activeTab, 'gallery');
+  assert.equal(useAppStore.getState().selectedPhotoId, null);
+
+  // 2. Real usePhotoDetail hook execution from analytics tab
+  useAppStore.setState({
+    activeTab: 'analytics',
+    searchQuery: 'stale query',
+    selectedPhotoId: 'photo-analytics-2',
+  });
+  let hookResult = null;
+  function TagProbe() {
+    hookResult = usePhotoDetail();
+    return null;
+  }
+  renderToStaticMarkup(
+    React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(TagProbe)),
   );
 
-  assert.equal(hookSource.trimEnd().split('\n').length <= 300, true);
-  assert.equal(/\bany\b/.test(hookSource), false);
-
-  assert.equal(/\buseAppStore\(\s*\)/.test(hookSource), false);
-  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setActiveTab\)/.test(hookSource), true);
-  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setSearchQuery\)/.test(hookSource), true);
-  assert.equal(/useAppStore\(\(state\)\s*=>\s*state\.setSelectedPhotoId\)/.test(hookSource), true);
-
-  const match = hookSource.match(/const handleTagClick = (\([^)]*\)\s*=>\s*\{[\s\S]*?\n\s*\});/);
-  assert.notEqual(match, null);
-
-  const calls = [];
-  const fnExpr = match[1].replace('(tag: string)', '(tag)');
-  const handleTagClick = new Function(
-    'setSearchQuery',
-    'setActiveTab',
-    'setSelectedPhotoId',
-    `return (${fnExpr});`,
-  )(
-    (query) => calls.push(['setSearchQuery', query]),
-    (tab) => calls.push(['setActiveTab', tab]),
-    (id) => calls.push(['setSelectedPhotoId', id]),
-  );
-
-  handleTagClick('golden hour');
-  assert.deepEqual(calls, [
-    ['setSearchQuery', 'golden hour'],
-    ['setActiveTab', 'gallery'],
-    ['setSelectedPhotoId', null],
-  ]);
+  hookResult.handleTagClick('blue hour');
+  assert.equal(useAppStore.getState().searchQuery, 'blue hour');
+  assert.equal(useAppStore.getState().activeTab, 'gallery');
+  assert.equal(useAppStore.getState().selectedPhotoId, null);
 });
