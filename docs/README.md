@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `interactive-feature-planner` — `03_ai_critique` `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 기획 추가 · 전 도메인 미해결 결함 `0 / 0`)
+> **최종 업데이트**: 2026-12-10 (by `clean-code-developer` — `04_studio_ui_analytics` Step 4 `[UI & Integration]` 완료 · `🧐 Auditing` 진입 · 전 도메인 미해결 결함 `0 / 0`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) ([Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0` · 진행 중: `04_studio_ui_analytics` Step 3~4)*
-- **현재 단계 (Stage)**: `📐 Planning Complete (03_ai_critique ADR-06 Step 1~4)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 기획 추가 완료 (`set_tqdm_hook` 가중치 적재 실측, `vit_embeds` 1회 공유·해제, VR 3-Way `live_scores` 중간 점수, `BaseStreamer`/`StoppingCriteria` 및 `mlx_vlm.stream_generate()` 토큰/속도 계측, 원문 미노출 서버 사이드 4단계 섹션 마일스톤 감지, 로컬 EMA 진행률 보정 및 `400ms` Polling UI 스펙을 `spec.md`·`architecture.md`·`decisions.md`·`verification.md` `AC-06`/`TC-CRT-24~30`에 반영하고 1차 resolved 티켓 상세를 `archive/iter-01-resolved-tickets.md`로 아카이빙함)
+- **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(전 5개 도메인 미해결 결함 `0 / 0` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md) `ADR-06`)*
+- **현재 단계 (Stage)**: `🧐 Auditing (04_studio_ui_analytics Step 4/4 완료)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) Step 4 `[UI & Integration]` 완료 (`AnalyticsView.tsx` `CustomTooltip` 안내 문구·`applyAnalyticsDrilldown` 전달, `GearDonutCharts.tsx` `PieSectorDataItem`/`LegendPayload` 카메라·렌즈 클릭 드릴다운, `ExifBarCharts.tsx` `isEffective35mmMode` 폴백 연동 화각·조리개 `BarRectangleItem` 클릭 드릴다운 및 `TC-UI-04.6~04.8` 보강; `pytest` `237 passed`, `node --test` `90 passed`, `npx tsc --noEmit && npm run build` `PASS`, `src/` `any` `0건`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인 Step 1 개발 진행해줘"` *(텔레메트리 상태 스키마·타입 확장 착수; 병행 과제로 `"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"` 가능)*
+  > `"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"` *(잔여 개발 도메인 착수 시 `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `16/21 (76%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-14 (P1) 해결 및 TC-SRC-... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `5/6 (83%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-02 (P1) 해결 및 TC-UI-0... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🧐 Auditing | `[■■■■] 4/4` | `6/6 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / clean-code-developer / 04_studio_ui_analytics Ste... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -63,6 +63,10 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-10]` `[clean-code-developer]` [`04_studio_ui_analytics`]**: Step 4 `[UI & Integration]` 구현 완료 및 `🧐 Auditing` 승격 (`src/components/AnalyticsView.tsx` `applyAnalyticsDrilldown` 주입·`CustomTooltip` `"클릭하여 갤러리에서 보기"` 추가, `GearDonutCharts.tsx` `PieSectorDataItem`/`LegendPayload` 카메라·렌즈 `Pie`/`Cell`/`Legend` 포인터 커서 및 클릭 드릴다운 연결, `ExifBarCharts.tsx` `isEffective35mmMode` 폴백 일치 및 `BarRectangleItem` 화각·조리개 막대 클릭 연결, `analyticsDrilldown.test.mjs` `TC-UI-04.6~04.8` 보강 및 `spec.md`/`architecture.md`/`verification.md` `[As-Is]` 승격 병합; `pytest` `237 passed`, `node --test` `90 passed`, `npx tsc --noEmit && npm run build` `PASS`, `src/` `any` `0건`).
+
+- **`[2026-12-10]` `[clean-code-developer]` [`04_studio_ui_analytics`]**: Step 3 `[Service & State]` 구현 완료 (공유 `use_35mm_equivalent` 계약 연동: `src/types/photo.ts`·`src/utils/searchFilters.ts` 고아 수식어 제거 및 활성 필터 카운트 제외, `backend/app/schemas.py`·`photo_repository.py` `_apply_exif_filters` `COALESCE(focal_length_35mm, focal_length)`/물리 `focal_length` 분기 및 `_has_active_filters` 기본값 미트리거 유지; `src/utils/analyticsDrilldown.ts` 파서·빌더·`resolveAnalyticsDrilldownState`·Recharts v3 `extractChartEntryName` 신설 및 `src/store/useAppStore.ts` `applyAnalyticsDrilldown` 액션 추가; `pytest` `237 passed`, `node --test` `87 passed`, `npx tsc --noEmit && npm run build` `PASS`, `src/` TypeScript `any` `0건`).
 
 - **`[2026-12-10]` `[interactive-feature-planner]` [`03_ai_critique`]**: `ADR-06` 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 기획 추가 완료 (`CritiqueStatusResponse`·`CritiqueStatus` 텔레메트리 선택 필드, `backend/app/services/critique_telemetry.py` 로컬 EMA 보정·쓰로틀링·섹션 감지 설계, `set_tqdm_hook` 가중치 적재 실측, `vit_embeds` 1회 추출 공유, VR `live_scores` 중간 점수, `BaseStreamer`/`StoppingCriteria` 및 `mlx_vlm.stream_generate()` 토큰·속도 계측, 원문 미노출 서버 사이드 4단계 섹션 마일스톤 전환 및 `400ms` Polling 위젯/토스트 스펙을 `spec.md`·`architecture.md`·`decisions.md`·`verification.md` `AC-06`/`TC-CRT-24~30`에 반영하고 1차 완료 티켓 상세를 `archive/iter-01-resolved-tickets.md`로 아카이빙함).
 

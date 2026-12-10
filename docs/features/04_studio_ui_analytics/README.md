@@ -1,7 +1,7 @@
 ---
 domain: 04_studio_ui_analytics
 title: Studio UI, Design System & Gear Analytics
-status: implementing
+status: auditing
 depends_on: [00_core_foundation, 01_indexing_storage, 02_search_curation, 03_ai_critique]
 exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, FullscreenViewer]
 ---
@@ -10,9 +10,9 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 # 📊 [04_studio_ui_analytics] Studio UI, Design System & Gear Analytics
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🛠️ Implementing (2/4)`
-- **구현 진척도**: `[■■□□] 2/4` Steps
-- **QA 통과율**: `5/6 (83%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **구현 진척도**: `[■■■■] 4/4` Steps
+- **QA 통과율**: `6/6 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -34,26 +34,34 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 - [x] 탭/선택/풀스크린 Zustand 전역 스토어 및 풀스크린 줌/패닝/단축키·상세 키보드 탐색 제어 훅
   - 📂 구현: [`useAppStore.ts`](../../../src/store/useAppStore.ts), [`useFullscreenControls.ts`](../../../src/hooks/useFullscreenControls.ts), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts), [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts), [`photoDetailKeyboard.ts`](../../../src/utils/photoDetailKeyboard.ts), [`usePhotosQuery.ts`](../../../src/hooks/usePhotosQuery.ts) | 🧪 테스트: [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) (`PASS`)
 - [x] `@tanstack/react-virtual` 갤러리 그리드, 우측 상세 패널, 풀스크린 뷰어 및 Recharts 도넛/바 차트
-  - 📂 구현: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx)
+  - 📂 구현: [`PhotoGallery.tsx`](../../../src/components/PhotoGallery.tsx), [`PhotoCard.tsx`](../../../src/components/gallery/PhotoCard.tsx), [`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx), [`FullscreenViewer.tsx`](../../../src/components/FullscreenViewer.tsx), [`FullscreenToolbar.tsx`](../../../src/components/fullscreen/FullscreenToolbar.tsx), [`FullscreenNavigation.tsx`](../../../src/components/fullscreen/FullscreenNavigation.tsx), [`AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx), [`GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx), [`ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx)
 
-### 🚀 Active Iteration: 통계 차트 인터랙티브 드릴다운 (Click-to-Filter) `[To-Be]`
+### 🚀 Active Iteration: 통계 차트 인터랙티브 드릴다운 (Click-to-Filter) `[As-Is 완료]`
 - [x] **Step 1 [DB & Types]**: `[N/A - 02_search_curation의 SearchFilters.use_35mm_equivalent 확장 공유]`
 - [x] **Step 2 [Repo & API]**: `[N/A - 백엔드 /api/analytics/stats 추가 변경 없음]`
-- [ ] **Step 3 [Service & State]**: `useAppStore.ts`에 차트 항목 클릭 시 기존 필터를 초기화하고 선택된 장비/화각(`use_35mm_equivalent` 연동)/조리개 필터를 세팅한 뒤 `activeTab = 'gallery'`로 즉시 전환하는 `applyAnalyticsDrilldown(partialFilter)` 액션 추가
-- [ ] **Step 4 [UI & Integration]**: `GearDonutCharts.tsx`(카메라/렌즈 섹션 클릭) 및 `ExifBarCharts.tsx`(물리/35mm 화각 및 조리개 막대 클릭)에 포인터 커서·호버 툴팁 안내 및 드릴다운 핸들러 연결
+- [x] **Step 3 [Service & State]**: `useAppStore.ts`에 차트 항목 클릭 시 기존 필터를 초기화하고 선택된 장비/화각(`use_35mm_equivalent` 연동)/조리개 필터를 세팅한 뒤 `activeTab = 'gallery'`로 즉시 전환하는 `applyAnalyticsDrilldown(partialFilter)` 액션 및 공유 `use_35mm_equivalent` 계약 연동 완료
+  - 📂 구현: [`analyticsDrilldown.ts :: resolveAnalyticsDrilldownState`](../../../src/utils/analyticsDrilldown.ts), [`useAppStore.ts :: applyAnalyticsDrilldown`](../../../src/store/useAppStore.ts), [`searchFilters.ts :: sanitizeSearchFilters`](../../../src/utils/searchFilters.ts), [`photo.ts :: SearchFilters`](../../../src/types/photo.ts), [`schemas.py :: SearchFilter`](../../../backend/app/schemas.py), [`photo_repository.py :: PhotoRepository._apply_exif_filters`](../../../backend/app/repositories/photo_repository.py) | 🧪 테스트: [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs), [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs), [`test_api_search.py`](../../../backend/tests/test_api_search.py) (`PASS`)
+- [x] **Step 4 [UI & Integration]**: `AnalyticsView.tsx`(`CustomTooltip` 안내 문구 및 `applyAnalyticsDrilldown` 주입), `GearDonutCharts.tsx`(카메라/렌즈 섹션·범례 클릭), `ExifBarCharts.tsx`(실효 35mm 모드 폴백 연동 화각 및 조리개 막대 클릭) 포인터 커서 및 드릴다운 핸들러 연동 완료
+  - 📂 구현: [`AnalyticsView.tsx :: AnalyticsView`](../../../src/components/AnalyticsView.tsx), [`GearDonutCharts.tsx :: GearDonutCharts`](../../../src/components/analytics/GearDonutCharts.tsx), [`ExifBarCharts.tsx :: ExifBarCharts`](../../../src/components/analytics/ExifBarCharts.tsx) | 🧪 테스트: [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) (`PASS`)
 
 ---
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-09 / systematic-debugger / DEFECT-02 (P1) 해결 및 TC-UI-06 PASS (전 도메인 미해결 결함 0건)`
+- **직전 완료 작업**: `2026-12-10 / clean-code-developer / 04_studio_ui_analytics Step 4 [UI & Integration] 완료 (통계 차트 클릭 드릴다운 UI 통합, TC-UI-04 PASS 및 위키 As-Is 승격)`
 - **최근 커밋 (`Recent Commits`)**:
   - `bd92eb6` - `refactor(api): define explicit domain response types in ApiClient`
   - `c095184` - `refactor(ui): eliminate remaining any types across gallery, analytics, and hooks`
-- **Working Tree State**: 🟡 Modified (`DEFECT-01`·`DEFECT-02` 해결: `photo_repository.py`, `image.py`, `analyticsKpi.ts`, `AnalyticsKpiGrid.tsx`, `activePhotoList.ts`, `photoDetailKeyboard.ts`, `usePhotoDetail.ts`, `useFullscreenControls.ts`, `test_api_analytics.py`, `analyticsKpi.test.mjs`, `activePhotoNavigation.test.mjs` — 커밋 대기)
+- **생성/수정된 핵심 파일**:
+  - [`src/components/AnalyticsView.tsx`](../../../src/components/AnalyticsView.tsx) (`useAppStore` `applyAnalyticsDrilldown` 선택·전달 및 `CustomTooltip` `"클릭하여 갤러리에서 보기"` 안내 문구 추가)
+  - [`src/components/analytics/GearDonutCharts.tsx`](../../../src/components/analytics/GearDonutCharts.tsx) (`PieSectorDataItem`/`LegendPayload` 타입 안전 `handleCameraClick`/`handleLensClick` 및 `Pie`/`Cell`/`Legend` 포인터 커서 연동)
+  - [`src/components/analytics/ExifBarCharts.tsx`](../../../src/components/analytics/ExifBarCharts.tsx) (`isEffective35mmMode` 폴백 일치 및 `BarRectangleItem` `handleFocalLengthClick`/`handleApertureClick` 연동)
+  - 테스트: [`tests/frontend/analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) (`TC-UI-04.1~04.8` 전체 PASS)
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`236 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`81 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`237 passed`)
+  - `node --test tests/frontend/*.test.mjs` (`90 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
+  - `grep -rn "\bany\b" src/` (`0` TypeScript `any` types)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `04_studio_ui_analytics` 및 전체 5개 도메인 미해결 티켓 `0 / 0` 달성. Active Iteration Step 3~4(`useAppStore.ts` `applyAnalyticsDrilldown` 및 `GearDonutCharts.tsx`·`ExifBarCharts.tsx` 클릭 드릴다운) 개발 재개 (`"04_studio_ui_analytics 도메인 Step 3 개발 진행해줘"`).
+  - 다음 단계: `clean-code-auditor` 품질 감사 (`"04_studio_ui_analytics 도메인 클린코드 품질 감사 진행해줘"`).
+  - Recharts v3 `Pie`/`Legend`/`Bar` 클릭 페이로드 추출은 [`analyticsDrilldown.ts`](../../../src/utils/analyticsDrilldown.ts)의 `extractChartEntryName`에 위임되어 있으며, `ExifBarCharts.tsx`는 `focal_lengths_35mm.length === 0`일 때 `isEffective35mmMode`로 물리 화각 드릴다운(`use_35mm_equivalent: false`)을 일치시킵니다.
