@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Active DEFECT: 1건)`
-- **인수 조건 통과율**: `6 / 7 (86%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🧐 Auditing (0 Open Tickets)`
+- **인수 조건 통과율**: `7 / 7 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -41,7 +41,7 @@
 | `TC-UI-04` | Happy | 차트 클릭 갤러리 드릴다운 (Insights 차트 `"35mm"` 막대 클릭 시 갤러리 전환 + 35mm 필터 적용) | `AC-03` | `PASS (Fixed in DEFECT-03, DEFECT-04, DEFECT-05)` | [`analyticsDrilldown.test.mjs`](../../../tests/frontend/analyticsDrilldown.test.mjs) · [`searchFilters.test.mjs`](../../../tests/frontend/searchFilters.test.mjs) · [`test_api_search.py`](../../../backend/tests/test_api_search.py) · [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) |
 | `TC-UI-05` | Boundary | 장비 통계 빈도 상위 15개 선별 후 오름차순 정렬 및 "최다 활용 조리개" 최빈값 계산 | `AC-02` | `PASS (Fixed in DEFECT-01)` | [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py) · [`analyticsKpi.test.mjs`](../../../tests/frontend/analyticsKpi.test.mjs) |
 | `TC-UI-06` | Boundary | `getActivePhotoList` 활성 쿼리 우선 선택 및 `CritiqueDocumentModal` 오픈 시 `usePhotoDetail` `Escape`/`Arrow` 가로채기 차단 | `AC-01` | `PASS (Fixed in DEFECT-02)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
-| `TC-UI-07` | Boundary | `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `gallery` 탭 자동 전환 | `AC-01` | `FAIL (DEFECT-06)` | `deep-bug-hunter` 발굴 |
+| `TC-UI-07` | Boundary | `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `gallery` 탭 자동 전환 | `AC-01` | `PASS (Fixed in DEFECT-06)` | [`activePhotoNavigation.test.mjs`](../../../tests/frontend/activePhotoNavigation.test.mjs) |
 
 ---
 
@@ -73,10 +73,11 @@
 
 ### [DEFECT-06] `DetailPanel` 태그 클릭(`handleTagClick`) 시 비-갤러리 탭(`critique`/`analytics`)에서 `activeTab = 'gallery'` 전환 누락
 - **심각도**: 🟠 P1 High (`State Transition Incompleteness`)
-- **현재 상태**: 🟡 OPEN
-- **발생 위치**: [`usePhotoDetail.ts :: handleTagClick`](../../../src/hooks/usePhotoDetail.ts#L283-L286), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L217), [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L85)
-- **원인 및 재현 증거**: `CritiqueView`나 `GlobalCritiqueToast`를 통해 연 `DetailPanel`에서 태그 칩 클릭 시 `handleTagClick`이 `setSearchQuery(tag)`와 `setSelectedPhotoId(null)`만 호출하고 `setActiveTab('gallery')`를 호출하지 않아 패널만 닫히고 현재 탭에 그대로 머묾.
-- **최소 수정 설계**: `usePhotoDetail.ts` `handleTagClick`에서 `setActiveTab('gallery')`를 함께 호출.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정/추가 파일**: [`usePhotoDetail.ts :: handleTagClick`](../../../src/hooks/usePhotoDetail.ts#L33-L285), [`activePhotoNavigation.test.mjs :: TC-UI-07`](../../../tests/frontend/activePhotoNavigation.test.mjs#L257-L294)
+  - **원인 및 조치**: `CritiqueView`나 `GlobalCritiqueToast`를 통해 연 `DetailPanel`에서 태그 칩 클릭 시 `usePhotoDetail.ts`의 `handleTagClick`이 `setSearchQuery(tag)`와 `setSelectedPhotoId(null)`만 호출하고 `setActiveTab('gallery')`를 호출하지 않아 패널만 닫히고 현재 탭에 머물던 문제를 교정함. `useAppStore()`에서 `setActiveTab`을 함께 구조분해하고 `handleTagClick`이 `setSearchQuery(tag)`, `setActiveTab('gallery')`, `setSelectedPhotoId(null)`를 모두 호출하도록 수정(`<=300`줄·`any` 0건 유지)하고 `TC-UI-07` Red-to-Green 테스트를 보강함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`240 passed`), `node --test tests/frontend/*.test.mjs` (`94 passed`, `TC-UI-07` 포함), `npx tsc --noEmit && npm run build` (`PASS`), `grep -rn "\bany\b" src/` (`0건`)
 
 ### [DEFECT-01] `get_gear_analytics()` 빈도 집계 전 오름차순 `LIMIT 15` 절삭 및 `AnalyticsKpiGrid` "최다 활용 조리개" 오표시
 - **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)

@@ -1,7 +1,7 @@
 ---
 domain: 04_studio_ui_analytics
 title: Studio UI, Design System & Gear Analytics
-status: debugging
+status: auditing
 depends_on: [00_core_foundation, 01_indexing_storage, 02_search_curation, 03_ai_critique]
 exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, FullscreenViewer]
 ---
@@ -10,9 +10,9 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 # 📊 [04_studio_ui_analytics] Studio UI, Design System & Gear Analytics
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🧐 Auditing`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `6/7 (86%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `7/7 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,12 +48,12 @@ exposes: [DesignSystemTokens, AppStoreLayoutState, AnalyticsDashboard, Fullscree
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-05 (P1) 해결 완료 (exact_gear_match 기반 차트 드릴다운 == 정확 일치 및 SearchFilterMenu 수동 편집 ILIKE 보존; pytest 240 passed · node --test 93 passed · tsc/build PASS · src/ any 0건)`
+- **직전 완료 작업**: `2026-12-10 / systematic-debugger / DEFECT-06 (P1) 해결 완료 (usePhotoDetail.ts handleTagClick setActiveTab('gallery') 전환 복구; 04_studio_ui_analytics 0 / 0 open tickets; pytest 240 passed · node --test 94 passed · tsc/build PASS · src/ any 0건)`
 - **최근 커밋 (`Recent Commits`)**:
   - `0514f0e` - `docs(analytics): promote click-to-filter drilldown specs and sync wiki`
   - `64e3b4b` - `feat(analytics): add click-to-filter drilldown on gear and exif charts`
   - `6d5abbd` - `feat(search): support 35mm equivalent focal length filtering`
-- **발견된 미해결 결함 (`04_studio_ui_analytics`, `🟡 OPEN`)**:
-  - `DEFECT-06` (P1): `DetailPanel` `handleTagClick` 시 비-갤러리 탭에서 `activeTab = 'gallery'` 전환 누락
+- **발견된 미해결 결함 (`04_studio_ui_analytics`)**:
+  - 없음 (`0 / 0` open tickets)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `systematic-debugger` 1티켓 1세션 격리 절차에 따라 잔여 `DEFECT-06` 해결 권장 (`"04_studio_ui_analytics DEFECT-06 디버깅해줘"`).
+  - `04_studio_ui_analytics` 미해결 티켓 `0 / 0` 달성 (`🧐 Auditing`, `TC-UI-01~07` `7/7 (100%) PASS`); 잔여 오픈 결함 도메인인 `02_search_curation` `DEFECT-15` 해결 또는 본 도메인 QA/Sign-Off 진행 권장.
