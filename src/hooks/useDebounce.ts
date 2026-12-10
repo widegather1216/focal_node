@@ -1,9 +1,21 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
-export function useDebounce<T>(value: T, delay: number = 500): T {
+export function useDebounce<T>(
+  value: T,
+  delay: number = 500,
+  shouldSyncImmediately?: (nextValue: T) => boolean,
+): T {
   const [debouncedValue, setDebouncedValue] = useState<T>(value);
+  const shouldSyncRef = useRef(shouldSyncImmediately);
+  shouldSyncRef.current = shouldSyncImmediately;
+  const isImmediate = Boolean(shouldSyncImmediately?.(value));
 
   useEffect(() => {
+    if (isImmediate || shouldSyncRef.current?.(value)) {
+      setDebouncedValue(value);
+      return;
+    }
+
     const handler = setTimeout(() => {
       setDebouncedValue(value);
     }, delay);
@@ -11,7 +23,7 @@ export function useDebounce<T>(value: T, delay: number = 500): T {
     return () => {
       clearTimeout(handler);
     };
-  }, [value, delay]);
+  }, [value, delay, isImmediate]);
 
-  return debouncedValue;
+  return isImmediate ? value : debouncedValue;
 }

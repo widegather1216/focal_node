@@ -19,6 +19,10 @@ import {
   shouldAutoFetchNextPage,
   shouldShowFullPageGalleryError,
 } from '../utils/paginationGuard';
+import {
+  isImmediateSearchQuery,
+  resolveEffectiveSearchQuery,
+} from '../utils/searchRequest';
 import { GalleryLoaderRow } from './gallery/GalleryLoaderRow';
 import {
   GalleryEmptyView,
@@ -39,11 +43,11 @@ export function PhotoGallery({ selectedFolder }: PhotoGalleryProps) {
   const [scrollContainer, setScrollContainer] = useState<HTMLDivElement | null>(null);
   const [columnCount, setColumnCount] = useState(DEFAULT_GALLERY_COLUMNS);
   
-  const debouncedSearchQuery = useDebounce(searchQuery, 500);
-  const trimmedSearchQuery = searchQuery.trim();
-  const effectiveSearchQuery = trimmedSearchQuery.startsWith('similar:')
-    ? trimmedSearchQuery
-    : debouncedSearchQuery;
+  const debouncedSearchQuery = useDebounce(searchQuery, 500, isImmediateSearchQuery);
+  const effectiveSearchQuery = resolveEffectiveSearchQuery(
+    searchQuery,
+    debouncedSearchQuery,
+  );
   const queryContextKey = buildGalleryQueryContextKey(
     selectedFolder,
     effectiveSearchQuery,

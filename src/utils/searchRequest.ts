@@ -84,6 +84,21 @@ export interface SearchRequestSpec {
 }
 
 /**
+ * Returns true when a search query should bypass debouncing and sync immediately.
+ */
+export function isImmediateSearchQuery(query: string): boolean {
+  const trimmed = query.trim();
+  return trimmed === '' || trimmed.startsWith('similar:');
+}
+
+/**
+ * Resolves the active gallery search query, bypassing stale debounced text for immediate queries.
+ */
+export function resolveEffectiveSearchQuery(rawQuery: string, debouncedQuery: string): string {
+  return isImmediateSearchQuery(rawQuery) ? rawQuery.trim() : debouncedQuery;
+}
+
+/**
  * Builds the endpoint, payload, and error context for standard or similar photo search.
  */
 export function buildSearchRequestSpec(
