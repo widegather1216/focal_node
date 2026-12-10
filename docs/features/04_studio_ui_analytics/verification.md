@@ -2,9 +2,9 @@
 
 # 🧪 [04_studio_ui_analytics] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (6 Open REFACTOR Tickets)`
+- **검증 상태**: `🩹 Debugging (5 Open REFACTOR Tickets)`
 - **인수 조건 통과율**: `7 / 7 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 6건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
 
 ---
 
@@ -76,19 +76,11 @@
 - **현재 상태**: 🟢 RESOLVED — `src/` 전역 `any` 0건 달성 및 `PhotoSummary`/`GearStats`/`System` 명시 인터페이스 바인딩 완료.
 
 ### [REFACTOR-03] 백엔드 통계 포매터(`bool`/비유한 float) 크래시 가드, `GearStatsResponse` 스키마 도입 및 `PhotoRepository` 통계 분리·타입 정합화
-- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
-- **위치**: [`analytics.py :: get_analytics_stats`](../../../backend/app/api/analytics.py#L8-L11), [`schemas.py`](../../../backend/app/schemas.py#L26-L35), [`photo_repository.py :: _aggregate_field_stats / get_gear_analytics`](../../../backend/app/repositories/photo_repository.py#L495-L569)
-- **위반 규칙**: Type Safety & Defensive Coding (`bool`/`math.isfinite` 가드, API 응답 스키마 계약), Single Responsibility Principle (4개 도메인 결합 591줄 저장소), Hygiene (매직 넘버 `2`/`10`/`15` 및 `get_by_ids` 중복)
-- **발견된 문제**:
-  - `_format_focal_length_label`·`_format_aperture_label`이 `isinstance(value, bool)`과 `math.isfinite()`를 검사하지 않아 SQLite `REAL`의 `+Inf`/`NaN`(`+Inf > 0`으로 `positive_only` 통과) 입력 시 `round(float('inf'), 2)`에서 `OverflowError`/`ValueError` HTTP 500 크래시 위험이 있습니다.
-  - `schemas.py`에 `GearStatItem`/`GearStatsResponse`가 없고 `analytics.py`에 `response_model`·반환 타입이 누락되었으며, `PhotoRepository`(591줄)가 4개 도메인을 혼재하고 통계/필터 메서드 타입 어노테이션 및 상수(`APERTURE_ROUND_PRECISION = 2`, `TOP_*_LIMIT`)가 누락되었습니다.
-- **권장 개선안 (Suggested Diff)**:
-  ```python
-  # schemas.py: GearStatItem / GearStatsResponse 정의 및 analytics.py response_model=schemas.GearStatsResponse 적용
-  # photo_repository.py: _is_finite_real(value) = not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value))
-  # 통계 집계 메서드를 AnalyticsRepository로 분리하거나 상수·타입 힌트 일괄 적용
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`schemas.py :: GearStatItem / GearStatsResponse`](../../../backend/app/schemas.py#L206-L217), [`analytics.py :: get_analytics_stats`](../../../backend/app/api/analytics.py#L11-L14), [`analytics_repository.py :: AnalyticsRepository`](../../../backend/app/repositories/analytics_repository.py#L15-L123), [`photo_repository.py :: PhotoRepository`](../../../backend/app/repositories/photo_repository.py#L85-L518)
+  - **원인 및 조치**: `schemas.py`에 `GearStatItem`/`GearStatsResponse`를 정의하고 `analytics.py`에 `response_model=schemas.GearStatsResponse` 및 반환 타입 어노테이션을 적용함. 통계 집계를 [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py)의 `AnalyticsRepository`로 분리해 상수(`APERTURE_ROUND_PRECISION = 2`, `TOP_CAMERA_LIMIT = 10`, `TOP_LENS_LIMIT = 10`, `TOP_EXIF_LIMIT = 15`)를 추출하고 `_is_finite_real()` 가드 및 SQL `column < float("inf")` 필터로 `bool`/`+Inf`/`-Inf`/`NaN` 크래시·오집계를 차단함. `photo_repository.py`는 `get_by_ids` 청크 루프 중복 제거·누락 타입 어노테이션 보완·`get_gear_analytics()` 위임을 적용함.
+  - **회귀 테스트 결과**: `venv/bin/pytest backend/tests` (`243 passed`, [`test_api_analytics.py`](../../../backend/tests/test_api_analytics.py#L215-L287) `6 passed` 포함) (`PASS`)
 
 ### [REFACTOR-04] `useAppStore.ts`↔`api.ts` 순환 의존성 해소, 무선택자 스토어 구독 정리·God Store(317줄) 분리 및 폴더 삭제 상태 일원화
 - **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)

@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `clean-code-auditor` — `04_studio_ui_analytics` 3계층 전수 감사 완료 · `REFACTOR-03~08` [Must Fix 3, Should Fix 3] 발행)
+> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-03` 해결 완료 · `GearStatsResponse`/`AnalyticsRepository` 분리 · `pytest` `243 passed`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) ([Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md)) *(Open `DEFECT`: 전 도메인 `0건` · 잔여 개발 도메인: [`01_indexing_storage`](./features/01_indexing_storage/README.md), [`02_search_curation`](./features/02_search_curation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md))*
-- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-03~08)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) 3계층 전수 코드 품질 감사 완료 (`npx tsc --noEmit` PASS · `src/` `any` `0건` · `test_api_analytics.py` `4 passed` · 프론트엔드 도메인 테스트 `19 passed` · `REFACTOR-03~08` 발행)
+- **현재 단계 (Stage)**: `🩹 Debugging (04_studio_ui_analytics REFACTOR-04~08)`
+- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-03` 해결 완료 (`GearStatsResponse` 스키마·`AnalyticsRepository` 분리·`_is_finite_real` 방어 가드·`PhotoRepository` 정리 · `test_api_analytics.py` `6 passed` · `pytest` `243 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"04_studio_ui_analytics 도메인의 REFACTOR-03 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"04_studio_ui_analytics 도메인의 REFACTOR-04 티켓 해결해줘"` *(또는 잔여 개발: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`, `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
 
 ---
 
@@ -25,7 +25,7 @@
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
 | [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
-| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 6` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / clean-code-auditor / 04_studio_ui_analytics 3계층 전... |
+| [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 5` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-03 해결 완료 (GearStat... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
 *(※ 상태 범례: `📐 Planning` | `🛠️ Implementing` | `🧐 Auditing` | `🧪 QA Testing` | `🩹 Debugging` | `🟢 Sign-Off`)*
@@ -64,11 +64,11 @@ flowchart LR
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
 
+- **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-03` 해결 완료 (`backend/app/schemas.py`에 `GearStatItem`/`GearStatsResponse`를 추가하고 `backend/app/api/analytics.py`에 `response_model=schemas.GearStatsResponse` 및 명시적 반환 타입을 적용함; `backend/app/repositories/analytics_repository.py` 신설로 장비/EXIF 통계 집계 로직을 분리하고 상수(`APERTURE_ROUND_PRECISION = 2`, `TOP_CAMERA_LIMIT = 10`, `TOP_LENS_LIMIT = 10`, `TOP_EXIF_LIMIT = 15`) 및 `_is_finite_real()` 가드·SQL `column < float("inf")` 필터로 `bool`/`+Inf`/`-Inf`/`NaN` 500 크래시를 차단함; `photo_repository.py`는 `get_by_ids` 청크 루프 중복 제거·누락 타입 어노테이션 보완·`get_gear_analytics()` 위임을 적용함; `test_api_analytics.py` `6 passed` 포함 `pytest` `243 passed`).
+
 - **`[2026-12-10]` `[clean-code-auditor]` [`04_studio_ui_analytics`]**: 3계층(Backend & Types / State, Hooks & Utils / UI & Tests) 전수 코드 품질 감사 완료 및 `REFACTOR-03~08` 발행 (`🔴 Must Fix` 3건: `REFACTOR-03` 백엔드 통계 포매터 `bool`/비유한 float 크래시 가드·`GearStatsResponse` 스키마·`PhotoRepository` 통계 분리/타입 정합화, `REFACTOR-04` `useAppStore.ts`↔`api.ts` 순환 의존성·무선택자 구독·317줄 God Store 분리·폴더 삭제 상태 일원화, `REFACTOR-05` `zenHintTimerRef` 타이머 누수·`PhotoCard` `React.memo` 비교 누락·`AnimatePresence` exit 무효화·`DetailPanel` `null × null`·`onWheel` passive 차단; `🟡 Should Fix` 3건: `REFACTOR-06` TS 계약·EXIF/포매터 방어·`usePhotoDetail.ts` 정리, `REFACTOR-07` UI 중복 JSX·디자인 토큰 하드코딩 색상 제거, `REFACTOR-08` `TC-UI-07`/`test_api_analytics.py` 테스트 실효성 및 `spec.md`/`architecture.md` 위키 정합성 동기화; `tsc --noEmit` PASS, `src/` `any` `0건`, `test_api_analytics.py` `4 passed`, 프론트엔드 도메인 테스트 `19 passed`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-16` (P1) 해결 완료 (`backend/app/schemas.py` `SearchFilter`의 `f_number_min`/`f_number_max`/`focal_length_min`/`focal_length_max`에 `Field(default=None, ge=0, allow_inf_nan=False)`를 적용하고 `backend/app/main.py`에 `RequestValidationError` `_encode_validation_float` 핸들러를 추가해 `NaN`/`Infinity`/`-Infinity`/음수 float 입력의 500 직렬화 크래시 없이 HTTP `422`를 반환하도록 교정했으며, `src/utils/searchFilters.ts`(`clampNonNegativeFloat`, `parseNonNegativeNumericFilterInput`, `normalizeNonNegativeFloatFilters`) 및 `src/components/SearchFilterMenu.tsx`(`min={0}`) 연동으로 음수 조리개/화각 입력을 `0`으로 클램핑해 전 도메인 Open `0 / 0`을 복구함; `test_api_search.py`·`searchFilters.test.mjs` `TC-SRC-23` Red ➔ Green, `pytest` `241 passed`, `node --test` `100 passed`, `tsc && vite build` `PASS`, `src/` `any` 타입 `0건`).
-
-- **`[2026-12-10]` `[clean-code-auditor]` [`04_studio_ui_analytics`]**: 3계층(Backend & Types / State, Hooks & Utils / UI & Tests) 전수 코드 품질 감사 완료 및 `REFACTOR-03~08` 발행 (`🔴 Must Fix` 3건: `REFACTOR-03` 백엔드 통계 포매터 `bool`/비유한 float 크래시 가드·`GearStatsResponse` 스키마·`PhotoRepository` 통계 분리/타입 정합화, `REFACTOR-04` `useAppStore.ts`↔`api.ts` 순환 의존성·무선택자 구독·317줄 God Store 분리·폴더 삭제 상태 일원화, `REFACTOR-05` `zenHintTimerRef` 타이머 누수·`PhotoCard` `React.memo` 비교 누락·`AnimatePresence` exit 무효화·`DetailPanel` `null × null`·`onWheel` passive 차단; `🟡 Should Fix` 3건: `REFACTOR-06` TS 계약·EXIF/포매터 방어·`usePhotoDetail.ts` 정리, `REFACTOR-07` UI 중복 JSX·디자인 토큰 하드코딩 색상 제거, `REFACTOR-08` `TC-UI-07`/`test_api_analytics.py` 테스트 실효성 및 `spec.md`/`architecture.md` 위키 정합성 동기화; `tsc --noEmit` PASS, `src/` `any` `0건`, `test_api_analytics.py` `4 passed`, 프론트엔드 도메인 테스트 `19 passed`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`02_search_curation`]**: `DEFECT-15` (P1) 해결 완료 (`src/hooks/useDebounce.ts`에 `shouldSyncImmediately?: (nextValue: T) => boolean` 즉시 동기화 파라미터와 `shouldSyncRef`·`isImmediate` 가드를 도입해 `setTimeout` 없이 `setDebouncedValue(value)`·`value`를 즉시 반환하도록 교정하고, `src/utils/searchRequest.ts`에 `isImmediateSearchQuery`·`resolveEffectiveSearchQuery`를 분리해 `src/components/PhotoGallery.tsx`에 연동함으로써 `similar:` 우회 후 500ms 이내 검색어 초기화/입력 시 만료된 구 `debouncedSearchQuery` 부활 레이스를 차단함; `tests/frontend/searchAbort.test.mjs` `TC-SRC-22` 3종 Red ➔ Green, `node --test` `97 passed`, `pytest` `240 passed`, `tsc && vite build` `PASS`, `src/` `any` `0건`).
 

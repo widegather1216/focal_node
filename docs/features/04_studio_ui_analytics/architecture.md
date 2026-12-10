@@ -37,7 +37,9 @@ flowchart TD
 > 상태 태그: `[기존]` (Step 1~4 구현 완료)
 
 - **Backend / Core (`backend/app/`)**:
-  - `[기존]` [`analytics.py`](../../../backend/app/api/analytics.py): 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터
+  - `[기존]` [`analytics.py`](../../../backend/app/api/analytics.py): 카메라/렌즈 점유율, 물리/35mm 환산 화각, 조리개 집계 라우터 (`GearStatsResponse` 응답 계약 적용)
+  - `[기존]` [`analytics_repository.py`](../../../backend/app/repositories/analytics_repository.py): `AnalyticsRepository` — 카메라/렌즈/화각/조리개 통계 집계, 상수(`TOP_*_LIMIT`, `APERTURE_ROUND_PRECISION`) 및 `_is_finite_real` 방어 포맷터
+  - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `GearStatItem`, `GearStatsResponse` Pydantic 통계 응답 스키마
 - **Frontend / Client (`src/`)**:
   - `[기존]` [`App.css`](../../../src/App.css): 전역 다크룸 CSS 변수(`--bg-canvas`, `--accent-focal` 등) 및 유틸리티
   - `[기존]` [`analytics.ts`](../../../src/types/analytics.ts): `GearStatItem`, `GearStats`, `ChartTooltipProps` 인터페이스
