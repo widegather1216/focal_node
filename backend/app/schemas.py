@@ -105,6 +105,7 @@ class SearchFilter(BaseModel):
     f_number_max: Optional[float] = None
     focal_length_min: Optional[float] = None
     focal_length_max: Optional[float] = None
+    use_35mm_equivalent: bool = True
     date_from: Optional[datetime] = None
     date_to: Optional[datetime] = None
 

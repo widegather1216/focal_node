@@ -1037,5 +1037,96 @@ def test_tc_src_21_rejects_oversized_and_out_of_range_pagination_and_iso_bounds(
     assert valid_similar_resp.json() == []
 
 
+def _seed_focal_length_photo(
+    db_session,
+    photo_id: str,
+    file_name: str,
+    focal_length: float,
+    focal_length_35mm: float | None,
+) -> None:
+    db_session.add_all([
+        Image(
+            id=photo_id,
+            parent_dir="/focal",
+            file_path=f"/focal/{file_name}",
+            file_name=file_name,
+            file_size=1024,
+            file_mtime=time.time(),
+            mime_type="image/jpeg",
+        ),
+        ImageMetadata(
+            image_id=photo_id,
+            focal_length=focal_length,
+            focal_length_35mm=focal_length_35mm,
+        ),
+    ])
+    db_session.commit()
+
+
+def test_tc_ui_04_search_focal_length_supports_35mm_equivalent_and_physical_modes(
+    client, db_session
+):
+    _seed_focal_length_photo(db_session, "apsc_23_eq35", "apsc_23.jpg", 23.0, 35.0)
+    _seed_focal_length_photo(db_session, "ff_35_null", "ff_35.jpg", 35.0, None)
+    _seed_focal_length_photo(db_session, "apsc_35_eq52", "apsc_35.jpg", 35.0, 52.5)
+    _seed_focal_length_photo(db_session, "tele_85", "tele_85.jpg", 85.0, 85.0)
+
+    assert PhotoRepository._has_active_filters(SearchFilter()) is False
+
+    empty_filter_resp = client.post(
+        "/api/search",
+        json={"filters": {}, "limit": 20, "offset": 0},
+    )
+    assert empty_filter_resp.status_code == 200
+    assert {item["id"] for item in empty_filter_resp.json()} == {
+        "apsc_23_eq35",
+        "ff_35_null",
+        "apsc_35_eq52",
+        "tele_85",
+    }
+
+    default_eq_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {"focal_length_min": 35.0, "focal_length_max": 35.0},
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert default_eq_resp.status_code == 200
+    assert {item["id"] for item in default_eq_resp.json()} == {"apsc_23_eq35", "ff_35_null"}
+
+    explicit_eq_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {
+                "focal_length_min": 35.0,
+                "focal_length_max": 35.0,
+                "use_35mm_equivalent": True,
+            },
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert explicit_eq_resp.status_code == 200
+    assert {item["id"] for item in explicit_eq_resp.json()} == {"apsc_23_eq35", "ff_35_null"}
+
+    physical_resp = client.post(
+        "/api/search",
+        json={
+            "filters": {
+                "focal_length_min": 35.0,
+                "focal_length_max": 35.0,
+                "use_35mm_equivalent": False,
+            },
+            "limit": 20,
+            "offset": 0,
+        },
+    )
+    assert physical_resp.status_code == 200
+    assert {item["id"] for item in physical_resp.json()} == {"ff_35_null", "apsc_35_eq52"}
+
+
+
 
 

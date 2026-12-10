@@ -93,6 +93,12 @@ export function sanitizeSearchFilters(
     isActiveFilterValue(filterValue),
   );
   const activeFilters = Object.fromEntries(activeEntries) as SearchFilters;
+  if (
+    activeFilters.focal_length_min === undefined &&
+    activeFilters.focal_length_max === undefined
+  ) {
+    delete activeFilters.use_35mm_equivalent;
+  }
   return normalizeIsoFilterRange(activeFilters);
 }
 
@@ -110,7 +116,8 @@ export function toggleFavoriteFilter(
 export function countActiveSearchFilters(
   filters: SearchFilters | null | undefined,
 ): number {
-  return Object.keys(sanitizeSearchFilters(filters)).length;
+  const sanitized = sanitizeSearchFilters(filters);
+  return Object.keys(sanitized).filter((key) => key !== 'use_35mm_equivalent').length;
 }
 
 export function hasActiveSearchFilters(

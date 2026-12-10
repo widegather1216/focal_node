@@ -8,6 +8,7 @@ export interface SearchFilters {
   f_number_max?: number;
   focal_length_min?: number;
   focal_length_max?: number;
+  use_35mm_equivalent?: boolean;
   date_from?: string;
   date_to?: string;
 }

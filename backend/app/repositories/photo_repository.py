@@ -212,13 +212,21 @@ class PhotoRepository:
             escaped_lens = _escape_like_pattern(lens_model)
             query = query.filter(models.ImageMetadata.lens_model.ilike(f"%{escaped_lens}%", escape="\\"))
 
+        raw_use_35mm = getattr(filters, "use_35mm_equivalent", True)
+        use_35mm_equivalent = True if raw_use_35mm is None else bool(raw_use_35mm)
+        focal_length_col = (
+            func.coalesce(models.ImageMetadata.focal_length_35mm, models.ImageMetadata.focal_length)
+            if use_35mm_equivalent
+            else models.ImageMetadata.focal_length
+        )
+
         range_mappings = [
             ("iso_min", models.ImageMetadata.iso, lambda col, val: col >= val),
             ("iso_max", models.ImageMetadata.iso, lambda col, val: col <= val),
             ("f_number_min", models.ImageMetadata.f_number, lambda col, val: col >= val),
             ("f_number_max", models.ImageMetadata.f_number, lambda col, val: col <= val),
-            ("focal_length_min", models.ImageMetadata.focal_length, lambda col, val: col >= val),
-            ("focal_length_max", models.ImageMetadata.focal_length, lambda col, val: col <= val),
+            ("focal_length_min", focal_length_col, lambda col, val: col >= val),
+            ("focal_length_max", focal_length_col, lambda col, val: col <= val),
             ("date_from", models.ImageMetadata.capture_date, lambda col, val: col >= _resolve_date_filter_bound(val, end_of_day=False)),
             ("date_to", models.ImageMetadata.capture_date, lambda col, val: col <= _resolve_date_filter_bound(val, end_of_day=True)),
         ]

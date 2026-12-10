@@ -158,3 +158,58 @@ test('TC-SRC-21.3: SearchFilterMenu and FilterRangeInput wire integer ISO input 
   assert.equal(rangeInputSource.includes('step?:'), true);
 });
 
+test('TC-UI-04.6: use_35mm_equivalent acts as focal-length modifier and is stripped when focal range is absent', () => {
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      focal_length_min: 35,
+      focal_length_max: 35,
+      use_35mm_equivalent: true,
+    }),
+    {
+      focal_length_min: 35,
+      focal_length_max: 35,
+      use_35mm_equivalent: true,
+    },
+  );
+
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      focal_length_min: 23,
+      use_35mm_equivalent: false,
+    }),
+    {
+      focal_length_min: 23,
+      use_35mm_equivalent: false,
+    },
+  );
+
+  assert.deepEqual(sanitizeSearchFilters({ use_35mm_equivalent: true }), {});
+  assert.deepEqual(sanitizeSearchFilters({ use_35mm_equivalent: false }), {});
+  assert.deepEqual(
+    sanitizeSearchFilters({
+      camera_model: 'ILCE-7RM5',
+      focal_length_min: Number.NaN,
+      use_35mm_equivalent: true,
+    }),
+    { camera_model: 'ILCE-7RM5' },
+  );
+
+  assert.equal(
+    countActiveSearchFilters({
+      focal_length_min: 35,
+      focal_length_max: 35,
+      use_35mm_equivalent: true,
+    }),
+    2,
+  );
+  assert.equal(
+    countActiveSearchFilters({
+      focal_length_min: 23,
+      use_35mm_equivalent: false,
+    }),
+    1,
+  );
+  assert.equal(countActiveSearchFilters({ use_35mm_equivalent: true }), 0);
+  assert.equal(hasActiveSearchFilters({ use_35mm_equivalent: true }), false);
+});
+
