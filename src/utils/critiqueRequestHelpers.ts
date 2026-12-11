@@ -10,6 +10,43 @@ const JOB_CLEANUP_DELAY_MS = 3500;
  * DetailPanel cancellation and GlobalCritiqueToast cancellation abort the live fetch.
  */
 export const activeCritiqueAbortControllers = new Map<string, AbortController>();
+const pendingPostControllers = new Map<string, AbortController>();
+const postPendingListeners = new Set<() => void>();
+let nextCritiqueRunKeySeq = 0;
+
+function allocateCritiqueRunKey(): number {
+  nextCritiqueRunKeySeq += 1;
+  return nextCritiqueRunKeySeq;
+}
+
+function notifyPostPendingListeners(): void {
+  postPendingListeners.forEach((listener) => listener());
+}
+
+function markCritiquePostPending(photoId: string, controller: AbortController): void {
+  pendingPostControllers.set(photoId, controller);
+  notifyPostPendingListeners();
+}
+
+function clearCritiquePostPending(photoId: string, controller?: AbortController): void {
+  const existing = pendingPostControllers.get(photoId);
+  if (!existing) return;
+  if (controller && existing !== controller) return;
+  pendingPostControllers.delete(photoId);
+  notifyPostPendingListeners();
+}
+
+export function isCritiquePostPending(photoId: string | null | undefined): boolean {
+  if (!photoId) return false;
+  return pendingPostControllers.has(photoId);
+}
+
+export function subscribeCritiquePostPending(listener: () => void): () => void {
+  postPendingListeners.add(listener);
+  return () => {
+    postPendingListeners.delete(listener);
+  };
+}
 
 export interface CritiqueQueryClient {
   setQueryData: <T>(
@@ -32,7 +69,7 @@ export interface ExecuteCritiqueRequestDeps {
   recoverInterruptedCritique: (deps: CritiqueRecoveryDeps, originalError: unknown) => Promise<void>;
   addGeneratingPhotoId: (photoId: string) => void;
   removeGeneratingPhotoId: (photoId: string) => void;
-  setActiveCritiqueJob: (job: { photoId: string; fileName?: string } | null) => void;
+  setActiveCritiqueJob: (job: { photoId: string; fileName?: string; runKey?: number } | null) => void;
   getActiveCritiqueJobPhotoId: () => string | null;
   onSetActiveCritiqueText: (critiqueText: string) => void;
   onSetError: (photoId: string, errorMessage: string) => void;
@@ -104,6 +141,7 @@ export function abortCritiqueControllerForPhoto(
   const existingController = controllersByPhoto.get(photoId);
   if (!existingController) return false;
   controllersByPhoto.delete(photoId);
+  clearCritiquePostPending(photoId, existingController);
   existingController.abort();
   return true;
 }
@@ -226,14 +264,20 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
 
   clearPhotoJobCleanupTimer(timersByPhoto, photoId);
   const abortController = registerCritiqueAbortController(controllersByPhoto, photoId);
+  markCritiquePostPending(photoId, abortController);
   if (deps.isMounted()) {
     deps.onClearError(photoId);
   }
   deps.addGeneratingPhotoId(photoId);
-  deps.setActiveCritiqueJob({ photoId, fileName: deps.fileName });
+  deps.setActiveCritiqueJob({
+    photoId,
+    fileName: deps.fileName,
+    runKey: allocateCritiqueRunKey(),
+  });
 
   try {
     const critiqueResult = await deps.requestCritique(photoId, abortController.signal);
+    clearCritiquePostPending(photoId, abortController);
     if (critiqueResult.status === 'cancelled' || abortController.signal.aborted) {
       return;
     }
@@ -245,11 +289,13 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
     }
     deps.invalidateCritiqueQueries(photoId);
   } catch (caughtError: unknown) {
+    clearCritiquePostPending(photoId, abortController);
     await deps.recoverInterruptedCritique(
       createRecoveryDeps(deps, photoId, abortController.signal),
       caughtError,
     );
   } finally {
+    clearCritiquePostPending(photoId, abortController);
     finalizeCritiqueRequest(deps, photoId, abortController);
   }
 }

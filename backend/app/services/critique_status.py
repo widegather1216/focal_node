@@ -118,14 +118,14 @@ def _evict_inactive_run_entries(
         registry.pop(stale_run, None)
 
 
-def _build_idle_status(photo_id: str) -> Dict[str, Any]:
+def _build_empty_status(photo_id: str, status: str, message: str) -> Dict[str, Any]:
     return {
         "photo_id": photo_id,
         "step": 0,
         "total_steps": 4,
-        "message": "준비 중...",
+        "message": message,
         "progress": 0,
-        "status": "idle",
+        "status": status,
         "critique": None,
         "critique_en": None,
         "overall_score": None,
@@ -135,6 +135,10 @@ def _build_idle_status(photo_id: str) -> Dict[str, Any]:
         "critique_updated_at": None,
         **_empty_telemetry_fields(),
     }
+
+
+def _build_idle_status(photo_id: str) -> Dict[str, Any]:
+    return _build_empty_status(photo_id, "idle", "준비 중...")
 
 
 def _query_db_critique_fallback(photo_id: str) -> Optional[Dict[str, Any]]:
@@ -444,7 +448,13 @@ class CritiqueStatusManager:
             raise CritiqueCancelledException(f"Critique generation for photo '{photo_id}' was cancelled by user.")
 
     def start_run(self, photo_id: str) -> int:
-        return self.reset(photo_id)
+        """Atomically registers a new run in 'processing' state so polling never hits stale DB fallback."""
+        with self._lock:
+            new_run_id = self._reset_locked(photo_id)
+            if photo_id not in self._statuses:
+                self._evict_stale_statuses_locked()
+            self._statuses[photo_id] = _build_empty_status(photo_id, "processing", "비평 준비 중...")
+            return new_run_id
 
     def _reset_locked(self, photo_id: str) -> int:
         previous_run_id = self._active_run_ids.get(photo_id)

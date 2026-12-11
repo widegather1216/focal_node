@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertCircle, ChevronRight, Loader2, Sparkles, X, XCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../store/useAppStore';
 import { CritiqueStatus } from '../../types/critique';
 import { useCritiqueStatusPolling } from '../../hooks/useCritiqueStatusPolling';
+import { isCritiquePostPending, subscribeCritiquePostPending } from '../../utils/critiqueRequestHelpers';
 import { resolveCritiqueToastViewState } from '../../utils/critiqueStatusHelpers';
 
 export const GlobalCritiqueToast: React.FC = () => {
@@ -15,7 +16,8 @@ export const GlobalCritiqueToast: React.FC = () => {
     setActiveCritiqueJob,
     cancelActiveCritique,
     selectedPhotoId,
-    setSelectedPhotoId
+    setSelectedPhotoId,
+    isActiveJobGenerating,
   } = useAppStore(
     useShallow((state) => ({
       activeCritiqueJob: state.activeCritiqueJob,
@@ -23,10 +25,19 @@ export const GlobalCritiqueToast: React.FC = () => {
       cancelActiveCritique: state.cancelActiveCritique,
       selectedPhotoId: state.selectedPhotoId,
       setSelectedPhotoId: state.setSelectedPhotoId,
+      isActiveJobGenerating: state.activeCritiqueJob?.photoId
+        ? state.generatingCritiquePhotoIds.has(state.activeCritiqueJob.photoId)
+        : false,
     })),
   );
   const dismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeJobPhotoId = activeCritiqueJob?.photoId ?? null;
+  const activeJobRunKey = activeCritiqueJob?.runKey ?? null;
+  const isActivePostPending = useSyncExternalStore(
+    subscribeCritiquePostPending,
+    () => isCritiquePostPending(activeJobPhotoId),
+    () => false,
+  );
 
   const clearDismissTimer = useCallback(() => {
     if (dismissTimerRef.current !== null) {
@@ -38,7 +49,7 @@ export const GlobalCritiqueToast: React.FC = () => {
   useEffect(() => {
     clearDismissTimer();
     return clearDismissTimer;
-  }, [activeJobPhotoId, clearDismissTimer]);
+  }, [activeJobPhotoId, activeJobRunKey, clearDismissTimer]);
 
   const handleTerminalStatus = useCallback(
     (terminalStatus: CritiqueStatus) => {
@@ -52,17 +63,20 @@ export const GlobalCritiqueToast: React.FC = () => {
         const latestState = useAppStore.getState();
         if (
           latestState.activeCritiqueJob?.photoId === activeJobPhotoId &&
+          (latestState.activeCritiqueJob?.runKey ?? null) === activeJobRunKey &&
           !latestState.generatingCritiquePhotoIds.has(activeJobPhotoId)
         ) {
           setActiveCritiqueJob(null);
         }
       }, 4000);
     },
-    [activeJobPhotoId, clearDismissTimer, queryClient, setActiveCritiqueJob]
+    [activeJobPhotoId, activeJobRunKey, clearDismissTimer, queryClient, setActiveCritiqueJob]
   );
 
   const status = useCritiqueStatusPolling(activeJobPhotoId, Boolean(activeJobPhotoId), {
     onTerminal: handleTerminalStatus,
+    runKey: activeJobRunKey,
+    isRequestInFlight: isActiveJobGenerating && isActivePostPending,
   });
 
   // Show floating toast only when job exists AND DetailPanel for that photo is closed

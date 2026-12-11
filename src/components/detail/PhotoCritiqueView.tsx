@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo, useSyncExternalStore } from 'react';
 import {
   Wand2,
   RefreshCw,
@@ -10,6 +10,7 @@ import {
   ChevronUp
 } from 'lucide-react';
 import { useCritiqueStatusPolling } from '../../hooks/useCritiqueStatusPolling';
+import { isCritiquePostPending, subscribeCritiquePostPending } from '../../utils/critiqueRequestHelpers';
 import { CritiqueProgressWidget } from '../critique/CritiqueProgressWidget';
 import { CritiqueErrorBanner } from '../critique/CritiqueErrorBanner';
 import {
@@ -86,7 +87,14 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
 }) => {
   const openCritiqueDocument = useAppStore((state) => state.openCritiqueDocument);
   const [isExpanded, setIsExpanded] = useState(false);
-  const status = useCritiqueStatusPolling(photoId, Boolean(loadingCritique && photoId));
+  const isPostPending = useSyncExternalStore(
+    subscribeCritiquePostPending,
+    () => isCritiquePostPending(photoId),
+    () => false,
+  );
+  const status = useCritiqueStatusPolling(photoId, Boolean(loadingCritique && photoId), {
+    isRequestInFlight: Boolean(loadingCritique && isPostPending),
+  });
 
   useEffect(() => {
     setIsExpanded(false);

@@ -381,18 +381,29 @@ async def _handle_pipeline_cancellation(
                 raise
 
 
+async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str, dict]:
+    from services.critique_status import critique_status_manager
+
+    try:
+        return await asyncio.to_thread(_get_photo_and_metadata, photo_id)
+    except ValueError:
+        if critique_status_manager.is_active_run(photo_id, run_id):
+            critique_status_manager.clear(photo_id)
+        raise
+
+
 async def _run_critique_pipeline(
     payload: schemas.CritiqueRequest,
     run_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     from services.critique_status import CritiqueCancelledException, critique_status_manager
 
-    effective_run_id = run_id if run_id is not None else critique_status_manager.reset(payload.photo_id)
+    effective_run_id = run_id if run_id is not None else critique_status_manager.start_run(payload.photo_id)
     context_token = critique_status_manager.set_run_context(payload.photo_id, effective_run_id)
     critique_status_manager.set_run_started_at(payload.photo_id, run_id=effective_run_id)
     engine_used = payload.engine or "unipercept"
     try:
-        file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, payload.photo_id)
+        file_path, meta_data = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
         critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
         if engine_used == "unipercept":
             critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
@@ -475,7 +486,7 @@ class ChatService:
             if existing_task and not existing_task.done():
                 return existing_task
 
-            run_id = critique_status_manager.reset(photo_id)
+            run_id = critique_status_manager.start_run(photo_id)
             task = asyncio.create_task(_run_critique_pipeline(payload, run_id=run_id))
             setattr(task, "_critique_run_id", run_id)
             _critique_tasks[photo_id] = task
