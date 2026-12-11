@@ -269,14 +269,19 @@ async def _execute_gemma_critique_pipeline(
     run_id: Optional[int] = None,
 ) -> tuple[str, Optional[dict], Optional[str]]:
     from services.critique_status import CritiqueCancelledException, critique_status_manager
+    from services.critique_telemetry import GEMMA_DISPLAY_NAME
 
     print("[ChatService] Starting Gemma 4 VLM direct critique generation...", flush=True)
-    critique_status_manager.update(photo_id, 2, 4, "비평 작성 중", 50, run_id=run_id)
+    critique_status_manager.update(
+        photo_id, 3, 4, "Gemma 4 비평 준비 중...", 50, run_id=run_id, model_name=GEMMA_DISPLAY_NAME
+    )
     critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, meta_data, photo_id, run_id)
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
 
     print("[ChatService] Starting Gemma document structuring pass...", flush=True)
-    critique_status_manager.update(photo_id, 3, 4, "[Gemma] 리포트 문서 양식 다듬는 중...", 75, run_id=run_id)
+    critique_status_manager.update(
+        photo_id, 3, 4, "리포트 문서 양식 다듬는 중...", 85, run_id=run_id, model_name=GEMMA_DISPLAY_NAME
+    )
     try:
         structured = await asyncio.to_thread(
             _format_critique_sync, critique_text, meta_data, photo_id, run_id
@@ -314,6 +319,9 @@ async def _finalize_critique_success(
     critique_en = raw_en.strip() if (raw_en and isinstance(raw_en, str) and raw_en.strip()) else None
     updated_iso = models.utcnow().isoformat()
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
+    critique_status_manager.update(
+        payload.photo_id, 4, 4, "비평 결과 저장 중...", 98, status="processing", run_id=run_id, sub_phase="saving"
+    )
     await asyncio.to_thread(_save_critique_to_db, payload.photo_id, critique_text, updated_iso, scores_dict, raw_en)
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
     critique_status_manager.update(
@@ -350,7 +358,7 @@ async def _dispatch_engine_pipeline(
     meta_data: dict,
     run_id: Optional[int] = None,
 ) -> Any:
-    if payload.engine == "unipercept":
+    if (payload.engine or "unipercept") == "unipercept":
         return await _execute_unipercept_critique_pipeline(file_path, meta_data, payload.photo_id, run_id=run_id)
     return await _execute_gemma_critique_pipeline(file_path, meta_data, payload.photo_id, run_id=run_id)
 
@@ -381,11 +389,13 @@ async def _run_critique_pipeline(
 
     effective_run_id = run_id if run_id is not None else critique_status_manager.reset(payload.photo_id)
     context_token = critique_status_manager.set_run_context(payload.photo_id, effective_run_id)
+    critique_status_manager.set_run_started_at(payload.photo_id, run_id=effective_run_id)
     engine_used = payload.engine or "unipercept"
     try:
         file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, payload.photo_id)
         critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
-        critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
+        if engine_used == "unipercept":
+            critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
         print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
         pipeline_result = await _dispatch_engine_pipeline(payload, file_path, meta_data, run_id=effective_run_id)
         critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
