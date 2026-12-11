@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🧐 Auditing (ADR-06 Step 4/4 완료 · 전 TC PASS)`
-- **인수 조건 통과율**: `30 / 30 (100% — As-Is 23 + ADR-06 Step 1~4 7 PASS)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 6건)`
+- **인수 조건 통과율**: `30 / 36 (83%)`
+- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -92,10 +92,52 @@
 | `TC-CRT-28` | Boundary | 로컬 EMA 파일 미존재/손상 시 기본값(`220`/`1400`) 폴백 및 예상치 초과 시 상한 점근 클램핑(단조 증가) | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) |
 | `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
+| `TC-CRT-31` | Boundary | 재분석/재시도 시 `reset()` DB 폴백 공백 및 선행 폴링 레이스 차단 (`400ms` 폴링 유지·토스트 중단 정상) | `AC-06` | `FAIL (DEFECT-12)` | `DEFECT-12` |
+| `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `FAIL (DEFECT-13)` | `DEFECT-13` |
+| `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `FAIL (DEFECT-14)` | `DEFECT-14` |
+| `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `FAIL (DEFECT-15)` | `DEFECT-15` |
+| `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `FAIL (DEFECT-16)` | `DEFECT-16` |
+| `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `FAIL (DEFECT-17)` | `DEFECT-17` |
 
 ---
 
 ## 🚨 3. 결함 리포트 (Defect Logs)
+
+### [DEFECT-12] 재분석("다시 분석")·재시도 시 `reset()` DB 폴백 공백 + 선행 폴링 레이스로 400ms 폴링 영구 중단 및 토스트 중단 불가
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🔴 P0 Critical · `Concurrency Race / Seam Data Poisoning` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`critique_status.py :: CritiqueStatusManager.get, _reset_locked`](../../../backend/app/services/critique_status.py#L385-L464) · [`chat_service.py :: _run_critique_pipeline, _get_or_create_critique_task`](../../../backend/app/services/chat_service.py#L390-L481) · [`critiqueRequestHelpers.ts :: executeCritiqueRequest`](../../../src/utils/critiqueRequestHelpers.ts#L232-L236) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L57-L91) · [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L64-L84)
+- **원인 및 실증**: `reset()`이 `_statuses.pop()`으로 상태를 삭제해 첫 `update()` 전 `get()`이 SQLite 과거 비평(`completed`, `100%`)을 폴백 반환하며(`P1_RESET_FALLBACK: completed 100 OLD_DB`), 프론트엔드 `executeCritiqueRequest`가 `POST` 처리 전 동기 폴링을 시작해 구 실행 터미널 수신 즉시 `isStopped = true`로 폴링이 영구 중단되고 토스트 `X`가 `"닫기"`로 바뀜(`isTerminalCritiqueStatus(staleCompleted) === true`).
+- **최소 수정 방향**: 신규 실행 시작 시 `_statuses[photo_id]`를 초기 `processing` 엔트리로 원자적 기록(`clear()`와 분리)하고, 폴링 훅/응답에서 요청 시작 직후 구 세대 터미널 오인 종료를 가드.
+
+### [DEFECT-13] `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 UniPercept → Gemma-only 사일런트 강등
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🔴 P0 Critical · `Concurrency Race / Silent Degradation` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`base_model.py :: acquire_gpu_excluding_peer, unload_peer_model_if_idle`](../../../backend/app/services/base_model.py#L174-L217) · [`mlx_adapters.py :: _run_mlx_vlm_stream_generation, generate_perceptual_critique`](../../../backend/app/services/mlx_adapters.py#L464-L648) · [`unipercept_adapter.py :: _acquire_model_for_request, generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L209-L985) · [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L257-L259)
+- **원인 및 실증**: `acquire_gpu_excluding_peer`의 `deadline = monotonic() + 15.0`이 `GPU_LOCK.acquire()` 대기 시간까지 포함하며 정상 30~90초 추론 중 `active_requests == 1` 피어를 15초 만에 `RuntimeError`로 실패시킴(Gemma는 `GPU_LOCK` 해제 후 `finally`에서 `active_requests` 감소). UniPercept 진입 시 Gemma-only로 사일런트 강등, Gemma/인덱싱/종합요약 진입 시 500 크래시 유발(`P2_ACQUIRE_TIMEOUT: Timed out waiting for peer model unload before acquiring GPU_LOCK.`).
+- **최소 수정 방향**: `BaseKeepAliveModel`에 취소 가능한 조건 대기(`Condition`/유휴 전환 대기) 또는 적절한 상한 정책을 도입하고, `GemmaAdapter`의 `GPU_LOCK` 경계와 `active_requests` 해제 순서를 정합화.
+
+### [DEFECT-14] `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출 (Metal 직렬화 위반)
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Concurrency Race` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`chat_service.py :: _clear_device_caches, _unload_critique_models`](../../../backend/app/services/chat_service.py#L39-L73) · [`unipercept_adapter.py :: _release_pixel_values, generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L245-L982) · [`mlx_adapters.py :: GemmaAdapter`](../../../backend/app/services/mlx_adapters.py#L497-L741)
+- **원인 및 실증**: 취소/오류 정리 경로의 `_clear_device_caches()`와 어댑터 `finally`/`except RuntimeError`가 `GPU_LOCK` 외부에서 `clear_mps_cache(synchronize=True)` 및 `clear_mlx_cache()`를 호출해 `SigLIP2Adapter` 등 활성 MPS/MLX Metal 커널과 경합함(`P3_MPS_OUTSIDE_LOCK: [(True, True)]`, Rule 2.4 / `GOTCHA-04` 위반).
+- **최소 수정 방향**: `_clear_device_caches()` 및 어댑터 정리 경로의 MPS/MLX 캐시 해제를 반드시 `with GPU_LOCK:` 내부에서만 수행.
+
+### [DEFECT-15] Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent Degradation / False Success` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`mlx_adapters.py :: _execute_perceptual_critique_generation, _execute_document_structuring_generation`](../../../backend/app/services/mlx_adapters.py#L587-L736) · [`chat_service.py :: _run_gemma_perceptual_stage, _run_critique_pipeline`](../../../backend/app/services/chat_service.py#L233-L404)
+- **원인 및 실증**: Gemma 스트리밍이 빈 문자열/공백을 반환해도 스코어보드 헤더(116자)를 먼저 전치해 `raw_en` 폴백과 빈 본문 가드를 모두 통과시키고 본문 0자 비평을 `completed`로 영구 저장함. 문서 정돈 패스에서도 `_preserve_scoreboard_header`가 `len(output) > 30` 검사보다 먼저 실행돼 `critique_draft` 본문을 증발시킴(`P4_EMPTY_SHELL: True 118 POLISH_LOST_DRAFT: True 45`).
+- **최소 수정 방향**: 스코어보드 헤더 전치 전 `if not output:` 검증으로 `RuntimeError`(`raw_en` 폴백)를 트리거하고, 문서 정돈은 `len(output) > 30` 확인 후 헤더를 보존.
+
+### [DEFECT-16] UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기된 `live_scores`가 `completed`까지 잔류 오염
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Stale Telemetry / Cross-Stage State Poisoning` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`unipercept_adapter.py :: _run_vr_domains`](../../../backend/app/services/unipercept_adapter.py#L536-L582) · [`critique_status.py :: _resolve_live_scores_locked`](../../../backend/app/services/critique_status.py#L291-L307) · [`chat_service.py :: _execute_gemma_critique_pipeline, _finalize_critique_success`](../../../backend/app/services/chat_service.py#L275-L332)
+- **원인 및 실증**: `_run_vr_domains`가 `len(failed_domains) >= 2` 실패 판정 전에 실패 도메인의 가짜 `70.0`을 `live_scores`에 발행하고, Gemma 단독 폴백 진입 및 `scores_dict=None` 완료 시 `live_scores=None`을 전달하지 않아 이전 점수가 `overall_score=None` 완료 상태까지 잔류함(`P5_STALE_LIVE_SCORES: {'iaa': 84.2, 'iqa': 70.0, 'ista': 70.0}`).
+- **최소 수정 방향**: 실패 도메인(`failed_reason is not None`)은 `live_scores` 발행을 건너뛰고 임계치 체크를 선행하며, Gemma 단독 폴백 진입 및 `scores_dict is None` 완료 시 `live_scores=None`을 명시 전달.
+
+### [DEFECT-17] 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·강제 언로드 누락 및 52.5초 좀비 복구 폴링 유발
+- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent State Hang / Seam Contract Break` | **실증**: `✅ Empirical Probe Reproduced`
+- **발생 위치**: [`chat_service.py :: _run_critique_pipeline`](../../../backend/app/services/chat_service.py#L395-L424) · [`chat.py :: get_photo_critique`](../../../backend/app/api/chat.py#L18-L23) · [`critiqueStatusHelpers.ts :: pollAndRecoverCritiqueWith`](../../../src/utils/critiqueStatusHelpers.ts#L310-L339)
+- **원인 및 실증**: 사진 미존재(404)용 최외곽 `except ValueError: raise`가 추론 단계(`PIL`/`rawpy`/`mlx_vlm`/tokenizer)의 `ValueError`까지 가로채 `status="error"` 전환과 `_unload_critique_models(force=True)`를 건너뛰고 HTTP 404를 반환함. 상태가 `"processing"`에 고착돼 복구 폴링이 52.5초 동결됨(`P6_VALERR_STUCK: processing 50 unload_called: [] err: Unsupported image mode CMYK`).
+- **최소 수정 방향**: 사진 미존재 전용 예외(`PhotoNotFoundError(ValueError)`)로 분리하거나 `_get_photo_and_metadata` 조회에만 404 예외 처리를 국한하고 이후 추론 `ValueError`는 `except Exception` 경로로 처리.
 
 ### [DEFECT-01] 비평 취소(중지) 요청 시 VLM 모델 메모리 미해제 및 지연 잔류 결함
 - **현재 상태**: 🟢 RESOLVED — `_unload_critique_models(force=True)`, `task.cancel()`, `torch.mps.synchronize()` 적용으로 1차 조치 완료 (UniPercept 워커 스레드 레이스는 `DEFECT-02`로 후속 추적)

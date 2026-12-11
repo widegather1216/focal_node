@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: auditing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `30/30 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `30/36 (83%)` | **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,17 +46,20 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-11 / clean-code-developer / 03_ai_critique Step 4 [UI & Integration] 구현 완료 (4/4 전 계층 완료)` (`useCritiqueStatusPolling.ts` `DEFAULT_CRITIQUE_POLL_INTERVAL_MS = 400` export 및 단일 타이머·`inFlight`·`visibility`·`onTerminal` 가드 유지, `critiqueStatusHelpers.ts` `CritiqueLiveScoreChip`·`formatCritiqueElapsedTime`·`formatCritiquePhaseMetric`·`formatCritiqueTelemetryLine`·`formatCritiqueToastTelemetrySummary`·`extractCritiqueLiveScoreChips` 추가 및 `resolveCritiqueToastViewState` `processing` 전용 `telemetrySummary` 첨부로 터미널 하위 호환 보존, `CritiqueProgressWidget.tsx` 실측 텔레메트리 행(`critique-telemetry-row`)·`LiveScoreChipsRow`(`critique-live-scores`)·레거시 폴백 구현, `GlobalCritiqueToast.tsx` `toast-telemetry-summary` 단일 행 요약 연동 완료; 신규 [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `TC-CRT-29~30` `PASS` · `node --test` `121 passed` · `pytest` `276 passed` · `tsc && vite build` `PASS`)
-- **생성/수정된 핵심 파일**:
-  - [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts) · [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts) · [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx) · [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs)
-- **주요 구현 주의사항 (Caveats)**:
-  - `resolveCritiqueToastViewState`는 `TC-CRT-19.1` `assert.deepEqual` 계약을 보존하기 위해 `error`·`cancelled`·`completed` 객체에 `telemetrySummary` 키를 포함하지 않으며 `processing` 상태이면서 요약 문자열이 존재할 때만 첨부함.
-  - `CritiqueProgressWidget.tsx`의 `LiveScoreChipsRow`는 `App.css` CSS 변수(`--bg-card`, `--border-subtle`, `--text-secondary`, `--text-primary`, `--accent-focal`)만 사용하며, `src/` 수정 파일 4종 모두 TypeScript `any` `0건` 및 UI 300줄 이내 규칙을 충족함.
-  - Step 1~4 전 계층 구현 완료로 `status: auditing`으로 승격되었으므로 다음 세션에서 `clean-code-auditor` 품질 감사를 진행할 것.
-- **검증 완료된 테스트 실행 명령어**:
-  - `node --test tests/frontend/critiqueTelemetryUi.test.mjs tests/frontend/critiqueStatusAndToast.test.mjs` (`8 passed`)
+- **직전 완료 작업**: `2026-12-11 / deep-bug-hunter / 03_ai_critique 3-Lens 수직 종단 딥버그 헌팅 완료 (Open DEFECT 6건 실증 등록)` — Lens A(`Timeline & Concurrency`), Lens B(`Seam, State & Silent-Failure`), Lens C(`Mock-Breaker & Runtime Prober`) 병렬 사냥 및 비파괴 마이크로 프로브를 통해 **🔴 P0 2건(`DEFECT-12`, `DEFECT-13`) · 🟠 P1 4건(`DEFECT-14`~`DEFECT-17`)**을 실증 등록함. Lens C의 실제 설치 패키지(`transformers==5.12.1`, `mlx-vlm==0.6.3`, `torch==2.13.0`, `huggingface-hub==1.21.0`, `pydantic==2.13.4`) 1:1 대조 및 프로빙은 치명적 결함 0건(`Zero Critical Defects`)으로 확인됨.
+- **발견된 Open 티켓 요약 (`verification.md` 등록 완료)**:
+  - `DEFECT-12` (P0): 재분석/재시도 시 `reset()` DB 폴백 공백 + 선행 폴링 레이스로 400ms 폴링 영구 중단 및 토스트 중단 불가
+  - `DEFECT-13` (P0): `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 Gemma-only 사일런트 강등
+  - `DEFECT-14` (P1): `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출
+  - `DEFECT-15` (P1): Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
+  - `DEFECT-16` (P1): UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기 `live_scores` 잔류 오염
+  - `DEFECT-17` (P1): 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·언로드 누락 및 52.5초 좀비 폴링 유발
+- **주요 주의사항 (Caveats)**:
+  - 프로덕션 코드·테스트·DB 무수정(Read-Only) 상태에서 6건 모두 비파괴 마이크로 프로브(`P1_RESET_FALLBACK`, `P2_ACQUIRE_TIMEOUT`, `P3_MPS_OUTSIDE_LOCK`, `P4_EMPTY_SHELL`, `P5_STALE_LIVE_SCORES`, `P6_VALERR_STUCK`)로 재현 입증됨.
+  - `systematic-debugger`로 P0 `DEFECT-12`, `DEFECT-13`부터 순차 해결 필요.
+- **기존 검증 기준 명령어**:
   - `node --test tests/frontend/*.test.mjs` (`121 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`276 passed`, `03_ai_critique` `TC-CRT-01~30` `30/30` `PASS`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`276 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"` (`ADR-06` Step 1~4 백엔드·프론트엔드 구현 전수 코드 품질 감사 착수).
+  - `"03_ai_critique 도메인의 DEFECT-12 티켓 해결해줘"` (또는 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`).
