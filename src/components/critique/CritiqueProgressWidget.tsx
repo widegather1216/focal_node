@@ -2,6 +2,11 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { BarChart3, Eye, Sparkles, CheckCircle2, Loader2, Square, PenTool } from 'lucide-react';
 import { CritiqueStatus } from '../../types/critique';
+import {
+  CritiqueLiveScoreChip,
+  extractCritiqueLiveScoreChips,
+  formatCritiqueTelemetryLine,
+} from '../../utils/critiqueStatusHelpers';
 
 interface CritiqueProgressWidgetProps {
   status: CritiqueStatus | null;
@@ -16,10 +21,51 @@ const STEPS = [
   { id: 4, label: '평론 완성', icon: Sparkles },
 ];
 
+const LiveScoreChipsRow: React.FC<{ chips: CritiqueLiveScoreChip[] }> = ({ chips }) => (
+  <div
+    data-testid="critique-live-scores"
+    style={{
+      display: 'flex',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      gap: '6px',
+      marginBottom: '10px',
+    }}
+  >
+    {chips.map((chip) => (
+      <span
+        key={chip.key}
+        className="font-mono"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '4px',
+          fontSize: '10.5px',
+          padding: '2px 7px',
+          borderRadius: '4px',
+          backgroundColor: 'var(--bg-card)',
+          border: '1px solid var(--border-subtle)',
+          color: 'var(--text-secondary)',
+        }}
+      >
+        <span style={{ color: 'var(--accent-focal)', fontWeight: 600 }}>{chip.label}</span>
+        <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{chip.formatted}</span>
+      </span>
+    ))}
+  </div>
+);
+
 export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ status, onCancel }) => {
-  const currentStep = status?.step && status.step > 0 ? status.step : 1;
-  const progress = status?.progress && status.progress > 0 ? status.progress : 5;
+  const rawStep = status?.step && status.step > 0 ? status.step : 1;
+  const currentStep = Math.min(Math.max(1, rawStep), STEPS.length);
+  const rawProgress = status?.progress;
+  const progress =
+    typeof rawProgress === 'number' && Number.isFinite(rawProgress) && rawProgress > 0
+      ? Math.min(100, rawProgress)
+      : 5;
   const currentMessage = status?.message || '시각 점수 산출 중';
+  const telemetryLine = formatCritiqueTelemetryLine(status);
+  const liveScoreChips = extractCritiqueLiveScoreChips(status);
 
   return (
     <div style={{
@@ -73,8 +119,26 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
               gap: '4px',
               marginTop: '1px'
             }}>
-              <span>AI 모델 추론 진행 중</span>
-              <span className="font-mono" style={{ color: 'var(--text-secondary)' }}>({progress}%)</span>
+              {telemetryLine ? (
+                <span
+                  className="font-mono"
+                  data-testid="critique-telemetry-row"
+                  title={telemetryLine}
+                  style={{
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                    minWidth: 0,
+                  }}
+                >
+                  {telemetryLine}
+                </span>
+              ) : (
+                <span>AI 모델 추론 진행 중</span>
+              )}
+              <span className="font-mono" style={{ color: 'var(--text-secondary)', flexShrink: 0 }}>
+                ({progress}%)
+              </span>
             </div>
           </div>
         </div>
@@ -126,7 +190,7 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
         backgroundColor: 'rgba(255, 255, 255, 0.08)',
         borderRadius: '2px',
         overflow: 'hidden',
-        marginBottom: '12px'
+        marginBottom: liveScoreChips.length > 0 ? '8px' : '12px'
       }}>
         <motion.div
           initial={{ width: '0%' }}
@@ -139,6 +203,8 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
           }}
         />
       </div>
+
+      {liveScoreChips.length > 0 && <LiveScoreChipsRow chips={liveScoreChips} />}
 
       {/* Step Indicators (Compact 4-column grid with no awkward text wrap) */}
       <div style={{

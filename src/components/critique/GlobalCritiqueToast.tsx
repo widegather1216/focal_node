@@ -179,7 +179,7 @@ export const GlobalCritiqueToast: React.FC = () => {
           <div style={{
             fontSize: '11px',
             color: 'var(--text-muted)',
-            marginBottom: '8px',
+            marginBottom: toastView.phase === 'processing' && toastView.telemetrySummary ? '4px' : '8px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -198,6 +198,24 @@ export const GlobalCritiqueToast: React.FC = () => {
               상세보기 <ChevronRight size={11} style={{ flexShrink: 0 }} />
             </span>
           </div>
+
+          {toastView.phase === 'processing' && toastView.telemetrySummary && (
+            <div
+              className="font-mono"
+              data-testid="toast-telemetry-summary"
+              title={toastView.telemetrySummary}
+              style={{
+                fontSize: '10.5px',
+                color: 'var(--text-muted)',
+                marginBottom: '6px',
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {toastView.telemetrySummary}
+            </div>
+          )}
 
           {/* Animated Progress Bar */}
           <div style={{

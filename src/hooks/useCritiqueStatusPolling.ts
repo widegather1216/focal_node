@@ -11,6 +11,8 @@ import {
 export { CritiqueRecoveryError, isTerminalCritiqueStatus };
 export type { CritiqueRecoveryResult };
 
+export const DEFAULT_CRITIQUE_POLL_INTERVAL_MS = 400;
+
 export interface UseCritiqueStatusPollingOptions {
   intervalMs?: number;
   onTerminal?: (terminalStatus: CritiqueStatus) => void;
@@ -25,7 +27,7 @@ export function useCritiqueStatusPolling(
   enabled: boolean,
   options?: UseCritiqueStatusPollingOptions
 ): CritiqueStatus | null {
-  const intervalMs = options?.intervalMs ?? 1200;
+  const intervalMs = options?.intervalMs ?? DEFAULT_CRITIQUE_POLL_INTERVAL_MS;
   const onTerminalRef = useRef(options?.onTerminal);
   const [status, setStatus] = useState<CritiqueStatus | null>(null);
 
