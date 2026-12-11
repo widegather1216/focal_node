@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-11 (by `clean-code-developer` — `03_ai_critique` Step 2 `[Telemetry Core & UniPercept]` 구현 완료 · `critique_telemetry.py`/`unipercept_runtime.py`/`unipercept_adapter.py` 실측 텔레메트리·`vit_embeds` 1회 재사용·VQA 스트리밍/즉시 중단 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
+> **최종 업데이트**: 2026-12-11 (by `clean-code-developer` — `03_ai_critique` Step 3 `[Gemma Stream & Orchestration]` 구현 완료 · `mlx_adapters.py` `mlx_vlm.stream_generate()`·Keep-alive 구분·섹션 마일스톤/즉시 중단 · `chat_service.py` `set_run_started_at`·`gemma4` 폴백·Step 4 저장 상태 연동 · `test_gemma_stream_telemetry.py` `4 passed` · `pytest` `276 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: 전 도메인 `0건`)*
-- **현재 단계 (Stage)**: `🛠️ Implementing (03_ai_critique Step 2/4 완료 ➔ Step 3 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) Step 2 `[Telemetry Core & UniPercept]` 구현 완료 (`critique_telemetry.py` 신설: `CritiqueTelemetryEmaStore`·`TelemetryThrottler`·`CritiqueSectionMilestoneDetector`·`hf_tqdm_progress_hook`·지연 `BaseStreamer`/`StoppingCriteria` 팩토리·단조 점근 진행률 헬퍼 구현; `unipercept_runtime.py` `set_tqdm_hook` 가중치 적재 실측 및 `CritiqueCancelledException` 즉시 전파; `unipercept_adapter.py` `loading_model` 진행률·`vit_embeds` 1회 추출 공유 및 `finally` 정리·VR `live_scores` 단계별 보고·VQA `BaseStreamer`/`StoppingCriteria`/EMA 기록 연동 완료 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
+- **현재 단계 (Stage)**: `🛠️ Implementing (03_ai_critique Step 3/4 완료 ➔ Step 4 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) Step 3 `[Gemma Stream & Orchestration]` 구현 완료 (`mlx_adapters.py` `mlx_vlm.stream_generate()` 전환·Keep-alive vs 콜드 로드 구분·`CritiqueSectionMilestoneDetector` 4단계 섹션 마일스톤(원문 미노출)·매 청크 `is_cancelled()` 즉시 중단/언로드·`EMA_KEY_GEMMA_OUTPUT` 기록 및 비평 메서드 3종 전환, `chat_service.py` `set_run_started_at` 앵커링·`engine="gemma4"` Step 1·2 스킵·`50%→85%` 정합화·Step 4 `sub_phase="saving"`(`98%`)→`completed`(`100%`) 연동 완료 · `test_gemma_stream_telemetry.py` `4 passed` · `pytest` `276 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인 Step 3 개발 진행해줘"`
+  > `"03_ai_critique 도메인 Step 4 개발 진행해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-11 / clean-code-developer / 03_ai_critique Step 2 [Tel... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🛠️ Implementing | `[■■■□] 3/4` | `28/30 (93%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-11 / clean-code-developer / 03_ai_critique Step 3 [Gem... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-11]` `[clean-code-developer]` [`03_ai_critique`]**: Step 3 `[Gemma Stream & Orchestration]` 구현 완료 (`backend/app/services/mlx_adapters.py` 콜드 로드 vs 60초 Keep-alive 캐시 히트 구분(`_emit_gemma_loading_status`)·`mlx_vlm.stream_generate()` 기반 `_run_mlx_vlm_stream_generation`/`_consume_mlx_stream` 및 SRP 헬퍼 추가·`is_draft` 스킵·`CritiqueSectionMilestoneDetector` 4단계 섹션 전환(원문 미노출)·매 이터레이션 `is_cancelled()` 즉시 중단/언로드·정상 완료 시 `EMA_KEY_GEMMA_OUTPUT` 기록 및 `generate_perceptual_critique`/`generate_deep_critique`/`format_and_structure_critique` 전환; `chat_service.py` `_run_critique_pipeline` `set_run_started_at` 시작 시각 앵커링 및 `engine="gemma4"` Step 1·2 스킵·`_execute_gemma_critique_pipeline` `50%→85%` 정합화·`_finalize_critique_success` Step 4 `sub_phase="saving"`(`98%`)→`completed`(`100%`) 보고 연동; `conftest.py` 스텁 및 기존 목 테스트 전환 · `test_gemma_stream_telemetry.py` `4 passed` · `pytest` `276 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`).
 
 - **`[2026-12-11]` `[clean-code-developer]` [`03_ai_critique`]**: Step 2 `[Telemetry Core & UniPercept]` 구현 완료 (`backend/app/services/critique_telemetry.py` 신설: `CritiqueTelemetryEmaStore`·`TelemetryThrottler`·`CritiqueSectionMilestoneDetector`·`hf_tqdm_progress_hook`·지연 `BaseStreamer`/`StoppingCriteria` 팩토리 및 단조 점근 진행률 헬퍼 구현; `unipercept_runtime.py` `set_tqdm_hook` 가중치 적재 실측 및 `CritiqueCancelledException` 즉시 전파; `unipercept_adapter.py` `loading_model` 진행률·`vit_embeds` 1회 추출 재사용 및 `finally` 해제·VR `18..30%` `live_scores` 단계별 보고·VQA `BaseStreamer`/`StoppingCriteria`/EMA 기록 연동 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`).
 

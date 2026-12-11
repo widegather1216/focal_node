@@ -2,8 +2,8 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🛠️ Implementing (ADR-06 Step 2/4 완료 · As-Is 23 + Step 2 4 PASS, Step 3~4 3 Pending)`
-- **인수 조건 통과율**: `27 / 30 (90% — As-Is 23 + Step 2 4 PASS, To-Be 3 Pending)`
+- **검증 상태**: `🛠️ Implementing (ADR-06 Step 3/4 완료 · As-Is 23 + Step 2~3 5 PASS, Step 4 2 Pending)`
+- **인수 조건 통과율**: `28 / 30 (93% — As-Is 23 + Step 2~3 5 PASS, To-Be 2 Pending)`
 - **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
@@ -88,7 +88,7 @@
 | `TC-CRT-24` | Happy | `set_tqdm_hook` 기반 UniPercept 가중치 텐서 적재량(`loaded_items/total_items`) 실시간 보고 및 `finally` 이전 훅 원복 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-25` | Happy | `vit_embeds` 1회 추출 공유, VR 3-Way(`IAA`/`IQA`/`ISTA`) `live_scores` 단계별 갱신 및 `finally` 텐서 해제 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-26` | Happy | UniPercept VQA `BaseStreamer` 토큰 수/`tok/s` 쓰로틀링 갱신 및 `StoppingCriteria` 취소 시 즉시 중단 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
-| `TC-CRT-27` | Happy | Gemma 4 `mlx_vlm.stream_generate` 토큰·속도 계측, 서버 사이드 4단계 섹션 마일스톤 전환(원문 미노출) 및 루프 즉시 중단 | `AC-06` | `⏳ Pending` | - |
+| `TC-CRT-27` | Happy | Gemma 4 `mlx_vlm.stream_generate` 토큰·속도 계측, 서버 사이드 4단계 섹션 마일스톤 전환(원문 미노출) 및 루프 즉시 중단 | `AC-06` | `PASS` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
 | `TC-CRT-28` | Boundary | 로컬 EMA 파일 미존재/손상 시 기본값(`220`/`1400`) 폴백 및 예상치 초과 시 상한 점근 클램핑(단조 증가) | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `⏳ Pending` | - |
 | `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `⏳ Pending` | - |
