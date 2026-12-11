@@ -2,8 +2,8 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🛠️ Implementing (ADR-06 Step 3/4 완료 · As-Is 23 + Step 2~3 5 PASS, Step 4 2 Pending)`
-- **인수 조건 통과율**: `28 / 30 (93% — As-Is 23 + Step 2~3 5 PASS, To-Be 2 Pending)`
+- **검증 상태**: `🧐 Auditing (ADR-06 Step 4/4 완료 · 전 TC PASS)`
+- **인수 조건 통과율**: `30 / 30 (100% — As-Is 23 + ADR-06 Step 1~4 7 PASS)`
 - **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
@@ -48,7 +48,7 @@
   3. Gemma 4 12B가 사진 픽셀, EXIF, UniPercept 점수, 영문 지각 앵커를 입력받아 스코어보드, 한 줄 총평, 3대 표준 헤더(미학/결함/실전조언)를 갖춘 고품질 한국어 비평문(`critique`)을 직결 생성해야 한다.
   4. 전체 비평 생성 시간이 20~30초 이내로 완료되고 DB `ai_analysis` 테이블에 정상 영구 캐싱되어야 한다.
 
-### AC 6. 실측 모델 텔레메트리 기반 비평 진행률 추적 및 토큰 단위 즉시 중단 `[To-Be]`
+### AC 6. 실측 모델 텔레메트리 기반 비평 진행률 추적 및 토큰 단위 즉시 중단 `[As-Is]`
 * **Given:** 사용자가 사진 비평을 요청해 `UniPercept 14B` 및/또는 `Gemma 4 12B` 추론이 진행 중일 때,
 * **When:** 프론트엔드가 `400ms` 주기로 `GET /api/chat/critique/status/{photo_id}`를 폴링하거나 사용자가 `[중단]` 버튼을 클릭하면,
 * **Then:**
@@ -90,8 +90,8 @@
 | `TC-CRT-26` | Happy | UniPercept VQA `BaseStreamer` 토큰 수/`tok/s` 쓰로틀링 갱신 및 `StoppingCriteria` 취소 시 즉시 중단 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-27` | Happy | Gemma 4 `mlx_vlm.stream_generate` 토큰·속도 계측, 서버 사이드 4단계 섹션 마일스톤 전환(원문 미노출) 및 루프 즉시 중단 | `AC-06` | `PASS` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
 | `TC-CRT-28` | Boundary | 로컬 EMA 파일 미존재/손상 시 기본값(`220`/`1400`) 폴백 및 예상치 초과 시 상한 점근 클램핑(단조 증가) | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
-| `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `⏳ Pending` | - |
-| `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `⏳ Pending` | - |
+| `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) |
+| `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
 
 ---
 

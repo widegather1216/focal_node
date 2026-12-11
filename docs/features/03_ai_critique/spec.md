@@ -105,7 +105,7 @@ export interface CritiqueItem {
 
 ---
 
-## 🔮 5. [To-Be] 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 명세 (ADR-06)
+## 🟢 5. [As-Is 기구현] 실측 모델 텔레메트리 기반 비평 진행률 추적 & 즉시 중단 명세 (ADR-06)
 
 ### 5.1. API 상태 응답 & 프론트엔드 타입 확장 (`schemas.py::CritiqueStatusResponse`, `src/types/critique.ts::CritiqueStatus`)
 기존 `step`, `total_steps`, `message`, `progress`, `status` 계약은 100% 유지하며, 아래 `Optional` 텔레메트리 필드를 추가합니다(미전달/DB 폴백 시 `None`/`undefined`로 하위 호환).
@@ -140,3 +140,9 @@ export interface CritiqueItem {
 * `useCritiqueStatusPolling.ts`: 기본 Polling 주기를 `1200ms` → `400ms`로 단축하되 기존 `inFlight`·`visibility`·절전 복귀 가드를 100% 유지합니다.
 * `CritiqueProgressWidget.tsx`: 현재 세부 단계 문구 + 실측 텔레메트리 행(`model_name`, 적재 시 `loaded/total 텐서`, Prefill 시 `Prefill N tok`, 생성 시 `N tok · X.X tok/s`, 공통 `mm:ss` 경과시간) + VR 완료 `live_scores` 컴팩트 칩(`IAA`, `IQA`, `ISTA`)을 렌더링합니다. 텔레메트리 필드가 없는 구응답은 기존 4단계 UI로 안전 폴백합니다.
 * `GlobalCritiqueToast.tsx` & `critiqueStatusHelpers.ts`: 진행 중 상태에서 세부 단계 문구와 속도/진행량 요약(`X.X tok/s` 등)을 표시하고, 기존 터미널 우선순위(`error` → `cancelled` → `completed` → `processing`)를 100% 유지합니다.
+
+---
+
+## 🟡 [To-Be]
+
+현재 예정된 추가 변경사항 없음
