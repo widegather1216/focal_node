@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-10 (by `systematic-debugger` — `04_studio_ui_analytics` `REFACTOR-08` 해결 및 `🟢 Sign-Off` 달성 · 프론트엔드 실행 테스트 전환·백엔드 통계 커버리지 보강·위키-코드 동기화 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
+> **최종 업데이트**: 2026-12-11 (by `clean-code-developer` — `03_ai_critique` Step 2 `[Telemetry Core & UniPercept]` 구현 완료 · `critique_telemetry.py`/`unipercept_runtime.py`/`unipercept_adapter.py` 실측 텔레메트리·`vit_embeds` 1회 재사용·VQA 스트리밍/즉시 중단 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: 전 도메인 `0건`)*
-- **현재 단계 (Stage)**: `🟢 Sign-Off (04_studio_ui_analytics) ➔ 🛠️ Implementing (잔여 개발 도메인)`
-- **직전 완료 작업**: [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) `REFACTOR-08` 해결 및 `🟢 Sign-Off` 달성 (`TC-UI-07` `new Function` 제거 및 `applyTagClickNavigation`·`dispatchDetailKeyboardEvent`·`updateGearModelFilter`·`resolveFocalLengthChartState` 기반 React SSR/스토어 실행 테스트 전환, `AnalyticsRepository` 공백 문자열 필터 및 `test_api_analytics.py` 카메라/렌즈/35mm/누락 메타 커버리지 보강, `spec.md`/`architecture.md` 위키-코드 동기화 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
+- **현재 단계 (Stage)**: `🛠️ Implementing (03_ai_critique Step 2/4 완료 ➔ Step 3 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) Step 2 `[Telemetry Core & UniPercept]` 구현 완료 (`critique_telemetry.py` 신설: `CritiqueTelemetryEmaStore`·`TelemetryThrottler`·`CritiqueSectionMilestoneDetector`·`hf_tqdm_progress_hook`·지연 `BaseStreamer`/`StoppingCriteria` 팩토리·단조 점근 진행률 헬퍼 구현; `unipercept_runtime.py` `set_tqdm_hook` 가중치 적재 실측 및 `CritiqueCancelledException` 즉시 전파; `unipercept_adapter.py` `loading_model` 진행률·`vit_embeds` 1회 추출 공유 및 `finally` 정리·VR `live_scores` 단계별 보고·VQA `BaseStreamer`/`StoppingCriteria`/EMA 기록 연동 완료 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"01_indexing_storage 도메인 Step 1 개발 진행해줘"` *(또는 `"02_search_curation 도메인 Step 1 개발 진행해줘"`, `"03_ai_critique 도메인 Step 1 개발 진행해줘"`)*
+  > `"03_ai_critique 도메인 Step 3 개발 진행해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 📐 Planning | `[□□□□] 0/4` | `23/30 (77%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-10 / interactive-feature-planner / ADR-06 실측 모델 텔레메트리... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🛠️ Implementing | `[■■□□] 2/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-11 / clean-code-developer / 03_ai_critique Step 2 [Tel... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,10 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-11]` `[clean-code-developer]` [`03_ai_critique`]**: Step 2 `[Telemetry Core & UniPercept]` 구현 완료 (`backend/app/services/critique_telemetry.py` 신설: `CritiqueTelemetryEmaStore`·`TelemetryThrottler`·`CritiqueSectionMilestoneDetector`·`hf_tqdm_progress_hook`·지연 `BaseStreamer`/`StoppingCriteria` 팩토리 및 단조 점근 진행률 헬퍼 구현; `unipercept_runtime.py` `set_tqdm_hook` 가중치 적재 실측 및 `CritiqueCancelledException` 즉시 전파; `unipercept_adapter.py` `loading_model` 진행률·`vit_embeds` 1회 추출 재사용 및 `finally` 해제·VR `18..30%` `live_scores` 단계별 보고·VQA `BaseStreamer`/`StoppingCriteria`/EMA 기록 연동 · `test_critique_telemetry.py` `6 passed` · `pytest` `272 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS`).
+
+- **`[2026-12-11]` `[clean-code-developer]` [`03_ai_critique`]**: Step 1 `[Schema & Types]` 구현 완료 (`backend/app/schemas.py` `CritiqueSubPhase`·`CritiqueLiveScores` 및 `CritiqueStatusResponse` 11개 선택 텔레메트리 필드 추가, `backend/app/services/critique_status.py` `CritiqueStatusManager` `set_run_started_at`·단조 시계 `elapsed_sec` 동적 계산/터미널 동결·`live_scores` 점진 병합/방어 복사·`NaN`/`Inf`/`bool`/음수 입력 정제·`_run_started_at` eviction 바운딩 적용, `src/types/critique.ts`·`src/services/api.ts` 타입 및 barrel re-export 동기화 완료 · `test_critique_status_telemetry.py` `20 passed` · `pytest` `266 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `critique.ts`/`api.ts` `any` `0건`).
 
 - **`[2026-12-10]` `[systematic-debugger]` [`04_studio_ui_analytics`]**: `REFACTOR-08` 해결 완료 및 도메인 `🟢 Sign-Off` 달성 (`src/utils/photoDetailNavigation.ts`·`photoDetailKeyboard.ts :: dispatchDetailKeyboardEvent`·`searchFilters.ts :: updateGearModelFilter`·`analyticsDrilldown.ts :: resolveFocalLengthChartState`를 추출해 `TC-UI-07` `new Function` 및 `TC-UI-04.5~04.10`·`TC-UI-05.3`·`TC-UI-06.5` 정적 문자열 매칭을 React SSR(`react-dom/server`)·`useAppStore` 실상태 실행 테스트로 전환함; `analytics_repository.py` `func.trim(column) != ""` 공백 문자열 필터 보강 및 `test_api_analytics.py` 카메라/렌즈 상위 10·동률 정렬·공백/None 제외·메타데이터 누락 `total_photos`·`focal_lengths` vs `focal_lengths_35mm` 분기 테스트 추가; `spec.md`·`architecture.md`의 `AnalyticsRepository.get_gear_analytics()`, `AppState`, `App.css` 전체 토큰, `DetailPanel.tsx`(`reveal_in_finder`) vs `PhotoExifView.tsx` 정합화 완료 · `pytest` `246 passed` · `node --test` `117 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 

@@ -2,8 +2,8 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `📐 Planning (ADR-06 실측 텔레메트리 이터레이션 기획 완료 · 기존 As-Is 23/23 PASS)`
-- **인수 조건 통과율**: `23 / 30 (77% — As-Is 23 PASS, To-Be 7 Pending)`
+- **검증 상태**: `🛠️ Implementing (ADR-06 Step 2/4 완료 · As-Is 23 + Step 2 4 PASS, Step 3~4 3 Pending)`
+- **인수 조건 통과율**: `27 / 30 (90% — As-Is 23 + Step 2 4 PASS, To-Be 3 Pending)`
 - **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
@@ -85,11 +85,11 @@
 | `TC-CRT-21` | Boundary | `load_unipercept_components` 모델별 스냅샷 캐시 검사 (전역 HF 폴더 존재만으로 `local_files_only=True` 강제 금지) | `AC-05` | `PASS (Fixed in DEFECT-09)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L881-L1035) |
 | `TC-CRT-22` | Happy | A4 PDF 내보내기 "통합 한 줄 총평" 포함 및 코드 블록 라이트 테마 배경 복원 | `AC-02` | `PASS (Fixed in DEFECT-10)` | [`critiqueExportTemplate.test.mjs`](../../../tests/frontend/critiqueExportTemplate.test.mjs) |
 | `TC-CRT-23` | Boundary | 다중 비평 `AbortController` `photoId`별 격리, 오류 상태 분리, `CritiqueView` 삭제 시 `photoDetail` 무효화 및 `list_critiques([])` 빈 결과 반환 | `AC-01` | `PASS (Fixed in DEFECT-11)` | [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L478-L505) |
-| `TC-CRT-24` | Happy | `set_tqdm_hook` 기반 UniPercept 가중치 텐서 적재량(`loaded_items/total_items`) 실시간 보고 및 `finally` 이전 훅 원복 | `AC-06` | `⏳ Pending` | - |
-| `TC-CRT-25` | Happy | `vit_embeds` 1회 추출 공유, VR 3-Way(`IAA`/`IQA`/`ISTA`) `live_scores` 단계별 갱신 및 `finally` 텐서 해제 | `AC-06` | `⏳ Pending` | - |
-| `TC-CRT-26` | Happy | UniPercept VQA `BaseStreamer` 토큰 수/`tok/s` 쓰로틀링 갱신 및 `StoppingCriteria` 취소 시 즉시 중단 | `AC-06` | `⏳ Pending` | - |
+| `TC-CRT-24` | Happy | `set_tqdm_hook` 기반 UniPercept 가중치 텐서 적재량(`loaded_items/total_items`) 실시간 보고 및 `finally` 이전 훅 원복 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
+| `TC-CRT-25` | Happy | `vit_embeds` 1회 추출 공유, VR 3-Way(`IAA`/`IQA`/`ISTA`) `live_scores` 단계별 갱신 및 `finally` 텐서 해제 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
+| `TC-CRT-26` | Happy | UniPercept VQA `BaseStreamer` 토큰 수/`tok/s` 쓰로틀링 갱신 및 `StoppingCriteria` 취소 시 즉시 중단 | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-27` | Happy | Gemma 4 `mlx_vlm.stream_generate` 토큰·속도 계측, 서버 사이드 4단계 섹션 마일스톤 전환(원문 미노출) 및 루프 즉시 중단 | `AC-06` | `⏳ Pending` | - |
-| `TC-CRT-28` | Boundary | 로컬 EMA 파일 미존재/손상 시 기본값(`220`/`1400`) 폴백 및 예상치 초과 시 상한 점근 클램핑(단조 증가) | `AC-06` | `⏳ Pending` | - |
+| `TC-CRT-28` | Boundary | 로컬 EMA 파일 미존재/손상 시 기본값(`220`/`1400`) 폴백 및 예상치 초과 시 상한 점근 클램핑(단조 증가) | `AC-06` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) |
 | `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `⏳ Pending` | - |
 | `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `⏳ Pending` | - |
 
