@@ -3,8 +3,10 @@ import type {
   CritiqueCancelResponse,
   CritiqueDeleteResponse,
   CritiqueItem,
+  CritiqueLiveScores,
   CritiqueResponse,
   CritiqueStatus,
+  CritiqueSubPhase,
   CritiqueSummaryResponse,
 } from '../types/critique.ts';
 import type { GearStatItem, GearStats } from '../types/analytics.ts';
@@ -28,8 +30,10 @@ export type {
   CritiqueCancelResponse,
   CritiqueDeleteResponse,
   CritiqueItem,
+  CritiqueLiveScores,
   CritiqueResponse,
   CritiqueStatus,
+  CritiqueSubPhase,
   CritiqueSummaryResponse,
 };
 export type { PhotoDetail, PhotoSummary, SearchFilters, UpdateMetadataResponse };

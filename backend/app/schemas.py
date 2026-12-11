@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 import re
-from typing import Any, List, Optional
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 _DATE_ONLY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -196,6 +196,23 @@ class CritiqueSummaryResponse(BaseModel):
     total_critiques_analyzed: int
     created_at: str
 
+CritiqueSubPhase = Literal[
+    "loading_model",
+    "vision_encode",
+    "scoring",
+    "prefill",
+    "generating",
+    "saving",
+]
+
+
+class CritiqueLiveScores(BaseModel):
+    iaa: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iqa: Optional[float] = Field(default=None, allow_inf_nan=False)
+    ista: Optional[float] = Field(default=None, allow_inf_nan=False)
+    overall: Optional[float] = Field(default=None, allow_inf_nan=False)
+
+
 class CritiqueStatusResponse(BaseModel):
     photo_id: str
     step: int
@@ -210,6 +227,17 @@ class CritiqueStatusResponse(BaseModel):
     iqa_score: Optional[float] = None
     ista_score: Optional[float] = None
     critique_updated_at: Optional[str] = None
+    sub_phase: Optional[CritiqueSubPhase] = None
+    model_name: Optional[str] = None
+    loaded_items: Optional[int] = Field(default=None, ge=0)
+    total_items: Optional[int] = Field(default=None, ge=0)
+    generated_tokens: Optional[int] = Field(default=None, ge=0)
+    expected_tokens: Optional[int] = Field(default=None, ge=0)
+    tokens_per_sec: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    prompt_tokens: Optional[int] = Field(default=None, ge=0)
+    prompt_tps: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    elapsed_sec: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    live_scores: Optional[CritiqueLiveScores] = None
 
 
 class GearStatItem(BaseModel):

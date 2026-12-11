@@ -2,8 +2,21 @@
 
 import contextvars
 import inspect
+import math
 import threading
-from typing import Any, Callable, Dict, Optional, Set, Tuple
+import time
+from typing import Any, Callable, Dict, FrozenSet, Optional, Set, Tuple
+
+VALID_SUB_PHASES: FrozenSet[str] = frozenset({
+    "loading_model",
+    "vision_encode",
+    "scoring",
+    "prefill",
+    "generating",
+    "saving",
+})
+TERMINAL_STATUSES: FrozenSet[str] = frozenset({"completed", "cancelled", "error"})
+LIVE_SCORE_KEYS: Tuple[str, ...] = ("iaa", "iqa", "ista", "overall")
 
 
 _active_run_context: contextvars.ContextVar[Optional[Tuple[str, int]]] = contextvars.ContextVar(
@@ -35,6 +48,76 @@ def invoke_with_optional_kwargs(
     return target_fn(*args, **required_kwargs, **filtered_kwargs)
 
 
+def _empty_telemetry_fields() -> Dict[str, Any]:
+    return {
+        "sub_phase": None,
+        "model_name": None,
+        "loaded_items": None,
+        "total_items": None,
+        "generated_tokens": None,
+        "expected_tokens": None,
+        "tokens_per_sec": None,
+        "prompt_tokens": None,
+        "prompt_tps": None,
+        "elapsed_sec": None,
+        "live_scores": None,
+    }
+
+
+def _sanitize_non_negative_int(value: Any) -> Optional[int]:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    return None
+
+
+def _sanitize_non_negative_float(value: Any) -> Optional[float]:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0:
+        return float(value)
+    return None
+
+
+def _sanitize_finite_float(value: Any) -> Optional[float]:
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+        return float(value)
+    return None
+
+
+def _sanitize_sub_phase(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value in VALID_SUB_PHASES:
+        return value
+    return None
+
+
+def _sanitize_model_name(value: Any) -> Optional[str]:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _sanitize_live_scores(raw_scores: Any) -> Optional[Dict[str, float]]:
+    if raw_scores is None:
+        return None
+    source = raw_scores.model_dump() if hasattr(raw_scores, "model_dump") else raw_scores
+    if not isinstance(source, dict):
+        return None
+    cleaned: Dict[str, float] = {}
+    for key in LIVE_SCORE_KEYS:
+        val = _sanitize_finite_float(source.get(key))
+        if val is not None:
+            cleaned[key] = val
+    return cleaned or None
+
+
+def _evict_inactive_run_entries(
+    registry: Dict[int, Any], active_run_set: Set[int], limit: int, target_size: int
+) -> None:
+    if len(registry) <= limit:
+        return
+    inactive_runs = [run_key for run_key in registry if run_key not in active_run_set]
+    for stale_run in inactive_runs[: len(registry) - target_size]:
+        registry.pop(stale_run, None)
+
+
 def _build_idle_status(photo_id: str) -> Dict[str, Any]:
     return {
         "photo_id": photo_id,
@@ -50,6 +133,7 @@ def _build_idle_status(photo_id: str) -> Dict[str, Any]:
         "iqa_score": None,
         "ista_score": None,
         "critique_updated_at": None,
+        **_empty_telemetry_fields(),
     }
 
 
@@ -77,6 +161,7 @@ def _query_db_critique_fallback(photo_id: str) -> Optional[Dict[str, Any]]:
                 "iqa_score": ai_row.iqa_score,
                 "ista_score": ai_row.ista_score,
                 "critique_updated_at": updated_at_str,
+                **_empty_telemetry_fields(),
             }
     except Exception as err:
         print(f"[CritiqueStatus] DB fallback query notice: {err}", flush=True)
@@ -91,6 +176,8 @@ class CritiqueStatusManager:
         self._cancelled_ids: Set[str] = set()
         self._active_run_ids: Dict[str, int] = {}
         self._run_cancel_events: Dict[int, threading.Event] = {}
+        self._run_started_at: Dict[int, float] = {}
+        self._explicit_elapsed_photos: Set[str] = set()
         self._run_seq: int = 0
         self._lock = threading.Lock()
         self._max_history = max_history
@@ -113,6 +200,7 @@ class CritiqueStatusManager:
             del self._statuses[evict_key]
             self._cancelled_ids.discard(evict_key)
             self._active_run_ids.pop(evict_key, None)
+            self._explicit_elapsed_photos.discard(evict_key)
 
         if len(self._cancelled_ids) > self._max_history * 2:
             stale_cancel = next(iter(self._cancelled_ids))
@@ -125,12 +213,15 @@ class CritiqueStatusManager:
             for stale_key in evict_candidates[: len(self._active_run_ids) - self._max_history]:
                 self._active_run_ids.pop(stale_key, None)
 
-        if len(self._run_cancel_events) <= self._max_history * 4:
-            return
         active_run_set = set(self._active_run_ids.values())
-        inactive_runs = [run_key for run_key in self._run_cancel_events if run_key not in active_run_set]
-        for stale_run in inactive_runs[: len(self._run_cancel_events) - self._max_history * 2]:
-            self._run_cancel_events.pop(stale_run, None)
+        limit = self._max_history * 4
+        keep = self._max_history * 2
+        if len(self._run_cancel_events) > limit:
+            inactive_runs = [run_key for run_key in self._run_cancel_events if run_key not in active_run_set]
+            for stale_run in inactive_runs[: len(self._run_cancel_events) - keep]:
+                self._run_cancel_events.pop(stale_run, None)
+                self._run_started_at.pop(stale_run, None)
+        _evict_inactive_run_entries(self._run_started_at, active_run_set, limit, keep)
 
     @staticmethod
     def _resolve_context_run_id(photo_id: Optional[str], run_id: Optional[int]) -> Optional[int]:
@@ -171,6 +262,91 @@ class CritiqueStatusManager:
             return False
         return True
 
+    def set_run_started_at(
+        self,
+        photo_id: str,
+        run_id: Optional[int] = None,
+        started_at: Optional[float] = None,
+    ) -> None:
+        """Anchors monotonic start time for the active run to compute elapsed_sec."""
+        effective_run_id = self.resolve_run_id(photo_id, run_id)
+        if effective_run_id is None:
+            return
+        sanitized_start = _sanitize_non_negative_float(started_at)
+        target_started_at = sanitized_start if sanitized_start is not None else time.monotonic()
+        with self._lock:
+            if self._active_run_ids.get(photo_id) != effective_run_id:
+                return
+            self._run_started_at[effective_run_id] = target_started_at
+
+    def _compute_elapsed_sec_locked(self, photo_id: str, effective_run_id: Optional[int]) -> Optional[float]:
+        target_run_id = effective_run_id if effective_run_id is not None else self._active_run_ids.get(photo_id)
+        if target_run_id is None:
+            return None
+        started_at = self._run_started_at.get(target_run_id)
+        if started_at is None:
+            return None
+        return round(max(0.0, time.monotonic() - started_at), 2)
+
+    def _resolve_live_scores_locked(
+        self, photo_id: str, status: str, extra: Dict[str, Any]
+    ) -> Optional[Dict[str, float]]:
+        prev_raw = (self._statuses.get(photo_id) or {}).get("live_scores")
+        prev_scores = dict(prev_raw) if isinstance(prev_raw, dict) else None
+        if "live_scores" not in extra:
+            return None if status in ("cancelled", "error") else prev_scores
+        incoming = extra["live_scores"]
+        if incoming is None:
+            return None
+        sanitized = _sanitize_live_scores(incoming)
+        if status in ("cancelled", "error") or not prev_scores:
+            return sanitized
+        merged = dict(prev_scores)
+        if sanitized:
+            merged.update(sanitized)
+        return merged or None
+
+    def _resolve_elapsed_sec_locked(
+        self, photo_id: str, effective_run_id: Optional[int], extra: Dict[str, Any]
+    ) -> Optional[float]:
+        explicit_raw = extra.get("elapsed_sec")
+        if explicit_raw is not None:
+            explicit_val = _sanitize_non_negative_float(explicit_raw)
+            if explicit_val is not None:
+                self._explicit_elapsed_photos.add(photo_id)
+                return round(explicit_val, 2)
+        self._explicit_elapsed_photos.discard(photo_id)
+        return self._compute_elapsed_sec_locked(photo_id, effective_run_id)
+
+    def _build_telemetry_fields_locked(
+        self, photo_id: str, status: str, effective_run_id: Optional[int], extra: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        return {
+            "sub_phase": _sanitize_sub_phase(extra.get("sub_phase")),
+            "model_name": _sanitize_model_name(extra.get("model_name")),
+            "loaded_items": _sanitize_non_negative_int(extra.get("loaded_items")),
+            "total_items": _sanitize_non_negative_int(extra.get("total_items")),
+            "generated_tokens": _sanitize_non_negative_int(extra.get("generated_tokens")),
+            "expected_tokens": _sanitize_non_negative_int(extra.get("expected_tokens")),
+            "tokens_per_sec": _sanitize_non_negative_float(extra.get("tokens_per_sec")),
+            "prompt_tokens": _sanitize_non_negative_int(extra.get("prompt_tokens")),
+            "prompt_tps": _sanitize_non_negative_float(extra.get("prompt_tps")),
+            "elapsed_sec": self._resolve_elapsed_sec_locked(photo_id, effective_run_id, extra),
+            "live_scores": self._resolve_live_scores_locked(photo_id, status, extra),
+        }
+
+    def _snapshot_status_locked(self, photo_id: str) -> Dict[str, Any]:
+        snapshot = dict(self._statuses[photo_id])
+        if isinstance(snapshot.get("live_scores"), dict):
+            snapshot["live_scores"] = dict(snapshot["live_scores"])
+        status_val = snapshot.get("status")
+        if status_val in TERMINAL_STATUSES or status_val == "idle" or photo_id in self._explicit_elapsed_photos:
+            return snapshot
+        live_elapsed = self._compute_elapsed_sec_locked(photo_id, None)
+        if live_elapsed is not None:
+            snapshot["elapsed_sec"] = live_elapsed
+        return snapshot
+
     def update(
         self,
         photo_id: str,
@@ -188,6 +364,7 @@ class CritiqueStatusManager:
                 return
             if photo_id not in self._statuses:
                 self._evict_stale_statuses_locked()
+            telemetry_fields = self._build_telemetry_fields_locked(photo_id, status, effective_run_id, extra)
             self._statuses[photo_id] = {
                 "photo_id": photo_id,
                 "step": step,
@@ -202,12 +379,13 @@ class CritiqueStatusManager:
                 "iqa_score": extra.get("iqa_score"),
                 "ista_score": extra.get("ista_score"),
                 "critique_updated_at": extra.get("critique_updated_at"),
+                **telemetry_fields,
             }
 
     def get(self, photo_id: str) -> Dict[str, Any]:
         with self._lock:
             if photo_id in self._statuses:
-                return dict(self._statuses[photo_id])
+                return self._snapshot_status_locked(photo_id)
         db_fallback = _query_db_critique_fallback(photo_id)
         return db_fallback if db_fallback is not None else _build_idle_status(photo_id)
 
@@ -220,6 +398,10 @@ class CritiqueStatusManager:
             cancel_event = self._run_cancel_events.get(active_run_id)
             if cancel_event is not None:
                 cancel_event.set()
+        frozen_elapsed = self._compute_elapsed_sec_locked(photo_id, active_run_id)
+        self._explicit_elapsed_photos.discard(photo_id)
+        telemetry_fields = _empty_telemetry_fields()
+        telemetry_fields["elapsed_sec"] = frozen_elapsed
         self._statuses[photo_id] = {
             "photo_id": photo_id,
             "step": 0,
@@ -227,6 +409,14 @@ class CritiqueStatusManager:
             "message": "비평 생성이 사용자에 의해 중단되었습니다.",
             "progress": 0,
             "status": "cancelled",
+            "critique": None,
+            "critique_en": None,
+            "overall_score": None,
+            "iaa_score": None,
+            "iqa_score": None,
+            "ista_score": None,
+            "critique_updated_at": None,
+            **telemetry_fields,
         }
 
     def request_cancel(self, photo_id: str) -> None:
@@ -266,6 +456,8 @@ class CritiqueStatusManager:
         new_run_id = self._run_seq
         self._active_run_ids[photo_id] = new_run_id
         self._run_cancel_events[new_run_id] = threading.Event()
+        self._run_started_at[new_run_id] = time.monotonic()
+        self._explicit_elapsed_photos.discard(photo_id)
         self._cancelled_ids.discard(photo_id)
         self._statuses.pop(photo_id, None)
         self._evict_stale_runs_locked()

@@ -23,6 +23,21 @@ export interface CritiqueSummaryResponse {
   created_at: string;
 }
 
+export type CritiqueSubPhase =
+  | 'loading_model'
+  | 'vision_encode'
+  | 'scoring'
+  | 'prefill'
+  | 'generating'
+  | 'saving';
+
+export interface CritiqueLiveScores {
+  iaa?: number | null;
+  iqa?: number | null;
+  ista?: number | null;
+  overall?: number | null;
+}
+
 export interface CritiqueStatus {
   photo_id: string;
   step: number;
@@ -37,6 +52,17 @@ export interface CritiqueStatus {
   iqa_score?: number | null;
   ista_score?: number | null;
   critique_updated_at?: string | null;
+  sub_phase?: CritiqueSubPhase | null;
+  model_name?: string | null;
+  loaded_items?: number | null;
+  total_items?: number | null;
+  generated_tokens?: number | null;
+  expected_tokens?: number | null;
+  tokens_per_sec?: number | null;
+  prompt_tokens?: number | null;
+  prompt_tps?: number | null;
+  elapsed_sec?: number | null;
+  live_scores?: CritiqueLiveScores | null;
 }
 
 export interface CritiqueResponse {
