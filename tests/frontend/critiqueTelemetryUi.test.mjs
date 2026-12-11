@@ -419,3 +419,186 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
   assert.equal(gemmaStandaloneHtml.includes('NaN'), false);
   assert.equal(gemmaStandaloneHtml.includes('undefined'), false);
 });
+
+test('TC-CRT-31.1: executeCritiqueRequest assigns distinct runKey per run and scopes isCritiquePostPending strictly to HTTP POST lifetime', async () => {
+  const helpers = await import('../../src/utils/critiqueRequestHelpers.ts');
+  assert.equal(typeof helpers.isCritiquePostPending, 'function');
+
+  const controllersByPhoto = new Map();
+  const timersByPhoto = new Map();
+  const generatingIds = new Set();
+  const jobHistory = [];
+  let pendingDuringRecovery = null;
+
+  const makeDeps = (requestImpl, recoverImpl) => ({
+    photoId: 'photo-reanalyze',
+    fileName: 'sample.arw',
+    controllersByPhoto,
+    timersByPhoto,
+    isGenerating: (id) => generatingIds.has(id),
+    isMounted: () => true,
+    getSelectedPhotoId: () => 'photo-reanalyze',
+    requestCritique: requestImpl,
+    recoverCritique: recoverImpl,
+    recoverInterruptedCritique: async (recoveryDeps, err) => {
+      pendingDuringRecovery = helpers.isCritiquePostPending('photo-reanalyze');
+      await recoveryDeps.recoverCritique(recoveryDeps.photoId, recoveryDeps.signal);
+      if (err) recoveryDeps.onRecoveryFailed();
+    },
+    addGeneratingPhotoId: (id) => generatingIds.add(id),
+    removeGeneratingPhotoId: (id) => generatingIds.delete(id),
+    setActiveCritiqueJob: (job) => {
+      if (job) jobHistory.push(job);
+    },
+    getActiveCritiqueJobPhotoId: () => 'photo-reanalyze',
+    onSetActiveCritiqueText: () => {},
+    onSetError: () => {},
+    onClearError: () => {},
+    invalidateCritiqueQueries: () => {},
+  });
+
+  // Run 1: completes normally
+  let resolvePost1;
+  const post1 = new Promise((res) => {
+    resolvePost1 = res;
+  });
+  const req1 = helpers.executeCritiqueRequest(
+    makeDeps(
+      () => post1,
+      async () => ({ status: 'aborted', critique: null }),
+    ),
+  );
+  assert.equal(helpers.isCritiquePostPending('photo-reanalyze'), true);
+  resolvePost1({ status: 'completed', critique: 'Run 1 critique' });
+  await req1;
+  assert.equal(helpers.isCritiquePostPending('photo-reanalyze'), false);
+
+  // Run 2 within 3.5s cleanup window -> must receive a strictly new runKey; during catch recovery, postPending must be false
+  const req2 = helpers.executeCritiqueRequest(
+    makeDeps(
+      async () => {
+        assert.equal(helpers.isCritiquePostPending('photo-reanalyze'), true);
+        throw new Error('Network dropped');
+      },
+      async () => ({ status: 'timeout', critique: null }),
+    ),
+  );
+  await req2;
+  assert.equal(pendingDuringRecovery, false);
+  assert.equal(helpers.isCritiquePostPending('photo-reanalyze'), false);
+  assert.equal(jobHistory.length, 2);
+  assert.equal(typeof jobHistory[0].runKey, 'number');
+  assert.equal(typeof jobHistory[1].runKey, 'number');
+  assert.notEqual(jobHistory[0].runKey, jobHistory[1].runKey);
+
+  helpers.clearAllPhotoJobCleanupTimers(timersByPhoto);
+});
+
+test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, enforces Window A causal barrier, and wires UI guards', async () => {
+  const pollingMod = await import('../../src/hooks/useCritiqueStatusPolling.ts');
+  assert.equal(typeof pollingMod.createCritiqueStatusPoller, 'function');
+
+  // Case 1: Pre-POST stale completed -> processing -> real completed
+  const statusesSeen = [];
+  const terminalSeen = [];
+  let inFlightPost = true;
+  const responsesCase1 = [
+    { photo_id: 'p1', step: 4, total_steps: 4, message: '비평 완료', progress: 100, status: 'completed', critique: 'OLD' },
+    { photo_id: 'p1', step: 1, total_steps: 4, message: '점수 산출 중', progress: 5, status: 'processing' },
+    { photo_id: 'p1', step: 4, total_steps: 4, message: '비평 완료', progress: 100, status: 'completed', critique: 'NEW' },
+  ];
+  let idx1 = 0;
+
+  await new Promise((resolve) => {
+    const poller = pollingMod.createCritiqueStatusPoller({
+      photoId: 'p1',
+      intervalMs: 5,
+      fetchStatus: async () => responsesCase1[idx1++] ?? responsesCase1[responsesCase1.length - 1],
+      isRequestInFlight: () => inFlightPost,
+      onStatus: (nextStatus) => {
+        statusesSeen.push(nextStatus);
+        // After Poll #1 is deferred, status must still be null so toast close button stays '비평 중단'
+        assert.equal(resolveCritiqueToastViewState(nextStatus).isTerminal, nextStatus.status === 'completed');
+      },
+      onTerminal: (term) => {
+        terminalSeen.push(term);
+        poller.stop();
+        resolve();
+      },
+    });
+    poller.start();
+  });
+
+  assert.equal(statusesSeen.length, 2);
+  assert.equal(statusesSeen[0].status, 'processing');
+  assert.equal(statusesSeen[1].critique, 'NEW');
+  assert.equal(terminalSeen.length, 1);
+  assert.equal(terminalSeen[0].critique, 'NEW');
+
+  // Case 2 (Window A causal barrier): Poll #1 dispatched while POST in flight, POST fails before Poll #1 resolves with stale completed
+  let resolvePoll1;
+  let pollCallCount = 0;
+  let inFlightCase2 = true;
+  const case2Statuses = [];
+  const case2Terminals = [];
+
+  const poller2 = pollingMod.createCritiqueStatusPoller({
+    photoId: 'p2',
+    intervalMs: 50,
+    fetchStatus: async () => {
+      pollCallCount += 1;
+      if (pollCallCount === 1) {
+        return new Promise((res) => {
+          resolvePoll1 = res;
+        });
+      }
+      return { photo_id: 'p2', step: 0, total_steps: 4, message: '오류 발생: 500', progress: 0, status: 'error' };
+    },
+    isRequestInFlight: () => inFlightCase2,
+    onStatus: (nextStatus) => case2Statuses.push(nextStatus),
+    onTerminal: (term) => case2Terminals.push(term),
+  });
+
+  const doneCase2 = new Promise((resolve) => {
+    const origCheck = setInterval(() => {
+      if (case2Terminals.length > 0) {
+        clearInterval(origCheck);
+        resolve();
+      }
+    }, 5);
+  });
+
+  poller2.start();
+  await new Promise((r) => setTimeout(r, 10));
+  // POST settles (fails) BEFORE delayed Poll #1 resolves
+  inFlightCase2 = false;
+  poller2.notifyRequestSettled();
+  // Delayed Poll #1 resolves with stale Run 0 'completed' -> must be discarded!
+  resolvePoll1({ photo_id: 'p2', step: 4, total_steps: 4, message: '비평 완료', progress: 100, status: 'completed', critique: 'STALE' });
+  await doneCase2;
+  poller2.stop();
+
+  assert.equal(pollCallCount, 2);
+  assert.equal(case2Statuses.length, 1);
+  assert.equal(case2Statuses[0].status, 'error');
+  assert.equal(case2Terminals[0].status, 'error');
+
+  // Case 3: Component wiring checks for runKey, isCritiquePostPending, and render-time key scoping
+  const toastSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/critique/GlobalCritiqueToast.tsx'),
+    'utf8',
+  );
+  const viewSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/detail/PhotoCritiqueView.tsx'),
+    'utf8',
+  );
+  const pollingSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
+    'utf8',
+  );
+  assert.equal(toastSource.includes('runKey: activeJobRunKey'), true);
+  assert.equal(toastSource.includes('isRequestInFlight'), true);
+  assert.equal(viewSource.includes('isRequestInFlight'), true);
+  assert.equal(pollingSource.includes('createCritiqueStatusPoller'), true);
+  assert.equal(pollingSource.includes('statusEntry?.key === activeKey'), true);
+});

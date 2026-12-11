@@ -339,3 +339,120 @@ def test_api_critique_status_telemetry_serialization_and_fallbacks(client, db_se
     assert db_json["sub_phase"] is None
     assert db_json["live_scores"] is None
     assert db_json["elapsed_sec"] is None
+
+
+@pytest.mark.asyncio
+async def test_tc_crt_31_start_run_eliminates_db_fallback_gap_while_preserving_reset_and_404(
+    client, db_session, monkeypatch
+):
+    """
+    DEFECT-12 / TC-CRT-31:
+    1. reset() must preserve DB fallback for sleep recovery.
+    2. Re-analysis / retry via ChatService must atomically publish status='processing'
+       via start_run() before the first pipeline update() so polling never sees old DB 'completed'.
+    3. 404 Photo-not-found ValueError must clear the initial processing entry back to 'idle'.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+
+    from services.chat_service import ChatService
+
+    photo_id = "tc_crt_31_reanalyze"
+    critique_status_manager.reset(photo_id)
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.critique_status.SessionLocal", mock_session_scope, raising=False)
+    import database
+
+    monkeypatch.setattr(database, "SessionLocal", mock_session_scope)
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/fake",
+            file_name="reanalyze.jpg",
+            file_path="/fake/reanalyze.jpg",
+            file_size=2048,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+            is_favorite=False,
+        )
+    )
+    db_session.add(
+        models.AIAnalysis(
+            image_id=photo_id,
+            critique="OLD_DB_CRITIQUE",
+            overall_score=82.0,
+        )
+    )
+    db_session.commit()
+
+    # 1. Existing reset() contract must still allow DB fallback
+    critique_status_manager.reset(photo_id)
+    reset_snap = critique_status_manager.get(photo_id)
+    assert reset_snap["status"] == "completed"
+    assert reset_snap["critique"] == "OLD_DB_CRITIQUE"
+
+    # 2. Pause inside _get_photo_and_metadata (before any pipeline update()) and poll GET /status
+    metadata_entered = threading.Event()
+    release_metadata = threading.Event()
+    orig_get_meta = __import__("services.chat_service", fromlist=["_get_photo_and_metadata"])._get_photo_and_metadata
+
+    def paused_get_meta(pid: str):
+        metadata_entered.set()
+        release_metadata.wait(timeout=3.0)
+        return orig_get_meta(pid)
+
+    monkeypatch.setattr("services.chat_service._get_photo_and_metadata", paused_get_meta)
+
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.generate_deep_critique.return_value = "NEW_DRAFT"
+    mock_gemma.format_and_structure_critique.return_value = (
+        "> **한 줄 총평**: 새 분석.\n\n"
+        "## 1. [시각적 미학 및 EXIF 광학 진단]\n- 개선됨.\n\n"
+        "## 2. [구도 및 화질 결함과 왜곡 위치 지적]\n- 양호.\n\n"
+        "## 3. [현장 재촬영 및 보정 실전 기술 조언]\n- 유지."
+    )
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    req = schemas.CritiqueRequest(photo_id=photo_id, engine="gemma")
+    task = asyncio.create_task(ChatService.generate_photo_critique(req))
+    try:
+        for _ in range(100):
+            if metadata_entered.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert metadata_entered.is_set()
+
+        # Critical assertion: before first update(), GET /status must return 'processing', NOT OLD_DB_CRITIQUE!
+        resp_gap = client.get(f"/api/chat/critique/status/{photo_id}")
+        assert resp_gap.status_code == 200
+        gap_json = resp_gap.json()
+        assert gap_json["status"] == "processing"
+        assert gap_json["progress"] == 0
+        assert gap_json["critique"] is None
+        assert gap_json["live_scores"] is None
+        assert gap_json["elapsed_sec"] is not None and gap_json["elapsed_sec"] >= 0.0
+    finally:
+        release_metadata.set()
+
+    result = await task
+    assert result["status"] == "completed"
+    assert "새 분석" in result["critique"]
+
+    # 3. 404 Photo not found must not leave status stuck in 'processing'
+    missing_id = "tc_crt_31_missing_photo"
+    critique_status_manager.reset(missing_id)
+    with pytest.raises(ValueError, match="not found"):
+        await ChatService.generate_photo_critique(
+            schemas.CritiqueRequest(photo_id=missing_id, engine="gemma")
+        )
+    assert critique_status_manager.get(missing_id)["status"] == "idle"
+    critique_status_manager.clear(photo_id)
