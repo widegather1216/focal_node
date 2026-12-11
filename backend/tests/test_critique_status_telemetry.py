@@ -1,0 +1,341 @@
+import math
+import pytest
+from pydantic import ValidationError
+
+import models
+import schemas
+from services.critique_status import CritiqueStatusManager, critique_status_manager
+
+
+def test_critique_status_response_legacy_defaults_and_full_telemetry():
+    legacy = schemas.CritiqueStatusResponse(
+        photo_id="p_legacy",
+        step=1,
+        total_steps=4,
+        message="점수 산출 중",
+        progress=10,
+        status="processing",
+    )
+    assert legacy.sub_phase is None
+    assert legacy.model_name is None
+    assert legacy.loaded_items is None
+    assert legacy.total_items is None
+    assert legacy.generated_tokens is None
+    assert legacy.expected_tokens is None
+    assert legacy.tokens_per_sec is None
+    assert legacy.prompt_tokens is None
+    assert legacy.prompt_tps is None
+    assert legacy.elapsed_sec is None
+    assert legacy.live_scores is None
+
+    full = schemas.CritiqueStatusResponse(
+        photo_id="p_full",
+        step=3,
+        total_steps=4,
+        message="[2/3] 구도 및 화질 결함·왜곡 분석 작성 중",
+        progress=74,
+        status="processing",
+        sub_phase="generating",
+        model_name="Gemma 4 12B",
+        loaded_items=3,
+        total_items=3,
+        generated_tokens=640,
+        expected_tokens=1400,
+        tokens_per_sec=28.4,
+        prompt_tokens=912,
+        prompt_tps=185.2,
+        elapsed_sec=14.75,
+        live_scores=schemas.CritiqueLiveScores(iaa=88.5, iqa=82.0, ista=79.5, overall=87.1),
+    )
+    assert full.sub_phase == "generating"
+    assert full.model_name == "Gemma 4 12B"
+    assert full.generated_tokens == 640
+    assert full.tokens_per_sec == 28.4
+    assert full.live_scores is not None
+    assert full.live_scores.iaa == 88.5
+    assert full.live_scores.overall == 87.1
+
+
+@pytest.mark.parametrize(
+    "bad_kwargs",
+    [
+        {"sub_phase": "unknown_phase"},
+        {"loaded_items": -1},
+        {"total_items": -5},
+        {"generated_tokens": -2},
+        {"expected_tokens": -10},
+        {"prompt_tokens": -3},
+        {"tokens_per_sec": -0.1},
+        {"prompt_tps": -1.0},
+        {"elapsed_sec": -0.5},
+        {"tokens_per_sec": float("nan")},
+        {"prompt_tps": float("inf")},
+        {"elapsed_sec": float("-inf")},
+        {"live_scores": {"iaa": float("nan")}},
+        {"live_scores": {"iqa": float("inf")}},
+        {"live_scores": {"overall": float("-inf")}},
+    ],
+)
+def test_critique_status_response_rejects_invalid_telemetry(bad_kwargs):
+    payload = {
+        "photo_id": "p_invalid",
+        "step": 1,
+        "total_steps": 4,
+        "message": "진행 중",
+        "progress": 10,
+        "status": "processing",
+        **bad_kwargs,
+    }
+    with pytest.raises(ValidationError):
+        schemas.CritiqueStatusResponse(**payload)
+
+
+def test_status_manager_sanitizes_invalid_telemetry_and_resets_phase_counters():
+    mgr = CritiqueStatusManager()
+    run_id = mgr.reset("photo_san")
+
+    mgr.update(
+        "photo_san",
+        1,
+        4,
+        "가중치 적재 중",
+        12,
+        run_id=run_id,
+        sub_phase="loading_model",
+        model_name="  UniPercept 14B  ",
+        loaded_items=40,
+        total_items=100,
+        generated_tokens=True,
+        expected_tokens=-5,
+        tokens_per_sec=float("nan"),
+        prompt_tokens=False,
+        prompt_tps=float("inf"),
+        live_scores={"iaa": 85.0, "iqa": math.nan, "ista": True},
+    )
+    snap1 = mgr.get("photo_san")
+    assert snap1["sub_phase"] == "loading_model"
+    assert snap1["model_name"] == "UniPercept 14B"
+    assert snap1["loaded_items"] == 40
+    assert snap1["total_items"] == 100
+    assert snap1["generated_tokens"] is None
+    assert snap1["expected_tokens"] is None
+    assert snap1["tokens_per_sec"] is None
+    assert snap1["prompt_tokens"] is None
+    assert snap1["prompt_tps"] is None
+    assert snap1["live_scores"] == {"iaa": 85.0}
+
+    # Invalid sub_phase and empty model_name sanitize to None; phase counters do not leak
+    mgr.update(
+        "photo_san",
+        2,
+        4,
+        "앵커 생성 중",
+        35,
+        run_id=run_id,
+        sub_phase="not_a_phase",
+        model_name="   ",
+        generated_tokens=50,
+        expected_tokens=220,
+        tokens_per_sec=19.2,
+    )
+    snap2 = mgr.get("photo_san")
+    assert snap2["sub_phase"] is None
+    assert snap2["model_name"] is None
+    assert snap2["loaded_items"] is None
+    assert snap2["total_items"] is None
+    assert snap2["generated_tokens"] == 50
+    assert snap2["expected_tokens"] == 220
+    assert snap2["tokens_per_sec"] == 19.2
+    # live_scores preserved across phase transition
+    assert snap2["live_scores"] == {"iaa": 85.0}
+
+
+def test_status_manager_live_scores_merge_copy_and_reset_lifecycle():
+    mgr = CritiqueStatusManager()
+    run_id = mgr.reset("photo_scores")
+
+    mgr.update(
+        "photo_scores",
+        1,
+        4,
+        "IAA 완료",
+        22,
+        run_id=run_id,
+        sub_phase="scoring",
+        live_scores={"iaa": 85.0},
+    )
+    mgr.update(
+        "photo_scores",
+        1,
+        4,
+        "IQA 완료",
+        26,
+        run_id=run_id,
+        sub_phase="scoring",
+        live_scores={"iqa": 88.0},
+    )
+
+    snap = mgr.get("photo_scores")
+    assert snap["live_scores"] == {"iaa": 85.0, "iqa": 88.0}
+
+    # Defensive copy check: mutating snapshot must not corrupt manager state
+    snap["live_scores"]["iaa"] = 1.0
+    assert mgr.get("photo_scores")["live_scores"] == {"iaa": 85.0, "iqa": 88.0}
+
+    # Explicit None clears live_scores
+    mgr.update("photo_scores", 2, 4, "비평 작성", 50, run_id=run_id, live_scores=None)
+    assert mgr.get("photo_scores")["live_scores"] is None
+
+    # Terminal error/cancelled clears live_scores unless explicitly passed
+    mgr.update("photo_scores", 1, 4, "scoring", 25, run_id=run_id, live_scores={"iaa": 90.0})
+    mgr.update("photo_scores", 0, 4, "오류", 0, status="error", run_id=run_id)
+    assert mgr.get("photo_scores")["live_scores"] is None
+
+    mgr.reset("photo_scores")
+    assert mgr.get("photo_scores")["live_scores"] is None
+
+
+def test_status_manager_elapsed_sec_live_freezing_explicit_and_eviction(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("services.critique_status.time.monotonic", lambda: clock[0])
+
+    mgr = CritiqueStatusManager(max_history=2)
+    run_1 = mgr.start_run("photo_time")
+
+    mgr.update("photo_time", 1, 4, "적재 중", 5, run_id=run_1, sub_phase="loading_model")
+    assert mgr.get("photo_time")["elapsed_sec"] == 0.0
+
+    # Advances dynamically without further update() calls
+    clock[0] = 104.25
+    assert mgr.get("photo_time")["elapsed_sec"] == 4.25
+
+    # set_run_started_at anchors active run, ignores stale run_id
+    mgr.set_run_started_at("photo_time", run_id=run_1, started_at=98.0)
+    assert mgr.get("photo_time")["elapsed_sec"] == 6.25
+    mgr.set_run_started_at("photo_time", run_id=9999, started_at=10.0)
+    assert mgr.get("photo_time")["elapsed_sec"] == 6.25
+
+    # Explicit elapsed_sec is respected and not overwritten by live clock
+    mgr.update("photo_time", 2, 4, "생성 중", 40, run_id=run_1, elapsed_sec=12.5)
+    clock[0] = 120.0
+    assert mgr.get("photo_time")["elapsed_sec"] == 12.5
+
+    # Omitting explicit elapsed_sec returns to live monotonic clock
+    mgr.update("photo_time", 3, 4, "생성 중", 70, run_id=run_1)
+    assert mgr.get("photo_time")["elapsed_sec"] == 22.0
+
+    # Completed freezes elapsed_sec
+    clock[0] = 125.5
+    mgr.update("photo_time", 4, 4, "완료", 100, status="completed", run_id=run_1)
+    clock[0] = 200.0
+    assert mgr.get("photo_time")["elapsed_sec"] == 27.5
+
+    # Cancelled freezes elapsed_sec and clears other telemetry
+    run_2 = mgr.reset("photo_cancel_time")
+    clock[0] = 210.0
+    mgr.set_run_started_at("photo_cancel_time", run_id=run_2, started_at=205.0)
+    mgr.update(
+        "photo_cancel_time",
+        1,
+        4,
+        "적재 중",
+        10,
+        run_id=run_2,
+        sub_phase="loading_model",
+        loaded_items=5,
+        total_items=10,
+    )
+    mgr.request_cancel("photo_cancel_time")
+    clock[0] = 250.0
+    cancelled_snap = mgr.get("photo_cancel_time")
+    assert cancelled_snap["status"] == "cancelled"
+    assert cancelled_snap["elapsed_sec"] == 5.0
+    assert cancelled_snap["sub_phase"] is None
+    assert cancelled_snap["loaded_items"] is None
+
+    # Eviction bounds _run_started_at alongside _run_cancel_events (max_history * 4 = 8)
+    for idx in range(15):
+        rid = mgr.reset(f"evict_{idx}")
+        mgr.update(f"evict_{idx}", 4, 4, "done", 100, status="completed", run_id=rid)
+    assert len(mgr._run_cancel_events) <= 8
+    assert len(mgr._run_started_at) <= 8
+
+
+def test_api_critique_status_telemetry_serialization_and_fallbacks(client, db_session, monkeypatch):
+    # 1. Idle response preserves telemetry keys as None
+    resp_idle = client.get("/api/chat/critique/status/telemetry_idle_photo")
+    assert resp_idle.status_code == 200
+    idle_json = resp_idle.json()
+    assert idle_json["status"] == "idle"
+    assert idle_json["sub_phase"] is None
+    assert idle_json["live_scores"] is None
+    assert idle_json["elapsed_sec"] is None
+
+    # 2. Active telemetry + live_scores serialization over HTTP
+    clock = [500.0]
+    monkeypatch.setattr("services.critique_status.time.monotonic", lambda: clock[0])
+    run_id = critique_status_manager.reset("telemetry_active_photo")
+    critique_status_manager.update(
+        "telemetry_active_photo",
+        3,
+        4,
+        "[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중",
+        62,
+        status="processing",
+        run_id=run_id,
+        sub_phase="generating",
+        model_name="Gemma 4 12B",
+        generated_tokens=310,
+        expected_tokens=1400,
+        tokens_per_sec=24.6,
+        prompt_tokens=840,
+        prompt_tps=160.0,
+        live_scores={"iaa": 88.2, "iqa": 81.4, "ista": 79.0, "overall": 86.3},
+    )
+    clock[0] = 507.35
+    resp_active = client.get("/api/chat/critique/status/telemetry_active_photo")
+    assert resp_active.status_code == 200
+    active_json = resp_active.json()
+    assert active_json["sub_phase"] == "generating"
+    assert active_json["model_name"] == "Gemma 4 12B"
+    assert active_json["generated_tokens"] == 310
+    assert active_json["expected_tokens"] == 1400
+    assert active_json["tokens_per_sec"] == 24.6
+    assert active_json["prompt_tokens"] == 840
+    assert active_json["prompt_tps"] == 160.0
+    assert active_json["elapsed_sec"] == 7.35
+    assert active_json["live_scores"] == {
+        "iaa": 88.2,
+        "iqa": 81.4,
+        "ista": 79.0,
+        "overall": 86.3,
+    }
+    critique_status_manager.clear("telemetry_active_photo")
+
+    # 3. DB fallback returns completed critique with telemetry keys as None
+    img = models.Image(
+        id="telemetry_db_photo",
+        parent_dir="/fake",
+        file_name="db.jpg",
+        file_path="/fake/db.jpg",
+        file_size=1024,
+        file_mtime=1.0,
+        mime_type="image/jpeg",
+    )
+    ai = models.AIAnalysis(
+        image_id="telemetry_db_photo",
+        critique="저장된 비평",
+        overall_score=84.0,
+    )
+    db_session.add(img)
+    db_session.add(ai)
+    db_session.commit()
+
+    resp_db = client.get("/api/chat/critique/status/telemetry_db_photo")
+    assert resp_db.status_code == 200
+    db_json = resp_db.json()
+    assert db_json["status"] == "completed"
+    assert db_json["critique"] == "저장된 비평"
+    assert db_json["sub_phase"] is None
+    assert db_json["live_scores"] is None
+    assert db_json["elapsed_sec"] is None
