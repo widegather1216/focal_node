@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from services.base_model import GPU_LOCK
+from services.critique_status import CritiqueCancelledException
+from services.critique_telemetry import hf_tqdm_progress_hook
 from services.unipercept_utils import build_transform, patch_transformers_tied_weights
 
 IMG_START_TOKEN = "<img>"
@@ -54,7 +56,12 @@ def _load_optional_aux_components(
     return tokenizer, processor
 
 
-def _load_fallback_unipercept(model_id: str, device: str, extra_kwargs: Dict[str, Any]) -> tuple[Any, Any, Optional[Any], Any]:
+def _load_fallback_unipercept(
+    model_id: str,
+    device: str,
+    extra_kwargs: Dict[str, Any],
+    on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
+) -> tuple[Any, Any, Optional[Any], Any]:
     import torch
     from transformers import AutoModel, AutoTokenizer
 
@@ -66,7 +73,10 @@ def _load_fallback_unipercept(model_id: str, device: str, extra_kwargs: Dict[str
     if tokenizer is None:
         raise RuntimeError(f"UniPercept fallback tokenizer returned None for '{model_id}'.")
 
-    loaded_model = AutoModel.from_pretrained(model_id, torch_dtype=torch.float32, trust_remote_code=True, **extra_kwargs).to(device)
+    with hf_tqdm_progress_hook(on_weight_progress):
+        loaded_model = AutoModel.from_pretrained(
+            model_id, torch_dtype=torch.float32, trust_remote_code=True, **extra_kwargs
+        ).to(device)
     if hasattr(loaded_model, "eval"):
         loaded_model.eval()
     print("[UniPerceptAdapter] UniPercept Fallback Model loaded successfully.", flush=True)
@@ -92,33 +102,49 @@ def _load_components_with_kwargs(
     device: str,
     preferred_dtype: Any,
     extra_kwargs: Dict[str, Any],
+    on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> tuple[Any, Any, Optional[Any], Any]:
     from transformers import AutoModel
 
     # Validate required tokenizer before allocating 28GB model weights.
     tokenizer, processor = _load_optional_aux_components(model_id, extra_kwargs)
     try:
-        loaded_model = AutoModel.from_pretrained(
-            model_id, torch_dtype=preferred_dtype, trust_remote_code=True, low_cpu_mem_usage=True, **extra_kwargs,
-        ).to(device)
+        with hf_tqdm_progress_hook(on_weight_progress):
+            loaded_model = AutoModel.from_pretrained(
+                model_id,
+                torch_dtype=preferred_dtype,
+                trust_remote_code=True,
+                low_cpu_mem_usage=True,
+                **extra_kwargs,
+            ).to(device)
         if hasattr(loaded_model, "eval"):
             loaded_model.eval()
         print("[UniPerceptAdapter] UniPercept Model loaded successfully.", flush=True)
         return loaded_model, tokenizer, processor, preferred_dtype
+    except CritiqueCancelledException:
+        raise
     except Exception as primary_err:
         print(f"[UniPerceptAdapter] Primary load failed ({primary_err}). Falling back to AutoModel default config...", flush=True)
-        return _load_fallback_unipercept(model_id, device, extra_kwargs)
+        return _load_fallback_unipercept(model_id, device, extra_kwargs, on_weight_progress=on_weight_progress)
 
 
 def load_unipercept_components(
-    model_id: str, device: str, preferred_dtype: Any, is_local_path: bool,
+    model_id: str,
+    device: str,
+    preferred_dtype: Any,
+    is_local_path: bool,
+    on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> tuple[Any, Any, Optional[Any], Any]:
     """Loads UniPercept model/tokenizer/processor in eval mode with float32 fallback."""
     patch_transformers_tied_weights()
     use_local_only = _has_cached_model_snapshot(model_id, is_local_path)
     extra_kwargs: Dict[str, Any] = {"local_files_only": True} if use_local_only else {}
     try:
-        return _load_components_with_kwargs(model_id, device, preferred_dtype, extra_kwargs)
+        return _load_components_with_kwargs(
+            model_id, device, preferred_dtype, extra_kwargs, on_weight_progress=on_weight_progress
+        )
+    except CritiqueCancelledException:
+        raise
     except Exception as local_err:
         if not use_local_only or is_local_path:
             raise
@@ -126,7 +152,9 @@ def load_unipercept_components(
             f"[UniPerceptAdapter] Local snapshot load failed ({local_err}). Retrying with remote download...",
             flush=True,
         )
-        return _load_components_with_kwargs(model_id, device, preferred_dtype, {})
+        return _load_components_with_kwargs(
+            model_id, device, preferred_dtype, {}, on_weight_progress=on_weight_progress
+        )
 
 
 def resolve_conversation_template(model: Any) -> Optional[Any]:
