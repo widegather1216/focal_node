@@ -54,6 +54,15 @@ def _ensure_headless_mlx_stubs() -> None:
         mlx_vlm_stub = _create_stub_module("mlx_vlm", is_package=True)
         mlx_vlm_stub.load = lambda *args, **kwargs: (None, None)
         mlx_vlm_stub.generate = lambda *args, **kwargs: types.SimpleNamespace(text="")
+        mlx_vlm_stub.stream_generate = lambda *args, **kwargs: iter([
+            types.SimpleNamespace(
+                text="",
+                prompt_tokens=0,
+                prompt_tps=0.0,
+                generation_tokens=0,
+                generation_tps=0.0,
+            )
+        ])
         sys.modules["mlx_vlm"] = mlx_vlm_stub
 
 

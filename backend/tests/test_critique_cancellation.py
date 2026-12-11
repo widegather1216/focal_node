@@ -490,12 +490,11 @@ def test_defect_04_release_model_request_unloads_when_cancelled_without_pending_
     adapter.processor = mock_processor
     monkeypatch.setattr(adapter, "_load_model_locked", lambda: None)
 
-    def cancel_inside_generate(*args, **kwargs):
+    def cancel_inside_stream(*args, **kwargs):
         critique_status_manager.request_cancel(photo_id)
-        critique_status_manager.check_cancelled(photo_id)
-        return MagicMock(text="unreachable")
+        yield MagicMock(text="unreachable", is_draft=False)
 
-    with patch("mlx_vlm.generate", side_effect=cancel_inside_generate):
+    with patch("mlx_vlm.stream_generate", side_effect=cancel_inside_stream):
         with pytest.raises(CritiqueCancelledException):
             adapter.generate_perceptual_critique(
                 image_path="/fake/img.jpg",
@@ -915,16 +914,32 @@ async def test_defect_05_immediate_retry_before_cancelled_task_unwinds_and_gemma
 
     call_idx = 0
 
-    def controlled_generate(model, processor, **kwargs):
+    def controlled_stream_generate(model, processor, **kwargs):
         nonlocal call_idx
         call_idx += 1
-        if call_idx == 1:
+        current_call = call_idx
+        if current_call == 1:
             worker1_blocked.set()
             release_worker1.wait(timeout=3.0)
-            return MagicMock(text="Zombie draft from Run 1 (>20 chars long).")
-        return MagicMock(text="Clean Run 2 Gemma output (>20 chars long).")
+            yield MagicMock(
+                text="Zombie draft from Run 1 (>20 chars long).",
+                is_draft=False,
+                prompt_tokens=10,
+                prompt_tps=1.0,
+                generation_tokens=10,
+                generation_tps=1.0,
+            )
+            return
+        yield MagicMock(
+            text="Clean Run 2 Gemma output (>20 chars long).",
+            is_draft=False,
+            prompt_tokens=10,
+            prompt_tps=1.0,
+            generation_tokens=10,
+            generation_tps=1.0,
+        )
 
-    with patch("mlx_vlm.generate", side_effect=controlled_generate):
+    with patch("mlx_vlm.stream_generate", side_effect=controlled_stream_generate):
         req = schemas.CritiqueRequest(photo_id=photo_id, engine="gemma")
         task1 = asyncio.create_task(ChatService.generate_photo_critique(req))
 

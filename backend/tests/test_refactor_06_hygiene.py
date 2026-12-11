@@ -94,15 +94,15 @@ def test_gemma_adapter_raises_on_inference_errors_instead_of_silent_strings(monk
     gemma.processor = MagicMock()
     
     # 1. generate_deep_critique
-    with patch("mlx_vlm.generate", side_effect=RuntimeError("MLX out of memory")):
+    with patch("mlx_vlm.stream_generate", side_effect=RuntimeError("MLX out of memory")):
         with pytest.raises(RuntimeError, match="MLX out of memory"):
             gemma.generate_deep_critique("/fake/path.jpg")
-            
+
     # 2. _execute_perceptual_critique_generation
-    with patch("mlx_vlm.generate", side_effect=RuntimeError("OOM during perceptual critique")):
+    with patch("mlx_vlm.stream_generate", side_effect=RuntimeError("OOM during perceptual critique")):
         with pytest.raises(RuntimeError, match="OOM during perceptual critique"):
             gemma._execute_perceptual_critique_generation([], "/fake/path.jpg", {}, None)
-            
+
     # 3. generate_critique_summary
     with patch("mlx_vlm.generate", side_effect=Exception("Summary inference crash")):
         with pytest.raises(Exception, match="Summary inference crash"):

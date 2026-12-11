@@ -333,15 +333,21 @@ def test_tc_crt_12_gemma_perceptual_critique_generation(monkeypatch):
         "## 3. [현장 재촬영 및 보정 실전 기술 조언]\n"
         "- 조리개를 **F2.8**로 조이고 라이트룸에서 하이라이트 롤오프를 보정하십시오."
     )
-    mock_gen_result = MagicMock()
-    mock_gen_result.text = sample_critique_body
+    stream_chunk = MagicMock()
+    stream_chunk.text = sample_critique_body
+    stream_chunk.is_draft = False
+    stream_chunk.prompt_tokens = 120
+    stream_chunk.prompt_tps = 420.0
+    stream_chunk.generation_tokens = 80
+    stream_chunk.generation_tps = 45.0
 
     captured_generate_calls = []
-    def mock_generate(model, processor, prompt=None, image=None, max_tokens=3072, verbose=False):
-        captured_generate_calls.append({"prompt": prompt, "image": image})
-        return mock_gen_result
 
-    monkeypatch.setattr("mlx_vlm.generate", mock_generate)
+    def mock_stream_generate(model, processor, prompt=None, image=None, max_tokens=3072, verbose=False):
+        captured_generate_calls.append({"prompt": prompt, "image": image})
+        yield stream_chunk
+
+    monkeypatch.setattr("mlx_vlm.stream_generate", mock_stream_generate)
 
     scores = {"overall": 88, "iaa": 92, "iqa": 85, "ista": 86}
     meta = {"camera_model": "Sony A7R V", "f_number": 1.4, "iso": 100}
