@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `30/36 (83%)` | **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `31/36 (86%)` | **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,20 +46,19 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-11 / deep-bug-hunter / 03_ai_critique 3-Lens 수직 종단 딥버그 헌팅 완료 (Open DEFECT 6건 실증 등록)` — Lens A(`Timeline & Concurrency`), Lens B(`Seam, State & Silent-Failure`), Lens C(`Mock-Breaker & Runtime Prober`) 병렬 사냥 및 비파괴 마이크로 프로브를 통해 **🔴 P0 2건(`DEFECT-12`, `DEFECT-13`) · 🟠 P1 4건(`DEFECT-14`~`DEFECT-17`)**을 실증 등록함. Lens C의 실제 설치 패키지(`transformers==5.12.1`, `mlx-vlm==0.6.3`, `torch==2.13.0`, `huggingface-hub==1.21.0`, `pydantic==2.13.4`) 1:1 대조 및 프로빙은 치명적 결함 0건(`Zero Critical Defects`)으로 확인됨.
-- **발견된 Open 티켓 요약 (`verification.md` 등록 완료)**:
-  - `DEFECT-12` (P0): 재분석/재시도 시 `reset()` DB 폴백 공백 + 선행 폴링 레이스로 400ms 폴링 영구 중단 및 토스트 중단 불가
+- **직전 완료 작업**: `2026-12-11 / systematic-debugger / DEFECT-12 (P0) 해결 완료` — 백엔드 `CritiqueStatusManager.start_run()`을 `reset()`/`clear()`의 DB 폴백·초기화 계약과 분리해 `self._lock` 하에서 초기 `status="processing"`(`step=0`, `progress=0`) 엔트리를 원자적으로 선기록하고, `chat_service.py`에서 신규 실행 진입 시 `start_run()` 호출 및 `_load_photo_metadata_or_clear`로 404 `ValueError`만 격리 `clear()`하도록 교정함. 프론트엔드는 `critiqueSlice.ts`(`ActiveCritiqueJob.runKey`) 및 `critiqueRequestHelpers.ts`(`isCritiquePostPending`·단조 `runKey`)를 도입하고, `useCritiqueStatusPolling.ts`(`createCritiqueStatusPoller` 인과 장벽·`activeKey` 렌더 시점 1프레임 잔류 차단·`notifyRequestSettled` 즉시 재폴링)와 `PhotoCritiqueView.tsx`·`GlobalCritiqueToast.tsx` 연동을 통해 선행/지연 구 세대 터미널 오인 종료 및 3.5초 유예 내 동일 `photoId` 재시도 고착을 해소함.
+- **남은 Open 티켓 요약 (`verification.md` 참조)**:
   - `DEFECT-13` (P0): `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 Gemma-only 사일런트 강등
   - `DEFECT-14` (P1): `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출
   - `DEFECT-15` (P1): Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
   - `DEFECT-16` (P1): UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기 `live_scores` 잔류 오염
   - `DEFECT-17` (P1): 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·언로드 누락 및 52.5초 좀비 폴링 유발
 - **주요 주의사항 (Caveats)**:
-  - 프로덕션 코드·테스트·DB 무수정(Read-Only) 상태에서 6건 모두 비파괴 마이크로 프로브(`P1_RESET_FALLBACK`, `P2_ACQUIRE_TIMEOUT`, `P3_MPS_OUTSIDE_LOCK`, `P4_EMPTY_SHELL`, `P5_STALE_LIVE_SCORES`, `P6_VALERR_STUCK`)로 재현 입증됨.
-  - `systematic-debugger`로 P0 `DEFECT-12`, `DEFECT-13`부터 순차 해결 필요.
+  - `reset()`/`clear()` 기존 계약(`test_critique_sleep_recovery.py` DB 폴백, `test_critique_cancellation.py`, `test_critique_status_telemetry.py`) 및 `TC-CRT-19.1`/`TC-CRT-29~30` 계약을 100% 보존함.
+  - `spec.md` DB/API 스키마 변경 없이 해결됨.
 - **기존 검증 기준 명령어**:
-  - `node --test tests/frontend/*.test.mjs` (`121 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`276 passed`)
-  - `npx tsc --noEmit && npm run build` (`PASS`)
+  - `node --test tests/frontend/*.test.mjs` (`123 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`277 passed`)
+  - `npx tsc --noEmit && npm run build` (`PASS`) · `src/` TypeScript `any` `0건`
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 DEFECT-12 티켓 해결해줘"` (또는 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`).
+  - `"03_ai_critique 도메인의 DEFECT-13 티켓 해결해줘"`.
