@@ -8,9 +8,14 @@ import { CritiqueItem, CritiqueSummaryResponse } from '../types/critique';
 import { useAppStore } from '../store/useAppStore';
 import { CritiqueSummaryCard } from './critique/CritiqueSummaryCard';
 import { CritiqueCard } from './critique/CritiqueCard';
+import { CritiqueErrorBanner } from './critique/CritiqueErrorBanner';
 import { CritiqueHeader, CritiqueSortBy } from './critique/CritiqueHeader';
 import { LoadingSpinner } from './common/LoadingSpinner';
-import { clearPhotoDetailCritiqueCache } from '../utils/critiqueRequestHelpers';
+import {
+  clearPhotoDetailCritiqueCache,
+  DEFAULT_CRITIQUE_DELETE_ERROR_MESSAGE,
+} from '../utils/critiqueRequestHelpers';
+import { formatPhotoErrorMessage } from '../utils/photoMetadataEdit';
 
 export const CritiqueView: React.FC = () => {
   const queryClient = useQueryClient();
@@ -27,10 +32,11 @@ export const CritiqueView: React.FC = () => {
   const [filterQuery, setFilterQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Summary State
+  // Summary & Delete Error State
   const [summaryData, setSummaryData] = useState<CritiqueSummaryResponse | null>(null);
   const [isGeneratingSummary, setIsGeneratingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(true);
 
@@ -42,9 +48,21 @@ export const CritiqueView: React.FC = () => {
 
   const deleteMutation = useMutation({
     mutationFn: (photoId: string) => api.deleteCritique(photoId),
-    onSuccess: (_data, photoId) => {
+    onMutate: () => setDeleteError(null),
+    onSuccess: (_result, photoId) => {
+      setDeleteError(null);
       clearPhotoDetailCritiqueCache(queryClient, photoId);
       queryClient.invalidateQueries({ queryKey: ['photos'] });
+    },
+    onError: (caughtError: unknown) => {
+      console.error('Failed to delete critique:', caughtError);
+      setDeleteError(
+        formatPhotoErrorMessage(
+          '비평 삭제 실패',
+          DEFAULT_CRITIQUE_DELETE_ERROR_MESSAGE,
+          caughtError,
+        ),
+      );
     },
   });
 
@@ -117,6 +135,12 @@ export const CritiqueView: React.FC = () => {
         onGenerateSummary={handleGenerateSummary}
         isGeneratingSummary={isGeneratingSummary}
       />
+
+      {deleteError && (
+        <div style={{ padding: '12px 28px 0 28px', flexShrink: 0 }}>
+          <CritiqueErrorBanner message={deleteError} onDismiss={() => setDeleteError(null)} />
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div style={{

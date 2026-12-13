@@ -12,7 +12,7 @@ import { usePhotoScopedError } from './usePhotoScopedError';
 import { dispatchDetailKeyboardEvent, type KeyboardTargetLike } from '../utils/photoDetailKeyboard';
 import { applyTagClickNavigation } from '../utils/photoDetailNavigation';
 import {
-  activeCritiqueAbortControllers, clearAllPhotoJobCleanupTimers,
+  activeCritiqueAbortControllers, activeCritiqueCleanupTimers,
   executeCritiqueCancellation, executeCritiqueDeletion, executeCritiqueRequest,
 } from '../utils/critiqueRequestHelpers';
 import { addReindexingPhotoId, executePhotoReindex, removeReindexingPhotoId, shouldSyncPhotoEditFields } from '../utils/photoReindex';
@@ -56,7 +56,6 @@ export function usePhotoDetail() {
   const lastSyncedPhotoIdRef = useRef<string | null>(null);
   const editingRef = useRef(editing);
   const critiqueAbortControllersRef = useRef<Map<string, AbortController>>(activeCritiqueAbortControllers);
-  const clearJobTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   const resetEditingState = () => {
     editingRef.current = false;
@@ -70,10 +69,8 @@ export function usePhotoDetail() {
   useEffect(() => {
     // Re-arm on mount because React.StrictMode invokes cleanup once between initial checks.
     isMountedRef.current = true;
-    const timersMap = clearJobTimersRef.current;
     return () => {
       isMountedRef.current = false;
-      clearAllPhotoJobCleanupTimers(timersMap);
     };
   }, []);
 
@@ -200,7 +197,7 @@ export function usePhotoDetail() {
       photoId: getSelectedId(),
       fileName: photo?.file_name,
       controllersByPhoto: critiqueAbortControllersRef.current,
-      timersByPhoto: clearJobTimersRef.current,
+      timersByPhoto: activeCritiqueCleanupTimers,
       isGenerating: (targetId) => useAppStore.getState().generatingCritiquePhotoIds.has(targetId),
       isMounted: isHookMounted,
       getSelectedPhotoId: getSelectedId,
@@ -210,6 +207,7 @@ export function usePhotoDetail() {
       addGeneratingPhotoId: addGeneratingCritiquePhotoId,
       removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
       setActiveCritiqueJob: (job) => useAppStore.getState().setActiveCritiqueJob(job),
+      getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       onSetActiveCritiqueText: setCritique,
       onSetError: critiqueErrorState.setError,
@@ -221,10 +219,11 @@ export function usePhotoDetail() {
     executeCritiqueCancellation({
       photoId: getSelectedId(),
       controllersByPhoto: critiqueAbortControllersRef.current,
-      timersByPhoto: clearJobTimersRef.current,
+      timersByPhoto: activeCritiqueCleanupTimers,
       isMounted: isHookMounted,
       cancelCritique: (targetId) => api.cancelCritique(targetId),
       removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
+      getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       clearActiveCritiqueJob: () => useAppStore.getState().setActiveCritiqueJob(null),
       onClearError: clearCritiqueErrorForPhoto,
@@ -238,6 +237,7 @@ export function usePhotoDetail() {
       isMounted: isHookMounted,
       getSelectedPhotoId: getSelectedId,
       deleteCritique: (targetId) => api.deleteCritique(targetId),
+      onSetError: critiqueErrorState.setError,
       onClearError: clearCritiqueErrorForPhoto,
       onClearActiveCritiqueText: () => setCritique(null),
     });

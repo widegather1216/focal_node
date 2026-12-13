@@ -1,18 +1,36 @@
 import type { PhotoDetail } from '../types/photo.ts';
 import type { CritiqueCancelResponse, CritiqueResponse } from '../types/critique.ts';
 import type { CritiqueRecoveryDeps, CritiqueRecoveryResult } from './critiqueStatusHelpers.ts';
+import { formatPhotoErrorMessage } from './photoMetadataEdit.ts';
 
 export const DEFAULT_CRITIQUE_ERROR_MESSAGE = '비평을 생성하는 도중 오류가 발생했습니다.';
-const JOB_CLEANUP_DELAY_MS = 3500;
+export const DEFAULT_CRITIQUE_DELETE_ERROR_MESSAGE = '비평을 삭제하는 도중 오류가 발생했습니다.';
+export const CRITIQUE_JOB_CLEANUP_DELAY_MS = 4000;
 
 /**
  * Shared registry mapping active critique photo IDs to their AbortController so both
  * DetailPanel cancellation and GlobalCritiqueToast cancellation abort the live fetch.
  */
 export const activeCritiqueAbortControllers = new Map<string, AbortController>();
+export const activeCritiqueCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const timerRunKeysByMap = new WeakMap<
+  Map<string, ReturnType<typeof setTimeout>>,
+  Map<string, number | null>
+>();
 const pendingPostControllers = new Map<string, AbortController>();
 const postPendingListeners = new Set<() => void>();
 let nextCritiqueRunKeySeq = 0;
+
+function getTimerRunKeyRegistry(
+  timersByPhoto: Map<string, ReturnType<typeof setTimeout>>,
+): Map<string, number | null> {
+  let registry = timerRunKeysByMap.get(timersByPhoto);
+  if (!registry) {
+    registry = new Map<string, number | null>();
+    timerRunKeysByMap.set(timersByPhoto, registry);
+  }
+  return registry;
+}
 
 function allocateCritiqueRunKey(): number {
   nextCritiqueRunKeySeq += 1;
@@ -60,7 +78,7 @@ export interface ExecuteCritiqueRequestDeps {
   photoId: string | null;
   fileName?: string;
   controllersByPhoto: Map<string, AbortController>;
-  timersByPhoto: Map<string, ReturnType<typeof setTimeout>>;
+  timersByPhoto?: Map<string, ReturnType<typeof setTimeout>>;
   isGenerating: (photoId: string) => boolean;
   isMounted: () => boolean;
   getSelectedPhotoId: () => string | null;
@@ -70,7 +88,8 @@ export interface ExecuteCritiqueRequestDeps {
   addGeneratingPhotoId: (photoId: string) => void;
   removeGeneratingPhotoId: (photoId: string) => void;
   setActiveCritiqueJob: (job: { photoId: string; fileName?: string; runKey?: number } | null) => void;
-  getActiveCritiqueJobPhotoId: () => string | null;
+  getActiveCritiqueJob?: () => { photoId: string; runKey?: number } | null;
+  getActiveCritiqueJobPhotoId?: () => string | null;
   onSetActiveCritiqueText: (critiqueText: string) => void;
   onSetError: (photoId: string, errorMessage: string) => void;
   onClearError: (photoId: string) => void;
@@ -84,7 +103,8 @@ export interface ExecuteCritiqueCancelDeps {
   isMounted: () => boolean;
   cancelCritique: (photoId: string) => Promise<CritiqueCancelResponse>;
   removeGeneratingPhotoId: (photoId: string) => void;
-  getActiveCritiqueJobPhotoId: () => string | null;
+  getActiveCritiqueJob?: () => { photoId: string; runKey?: number } | null;
+  getActiveCritiqueJobPhotoId?: () => string | null;
   clearActiveCritiqueJob: () => void;
   onClearError?: (photoId: string) => void;
   invalidateCritiqueQueries?: (photoId: string) => void;
@@ -155,6 +175,7 @@ export function clearPhotoJobCleanupTimer(
     clearTimeout(timerId);
     timersByPhoto.delete(photoId);
   }
+  getTimerRunKeyRegistry(timersByPhoto).delete(photoId);
 }
 
 export function clearAllPhotoJobCleanupTimers(
@@ -162,20 +183,60 @@ export function clearAllPhotoJobCleanupTimers(
 ): void {
   timersByPhoto.forEach((timerId) => clearTimeout(timerId));
   timersByPhoto.clear();
+  getTimerRunKeyRegistry(timersByPhoto).clear();
+}
+
+export function isOwnedCritiqueJob(
+  job: { photoId: string; runKey?: number } | null | undefined,
+  photoId: string,
+  runKey: number | null | undefined,
+): boolean {
+  if (!job || job.photoId !== photoId) return false;
+  return (job.runKey ?? null) === (runKey ?? null);
 }
 
 export function schedulePhotoJobCleanupTimer(
   timersByPhoto: Map<string, ReturnType<typeof setTimeout>>,
   photoId: string,
   onExpire: () => void,
-  delayMs: number = JOB_CLEANUP_DELAY_MS,
+  delayMs: number = CRITIQUE_JOB_CLEANUP_DELAY_MS,
 ): void {
   clearPhotoJobCleanupTimer(timersByPhoto, photoId);
   const timerId = setTimeout(() => {
     timersByPhoto.delete(photoId);
+    getTimerRunKeyRegistry(timersByPhoto).delete(photoId);
     onExpire();
   }, delayMs);
   timersByPhoto.set(photoId, timerId);
+}
+
+/**
+ * Schedules a single cleanup timer per (photoId, runKey) so duplicate completions
+ * from polling and POST resolution cannot reset or race each other.
+ */
+export function scheduleOwnedPhotoJobCleanupTimer(
+  timersByPhoto: Map<string, ReturnType<typeof setTimeout>>,
+  photoId: string,
+  runKey: number | null | undefined,
+  onExpire: () => void,
+  delayMs: number = CRITIQUE_JOB_CLEANUP_DELAY_MS,
+): boolean {
+  const normalizedRunKey = runKey ?? null;
+  const runKeyRegistry = getTimerRunKeyRegistry(timersByPhoto);
+  if (timersByPhoto.has(photoId) && runKeyRegistry.get(photoId) === normalizedRunKey) {
+    return false;
+  }
+  clearPhotoJobCleanupTimer(timersByPhoto, photoId);
+  runKeyRegistry.set(photoId, normalizedRunKey);
+  const timerId = setTimeout(() => {
+    timersByPhoto.delete(photoId);
+    if (runKeyRegistry.get(photoId) === normalizedRunKey) {
+      runKeyRegistry.delete(photoId);
+    }
+    onExpire();
+  }, delayMs);
+  timersByPhoto.set(photoId, timerId);
+  return true;
 }
 
 /**
@@ -238,10 +299,25 @@ function createRecoveryDeps(
   };
 }
 
+function ownsActiveCritiqueJob(
+  deps: {
+    getActiveCritiqueJob?: () => { photoId: string; runKey?: number } | null;
+    getActiveCritiqueJobPhotoId?: () => string | null;
+  },
+  photoId: string,
+  runKey: number | null | undefined,
+): boolean {
+  if (deps.getActiveCritiqueJob) {
+    return isOwnedCritiqueJob(deps.getActiveCritiqueJob(), photoId, runKey);
+  }
+  return deps.getActiveCritiqueJobPhotoId?.() === photoId;
+}
+
 function finalizeCritiqueRequest(
   deps: ExecuteCritiqueRequestDeps,
   photoId: string,
   abortController: AbortController,
+  runKey: number,
 ): void {
   const ownsRequest = deps.controllersByPhoto.get(photoId) === abortController;
   releaseCritiqueAbortController(deps.controllersByPhoto, photoId, abortController);
@@ -249,30 +325,33 @@ function finalizeCritiqueRequest(
     return;
   }
   deps.removeGeneratingPhotoId(photoId);
-  schedulePhotoJobCleanupTimer(deps.timersByPhoto, photoId, () => {
-    if (deps.getActiveCritiqueJobPhotoId() === photoId && !deps.isGenerating(photoId)) {
+  const cleanupTimers = deps.timersByPhoto ?? activeCritiqueCleanupTimers;
+  scheduleOwnedPhotoJobCleanupTimer(cleanupTimers, photoId, runKey, () => {
+    if (!deps.isGenerating(photoId) && ownsActiveCritiqueJob(deps, photoId, runKey)) {
       deps.setActiveCritiqueJob(null);
     }
   });
 }
 
 export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): Promise<void> {
-  const { photoId, controllersByPhoto, timersByPhoto } = deps;
+  const { photoId, controllersByPhoto } = deps;
   if (!photoId || deps.isGenerating(photoId) || controllersByPhoto.has(photoId)) {
     return;
   }
 
-  clearPhotoJobCleanupTimer(timersByPhoto, photoId);
+  const cleanupTimers = deps.timersByPhoto ?? activeCritiqueCleanupTimers;
+  clearPhotoJobCleanupTimer(cleanupTimers, photoId);
   const abortController = registerCritiqueAbortController(controllersByPhoto, photoId);
   markCritiquePostPending(photoId, abortController);
   if (deps.isMounted()) {
     deps.onClearError(photoId);
   }
+  const runKey = allocateCritiqueRunKey();
   deps.addGeneratingPhotoId(photoId);
   deps.setActiveCritiqueJob({
     photoId,
     fileName: deps.fileName,
-    runKey: allocateCritiqueRunKey(),
+    runKey,
   });
 
   try {
@@ -296,7 +375,7 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
     );
   } finally {
     clearCritiquePostPending(photoId, abortController);
-    finalizeCritiqueRequest(deps, photoId, abortController);
+    finalizeCritiqueRequest(deps, photoId, abortController, runKey);
   }
 }
 
@@ -306,13 +385,17 @@ export interface ExecuteCritiqueDeleteDeps {
   isMounted: () => boolean;
   getSelectedPhotoId: () => string | null;
   deleteCritique: (photoId: string) => Promise<unknown>;
+  onSetError?: (photoId: string, errorMessage: string) => void;
   onClearError: (photoId: string) => void;
   onClearActiveCritiqueText: () => void;
 }
 
-export async function executeCritiqueDeletion(deps: ExecuteCritiqueDeleteDeps): Promise<void> {
+export async function executeCritiqueDeletion(deps: ExecuteCritiqueDeleteDeps): Promise<boolean> {
   const { photoId } = deps;
-  if (!photoId) return;
+  if (!photoId) return false;
+  if (deps.isMounted()) {
+    deps.onClearError(photoId);
+  }
   try {
     await deps.deleteCritique(photoId);
     if (deps.isMounted()) {
@@ -320,8 +403,18 @@ export async function executeCritiqueDeletion(deps: ExecuteCritiqueDeleteDeps): 
       if (deps.getSelectedPhotoId() === photoId) deps.onClearActiveCritiqueText();
     }
     clearPhotoDetailCritiqueCache(deps.queryClient, photoId);
+    return true;
   } catch (caughtError: unknown) {
     console.error('Failed to delete critique:', caughtError);
+    if (deps.isMounted()) {
+      const errorMessage = formatPhotoErrorMessage(
+        '비평 삭제 실패',
+        DEFAULT_CRITIQUE_DELETE_ERROR_MESSAGE,
+        caughtError,
+      );
+      deps.onSetError?.(photoId, errorMessage);
+    }
+    return false;
   }
 }
 
@@ -329,9 +422,10 @@ export async function executeCritiqueCancellation(deps: ExecuteCritiqueCancelDep
   const { photoId, controllersByPhoto, timersByPhoto } = deps;
   if (!photoId) return;
 
-  if (timersByPhoto) {
-    clearPhotoJobCleanupTimer(timersByPhoto, photoId);
-  }
+  const cleanupTimers = timersByPhoto ?? activeCritiqueCleanupTimers;
+  clearPhotoJobCleanupTimer(cleanupTimers, photoId);
+  const initialJob = deps.getActiveCritiqueJob?.();
+  const targetRunKey = initialJob?.photoId === photoId ? initialJob.runKey : undefined;
   abortCritiqueControllerForPhoto(controllersByPhoto, photoId);
 
   try {
@@ -343,7 +437,7 @@ export async function executeCritiqueCancellation(deps: ExecuteCritiqueCancelDep
       deps.onClearError(photoId);
     }
     deps.removeGeneratingPhotoId(photoId);
-    if (deps.getActiveCritiqueJobPhotoId() === photoId) {
+    if (ownsActiveCritiqueJob(deps, photoId, targetRunKey)) {
       deps.clearActiveCritiqueJob();
     }
     deps.invalidateCritiqueQueries?.(photoId);

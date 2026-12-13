@@ -1,6 +1,7 @@
 import { api } from '../../services/api.ts';
 import {
   activeCritiqueAbortControllers,
+  activeCritiqueCleanupTimers,
   executeCritiqueCancellation,
 } from '../../utils/critiqueRequestHelpers.ts';
 import type { AppSliceCreator } from './types.ts';
@@ -43,6 +44,7 @@ export const createCritiqueSlice: AppSliceCreator<CritiqueSlice> = (set, get) =>
     await executeCritiqueCancellation({
       photoId,
       controllersByPhoto: activeCritiqueAbortControllers,
+      timersByPhoto: activeCritiqueCleanupTimers,
       isMounted: () => true,
       cancelCritique: async (targetId) => {
         if (!get().apiPort) {
@@ -51,6 +53,7 @@ export const createCritiqueSlice: AppSliceCreator<CritiqueSlice> = (set, get) =>
         return api.cancelCritique(targetId);
       },
       removeGeneratingPhotoId: (targetId) => get().removeGeneratingCritiquePhotoId(targetId),
+      getActiveCritiqueJob: () => get().activeCritiqueJob,
       getActiveCritiqueJobPhotoId: () => get().activeCritiqueJob?.photoId ?? null,
       clearActiveCritiqueJob: () => get().setActiveCritiqueJob(null),
     });

@@ -321,13 +321,16 @@ class ApiClient {
     return res.json();
   }
 
-  async getCritiqueStatus(photoId: string): Promise<CritiqueStatus> {
-    const res = await fetch(`${this.baseUrl}/api/chat/critique/status/${photoId}`);
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to fetch critique status");
-      throw new Error(err);
+  async getCritiqueStatus(photoId: string, signal?: AbortSignal): Promise<CritiqueStatus> {
+    const response = await fetch(
+      `${this.baseUrl}/api/chat/critique/status/${encodeURIComponent(photoId)}`,
+      ...(signal ? [{ signal }] : []),
+    );
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to fetch critique status");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
 
