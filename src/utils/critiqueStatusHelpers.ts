@@ -33,6 +33,20 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 /**
+ * Normalizes a raw progress value to a clamped integer within 0..100,
+ * returning the clamped fallback when input is non-finite or non-numeric.
+ */
+export function normalizeCritiqueProgress(progress: unknown, fallback = 0): number {
+  const safeFallback = isFiniteNumber(fallback)
+    ? Math.max(0, Math.min(100, Math.round(fallback)))
+    : 0;
+  if (!isFiniteNumber(progress)) {
+    return safeFallback;
+  }
+  return Math.max(0, Math.min(100, Math.round(progress)));
+}
+
+/**
  * Formats elapsed critique seconds as `mm:ss` when finite and non-negative.
  */
 export function formatCritiqueElapsedTime(elapsedSec?: number | null): string | null {
@@ -236,16 +250,18 @@ export function resolveCritiqueToastViewState(
     };
   }
   if (critiqueStatus?.status === 'completed' || critiqueStatus?.progress === 100) {
+    const completedProgress = normalizeCritiqueProgress(critiqueStatus.progress, 100);
     return {
       phase: 'completed',
       isTerminal: true,
       title: '비평 생성 완료',
-      progress: critiqueStatus.progress > 0 ? critiqueStatus.progress : 100,
+      progress: completedProgress > 0 ? completedProgress : 100,
       accentColor: 'var(--accent-focal)',
       closeButtonTitle: '닫기',
     };
   }
-  const activeProgress = critiqueStatus?.progress && critiqueStatus.progress > 0 ? critiqueStatus.progress : 5;
+  const normalizedProgress = normalizeCritiqueProgress(critiqueStatus?.progress, 5);
+  const activeProgress = normalizedProgress > 0 ? normalizedProgress : 5;
   const telemetrySummary = formatCritiqueToastTelemetrySummary(critiqueStatus);
   return {
     phase: 'processing',

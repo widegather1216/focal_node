@@ -86,6 +86,11 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
   critiqueEn
 }) => {
   const openCritiqueDocument = useAppStore((state) => state.openCritiqueDocument);
+  const activeCritiqueRunKey = useAppStore((state) =>
+    photoId && state.activeCritiqueJob?.photoId === photoId
+      ? state.activeCritiqueJob.runKey
+      : undefined,
+  );
   const [isExpanded, setIsExpanded] = useState(false);
   const isPostPending = useSyncExternalStore(
     subscribeCritiquePostPending,
@@ -93,6 +98,7 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
     () => false,
   );
   const status = useCritiqueStatusPolling(photoId, Boolean(loadingCritique && photoId), {
+    runKey: activeCritiqueRunKey,
     isRequestInFlight: Boolean(loadingCritique && isPostPending),
   });
 

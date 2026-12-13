@@ -147,8 +147,12 @@ export function useCritiqueStatusPolling(
 
   const onTerminalRef = useRef(options?.onTerminal);
   const isRequestInFlightRef = useRef(isRequestInFlight);
-  const prevInFlightRef = useRef(isRequestInFlight);
+  const prevInFlightRef = useRef<{ key: string; inFlight: boolean }>({
+    key: activeKey,
+    inFlight: isRequestInFlight,
+  });
   const pollerRef = useRef<CritiqueStatusPoller | null>(null);
+  const pollerKeyRef = useRef<string | null>(null);
   const [statusEntry, setStatusEntry] = useState<{ key: string; data: CritiqueStatus } | null>(null);
 
   useEffect(() => {
@@ -156,17 +160,24 @@ export function useCritiqueStatusPolling(
   }, [options?.onTerminal]);
 
   useEffect(() => {
-    const wasInFlight = prevInFlightRef.current;
-    prevInFlightRef.current = isRequestInFlight;
+    const prevInFlight = prevInFlightRef.current;
+    prevInFlightRef.current = { key: activeKey, inFlight: isRequestInFlight };
     isRequestInFlightRef.current = isRequestInFlight;
-    if (wasInFlight && !isRequestInFlight) {
+    if (
+      prevInFlight.inFlight &&
+      !isRequestInFlight &&
+      prevInFlight.key === activeKey &&
+      pollerKeyRef.current === activeKey
+    ) {
       pollerRef.current?.notifyRequestSettled();
     }
-  }, [isRequestInFlight]);
+  }, [isRequestInFlight, activeKey]);
 
   useEffect(() => {
     if (!enabled || !photoId) {
       pollerRef.current = null;
+      pollerKeyRef.current = null;
+      setStatusEntry(null);
       return;
     }
 
@@ -188,6 +199,7 @@ export function useCritiqueStatusPolling(
       },
     });
     pollerRef.current = poller;
+    pollerKeyRef.current = activeKey;
 
     const handleWake = () => {
       if (document.visibilityState === 'hidden') return;
@@ -204,6 +216,7 @@ export function useCritiqueStatusPolling(
       poller.stop();
       if (pollerRef.current === poller) {
         pollerRef.current = null;
+        pollerKeyRef.current = null;
       }
       window.removeEventListener('focus', handleWake);
       window.removeEventListener('online', handleWake);
