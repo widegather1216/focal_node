@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 1건)`
-- **인수 조건 통과율**: `35 / 36 (97%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🟢 Sign-Off (전수 검증 완료 · Open 0건)`
+- **인수 조건 통과율**: `36 / 36 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -97,7 +97,7 @@
 | `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `PASS (Fixed in DEFECT-14)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1717-L1899) |
 | `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `PASS (Fixed in DEFECT-15)` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L442-L577) |
 | `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `PASS (Fixed in DEFECT-16)` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L477-L686) |
-| `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `FAIL (DEFECT-17)` | `DEFECT-17` |
+| `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `PASS (Fixed in DEFECT-17)` | [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L506-L571) |
 
 ---
 
@@ -139,10 +139,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`288 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-17] 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·강제 언로드 누락 및 52.5초 좀비 복구 폴링 유발
-- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent State Hang / Seam Contract Break` | **실증**: `✅ Empirical Probe Reproduced`
-- **발생 위치**: [`chat_service.py :: _run_critique_pipeline`](../../../backend/app/services/chat_service.py#L395-L424) · [`chat.py :: get_photo_critique`](../../../backend/app/api/chat.py#L18-L23) · [`critiqueStatusHelpers.ts :: pollAndRecoverCritiqueWith`](../../../src/utils/critiqueStatusHelpers.ts#L310-L339)
-- **원인 및 실증**: 사진 미존재(404)용 최외곽 `except ValueError: raise`가 추론 단계(`PIL`/`rawpy`/`mlx_vlm`/tokenizer)의 `ValueError`까지 가로채 `status="error"` 전환과 `_unload_critique_models(force=True)`를 건너뛰고 HTTP 404를 반환함. 상태가 `"processing"`에 고착돼 복구 폴링이 52.5초 동결됨(`P6_VALERR_STUCK: processing 50 unload_called: [] err: Unsupported image mode CMYK`).
-- **최소 수정 방향**: 사진 미존재 전용 예외(`PhotoNotFoundError(ValueError)`)로 분리하거나 `_get_photo_and_metadata` 조회에만 404 예외 처리를 국한하고 이후 추론 `ValueError`는 `except Exception` 경로로 처리.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critique_db_helpers.py :: PhotoNotFoundError, get_photo_and_metadata_with_session`](../../../backend/app/services/critique_db_helpers.py#L10-L91) · [`chat_service.py :: _load_photo_metadata_or_clear, _run_critique_pipeline`](../../../backend/app/services/chat_service.py#L408-L459) · [`chat.py :: get_photo_critique`](../../../backend/app/api/chat.py#L13-L23)
+  - **원인 및 조치**: 사진 미존재 전용 예외 `PhotoNotFoundError(ValueError)`를 신설해 `get_photo_and_metadata_with_session`에서 발생시키고 `chat_service.py`에서 재노출함. `_load_photo_metadata_or_clear`는 `ValueError` 포착 시 `critique_status_manager.clear()` 후 `PhotoNotFoundError`로 정규화해 기존 몽키패치 테스트 및 `DEFECT-12` 404 초기화 계약을 보존했고, `_run_critique_pipeline`과 `chat.py :: get_photo_critique`의 404 분기를 `PhotoNotFoundError`로만 한정해 추론 단계 `ValueError`가 `except Exception` 경로(`status="error"` + `_unload_critique_models(force=True)` + HTTP `500`)로 처리되도록 교정함(`generate_critique_summary`의 400 `ValueError` 경로는 비침범).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`289 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-01] 비평 취소(중지) 요청 시 VLM 모델 메모리 미해제 및 지연 잔류 결함
 - **현재 상태**: 🟢 RESOLVED — `_unload_critique_models(force=True)`, `task.cancel()`, `torch.mps.synchronize()` 적용으로 1차 조치 완료 (UniPercept 워커 스레드 레이스는 `DEFECT-02`로 후속 추적)

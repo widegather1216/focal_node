@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: debugging
+status: sign-off
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `35/36 (97%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,14 +46,15 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-16 (P1) 해결 완료` — [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) `_run_vr_domains`/`_report_vr_domain_done`/`_report_vr_overall_done`에서 `failed_reason` 임계치 검사를 선행하고 실패 도메인(`1/3` 부분 실패 포함)의 가짜 `70.0` `live_scores` 발행을 차단했으며, [`chat_service.py`](../../../backend/app/services/chat_service.py) `_execute_gemma_critique_pipeline` 진입 및 `_finalize_critique_success`(`scores_dict is None` `saving`/`completed`)에서 `live_scores=None`을 명시 전달해 폐기된 점수 잔류를 제거함(`TC-CRT-35` Red ➔ Green).
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-17 (P1) 해결 완료 및 🟢 Sign-Off 달성` — [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L10-L91)에 `PhotoNotFoundError(ValueError)`를 신설하고 [`chat_service.py`](../../../backend/app/services/chat_service.py#L408-L459) `_load_photo_metadata_or_clear`·`_run_critique_pipeline` 및 [`chat.py`](../../../backend/app/api/chat.py#L13-L23) `get_photo_critique`의 404 분기를 `PhotoNotFoundError`로 한정해 추론 단계 `ValueError`가 `status="error"`·`_unload_critique_models(force=True)`·HTTP `500`으로 처리되도록 교정함(`TC-CRT-36` Red ➔ Green · 전수 36/36 `PASS`).
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `DEFECT-17` (P1): 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·언로드 누락 및 52.5초 좀비 폴링 유발
+  - 없음 (`0 / 0` · 전수 검증 완료)
 - **주요 주의사항 (Caveats)**:
-  - `test_unipercept.py`(`DEFECT-08` 1/3 부분 실패 반환 `70.0`), `test_critique_telemetry.py`, `test_critique_status_telemetry.py` 계약 100% 유지.
+  - `DEFECT-12` 404 상태 초기화 계약(`_load_photo_metadata_or_clear`에서 일반 `ValueError` 몽키패치도 `PhotoNotFoundError`로 정규화) 및 `chat.py :: generate_critique_summary`의 HTTP `400` `ValueError` 분기 100% 보존.
   - `spec.md` DB/API 스키마 변경 없이 해결됨.
 - **기존 검증 기준 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`288 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`289 passed`)
   - `node --test tests/frontend/*.test.mjs` (`123 passed`)
+  - `npx tsc --noEmit && npm run build` (`PASS`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 DEFECT-17 티켓 해결해줘"`.
+  - `"01_indexing_storage 도메인의 Step 1 개발 진행해줘"` (또는 `"02_search_curation 도메인 Step 1 개발 진행해줘"`).

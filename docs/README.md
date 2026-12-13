@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `DEFECT-16` (P1) 해결 완료 · `DEFECT-17` 1건 잔여)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `DEFECT-17` (P1) 해결 완료 및 `🟢 Sign-Off` 달성 · 전 도메인 Open `0 / 0`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `03_ai_critique` `DEFECT 1건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-16 해결 완료 ➔ P1 DEFECT-17 최종 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-16` (P1) 해결 완료 (`unipercept_adapter.py` `_run_vr_domains`/`_report_vr_domain_done`/`_report_vr_overall_done` 실패 임계치 선검사·가짜 `70.0` `live_scores` 발행 차단 및 `chat_service.py` `_execute_gemma_critique_pipeline`·`_finalize_critique_success` `live_scores=None` 초기화 · `TC-CRT-35` Red ➔ Green · `pytest` `288 passed` · `node --test` `123 passed`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`03_ai_critique`](./features/03_ai_critique/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `없음 (0 / 0)`)*
+- **현재 단계 (Stage)**: `🛠️ Implementing (03_ai_critique 🟢 Sign-Off 달성 ➔ Active 도메인 01_indexing_storage / 02_search_curation 후속 구현 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-17` (P1) 해결 완료 및 `🟢 Sign-Off (36/36 · Open 0/0)` 달성 (`critique_db_helpers.py` `PhotoNotFoundError(ValueError)` 신설·`chat_service.py` `_load_photo_metadata_or_clear` 정규화 및 `_run_critique_pipeline` `except PhotoNotFoundError` 한정·`chat.py` `get_photo_critique` 404 분기 교정으로 추론 `ValueError` 시 `status="error"`·강제 언로드·HTTP `500` 전환 · `TC-CRT-36` Red ➔ Green · `pytest` `289 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-17 티켓 해결해줘"`
+  > `"01_indexing_storage 도메인 Step 1 개발 진행해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `35/36 (97%)` | `1 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / DEFECT-16 (P1) 해결 완료 — unip... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / DEFECT-17 (P1) 해결 완료 및 🟢 Si... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-17` (P1) 해결 완료 및 `🟢 Sign-Off` 달성 (`critique_db_helpers.py`에 `PhotoNotFoundError(ValueError)`를 신설하고 `chat_service.py` `_load_photo_metadata_or_clear`·`_run_critique_pipeline` 및 `chat.py` `get_photo_critique`의 404 분기를 `PhotoNotFoundError`로 한정해 기존 `DEFECT-12` 404 초기화·몽키패치 테스트 계약을 유지하면서 추론 단계 `ValueError`가 `status="error"`·`_unload_critique_models(force=True)`·HTTP `500`으로 처리되도록 교정함 · `TC-CRT-36` Red ➔ Green · `pytest` `289 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS`).
 
 - **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-16` (P1) 해결 완료 (`unipercept_adapter.py` `_run_vr_domains`·`_report_vr_domain_done`·`_report_vr_overall_done`에서 `failed_reason` 임계치 검사를 선행하고 실패 도메인(`1/3` 부분 실패 포함)의 가짜 `70.0` `live_scores` 발행을 차단했으며, `chat_service.py` `_execute_gemma_critique_pipeline` 진입 및 `_finalize_critique_success`(`scores_dict is None` `saving`/`completed`)에서 `live_scores=None`을 명시 전달해 폐기된 점수 잔류를 제거함 · `TC-CRT-35` Red ➔ Green · `pytest` `288 passed` · `node --test` `123 passed`).
 
