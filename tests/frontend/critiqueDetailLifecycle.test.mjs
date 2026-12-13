@@ -511,3 +511,165 @@ test('TC-CRT-23.5: clearPhotoDetailCritiqueCache & executeCritiqueDeletion clear
   assert.equal(invalidatedKeys.includes(JSON.stringify(['photoDetail', 'photo-a'])), true);
   assert.equal(invalidatedKeys.includes(JSON.stringify(['photoDetail', 'photo-uncached'])), true);
 });
+
+test('REFACTOR-10.4: finalizeCritiqueRequest and scheduleOwnedPhotoJobCleanupTimer enforce runKey ownership and unify 4000ms cleanup without timer race', async () => {
+  const helpers = await import('../../src/utils/critiqueRequestHelpers.ts');
+  assert.equal(helpers.CRITIQUE_JOB_CLEANUP_DELAY_MS, 4000);
+  assert.equal(typeof helpers.isOwnedCritiqueJob, 'function');
+  assert.equal(typeof helpers.scheduleOwnedPhotoJobCleanupTimer, 'function');
+
+  const controllersByPhoto = new Map();
+  const timersByPhoto = new Map();
+  const generatingIds = new Set();
+  let activeJob = null;
+
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduledTimers = [];
+  let nextTimerId = 1;
+  globalThis.setTimeout = (fn, delay) => {
+    const id = nextTimerId++;
+    scheduledTimers.push({ id, fn, delay, cleared: false });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    const entry = scheduledTimers.find((item) => item.id === id);
+    if (entry) entry.cleared = true;
+  };
+
+  try {
+    const makeDeps = (requestImpl) => ({
+      photoId: 'photo-race',
+      fileName: 'race.jpg',
+      controllersByPhoto,
+      timersByPhoto,
+      isGenerating: (id) => generatingIds.has(id),
+      isMounted: () => true,
+      getSelectedPhotoId: () => 'photo-race',
+      requestCritique: requestImpl,
+      recoverCritique: async () => ({ status: 'aborted', critique: null }),
+      recoverInterruptedCritique,
+      addGeneratingPhotoId: (id) => generatingIds.add(id),
+      removeGeneratingPhotoId: (id) => generatingIds.delete(id),
+      setActiveCritiqueJob: (job) => {
+        activeJob = job;
+      },
+      getActiveCritiqueJob: () => activeJob,
+      getActiveCritiqueJobPhotoId: () => activeJob?.photoId ?? null,
+      onSetActiveCritiqueText: () => {},
+      onSetError: () => {},
+      onClearError: () => {},
+      invalidateCritiqueQueries: () => {},
+    });
+
+    // Run 1 finishes and schedules a 4000ms cleanup timer bound to runKey 1
+    await executeCritiqueRequest(
+      makeDeps(async () => ({ status: 'completed', critique: 'Run 1' })),
+    );
+    const run1Key = activeJob?.runKey;
+    assert.equal(typeof run1Key, 'number');
+    assert.equal(scheduledTimers.length, 1);
+    assert.equal(scheduledTimers[0].delay, 4000);
+
+    // Duplicate scheduling for the same (photoId, runKey) must NOT reset the active 4000ms timer
+    const didScheduleDuplicate = helpers.scheduleOwnedPhotoJobCleanupTimer(
+      timersByPhoto,
+      'photo-race',
+      run1Key,
+      () => {
+        activeJob = null;
+      },
+    );
+    assert.equal(didScheduleDuplicate, false);
+    assert.equal(scheduledTimers.length, 1);
+
+    // Simulate a new retry (Run 2) starting with a new runKey
+    const run1TimerFn = scheduledTimers[0].fn;
+    const req2Deferred = createDeferred();
+    const req2Promise = executeCritiqueRequest(makeDeps(() => req2Deferred.promise));
+    const run2Key = activeJob?.runKey;
+    assert.notEqual(run2Key, run1Key);
+    assert.equal(scheduledTimers[0].cleared, true);
+
+    // Even if Run 1's stale callback fires after Run 2 finishes or while Run 2 is active,
+    // runKey ownership verification MUST prevent clearing Run 2's activeJob.
+    generatingIds.delete('photo-race');
+    run1TimerFn();
+    assert.equal(activeJob?.runKey, run2Key);
+
+    generatingIds.add('photo-race');
+    req2Deferred.resolve({ status: 'completed', critique: 'Run 2' });
+    await req2Promise;
+
+    const run2Timer = scheduledTimers[scheduledTimers.length - 1];
+    assert.equal(run2Timer.delay, 4000);
+    assert.equal(activeJob?.runKey, run2Key);
+    run2Timer.fn();
+    assert.equal(activeJob, null);
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    clearAllPhotoJobCleanupTimers(timersByPhoto);
+  }
+});
+
+test('REFACTOR-10.5: executeCritiqueDeletion propagates deletion errors via onSetError without clearing critique or cache', async () => {
+  const queryClient = createFakeQueryClient();
+  const cachedA = makePhotoDetail('photo-del', 'Existing critique');
+  queryClient.cache.set(JSON.stringify(['photoDetail', 'photo-del']), cachedA);
+
+  let errorsByPhoto = {};
+  let activeCritiqueText = 'Existing critique';
+
+  const origError = console.error;
+  console.error = () => {};
+  try {
+    const succeeded = await executeCritiqueDeletion({
+      photoId: 'photo-del',
+      queryClient,
+      isMounted: () => true,
+      getSelectedPhotoId: () => 'photo-del',
+      deleteCritique: async () => {
+        throw new Error('SQLite busy');
+      },
+      onSetError: (id, message) => {
+        errorsByPhoto = setCritiqueError(errorsByPhoto, id, message);
+      },
+      onClearError: (id) => {
+        errorsByPhoto = clearCritiqueError(errorsByPhoto, id);
+      },
+      onClearActiveCritiqueText: () => {
+        activeCritiqueText = null;
+      },
+    });
+
+    assert.equal(succeeded, false);
+    assert.equal(errorsByPhoto['photo-del'], '비평 삭제 실패: SQLite busy');
+    assert.equal(activeCritiqueText, 'Existing critique');
+    assert.equal(
+      queryClient.cache.get(JSON.stringify(['photoDetail', 'photo-del'])).ai_analysis.critique,
+      'Existing critique',
+    );
+    assert.equal(queryClient.operations.length, 0);
+
+    // Unmounted hook must not invoke onSetError
+    let unmountedErrorCalls = 0;
+    await executeCritiqueDeletion({
+      photoId: 'photo-del',
+      queryClient,
+      isMounted: () => false,
+      getSelectedPhotoId: () => 'photo-del',
+      deleteCritique: async () => {
+        throw 'unknown failure';
+      },
+      onSetError: () => {
+        unmountedErrorCalls += 1;
+      },
+      onClearError: () => {},
+      onClearActiveCritiqueText: () => {},
+    });
+    assert.equal(unmountedErrorCalls, 0);
+  } finally {
+    console.error = origError;
+  }
+});
