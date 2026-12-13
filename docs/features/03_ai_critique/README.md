@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `32/36 (89%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `33/36 (92%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,18 +46,16 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-13 (P0) 해결 완료` — [`base_model.py`](../../../backend/app/services/base_model.py) `acquire_gpu_excluding_peer`의 기본 `timeout_seconds=None` 전환·단일 `try...finally`·50ms 슬라이스 락/취소 체크·`GPU_LOCK` 내 `unload_peer_model_if_idle` 선행 취소 가드(`pending_unload` 오염 제거) 및 `BaseKeepAliveModel` `_state_cond`·`_peer_waiters` 양보(재진입 깊이 `0` 전용)·`unload_model()` 슬라이스 탈출을 적용함. 또한 [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py)의 비-GPU 이미지 디코딩/메시지 빌드/JSON·텍스트 후처리를 `active_requests` 외부로 이동하고 [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py)와 함께 `_wait_for_peer_handoff`·`_notify_state_changed_locked`를 연동해 >15s 정상 동시 실행 시 500 크래시/Gemma-only 사일런트 강등 및 인덱싱 기아를 해소함.
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-14 (P1) 해결 완료` — [`chat_service.py`](../../../backend/app/services/chat_service.py) `_clear_device_caches()`, [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) `_release_pixel_values()`·`generate_full_ensemble_critique()` `finally:` 블록, 그리고 [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) `_clear_mlx_cache_locked()`(5개 `GemmaAdapter` `RuntimeError` 복구 경로)의 `clear_mps_cache()`/`clear_mlx_cache()`/`gc.collect()` 호출을 모두 `with GPU_LOCK:` 내부로 직렬화하여 `SigLIP2Adapter` 등 활성 Metal 커널 경합을 차단함(`GOTCHA-04` 단방향 락 준수 및 `test_tc_cf_11` 호환 유지).
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `DEFECT-14` (P1): `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출
   - `DEFECT-15` (P1): Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
   - `DEFECT-16` (P1): UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기 `live_scores` 잔류 오염
   - `DEFECT-17` (P1): 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·언로드 누락 및 52.5초 좀비 폴링 유발
 - **주요 주의사항 (Caveats)**:
-  - `GOTCHA-04` 단방향 락 순서(`GPU_LOCK -> self.lock`) 및 `GOTCHA-13` 40GB 이중 적재 차단 불변식을 100% 유지하며, `_notify_state_changed_locked`는 `with self._state_cond:`로 단독 `_unload_model_locked()` 테스트 호출도 지원함.
+  - `GOTCHA-04` 단방향 락 순서(`GPU_LOCK -> self.lock`)를 유지하며 모든 캐시 정리 경로는 `self.lock` 외부에서 `GPU_LOCK`만 획득함.
   - `spec.md` DB/API 스키마 변경 없이 해결됨.
 - **기존 검증 기준 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`283 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`284 passed`)
   - `node --test tests/frontend/*.test.mjs` (`123 passed`)
-  - `npx tsc --noEmit && npm run build` (`PASS`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 DEFECT-14 티켓 해결해줘"`.
+  - `"03_ai_critique 도메인의 DEFECT-15 티켓 해결해줘"`.

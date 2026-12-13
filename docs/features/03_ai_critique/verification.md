@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 6건)`
-- **인수 조건 통과율**: `30 / 36 (83%)`
-- **미해결 티켓**: `🚨 DEFECT: 6건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 3건)`
+- **인수 조건 통과율**: `33 / 36 (92%)`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -94,7 +94,7 @@
 | `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
 | `TC-CRT-31` | Boundary | 재분석/재시도 시 `reset()` DB 폴백 공백 및 선행 폴링 레이스 차단 (`400ms` 폴링 유지·토스트 중단 정상) | `AC-06` | `PASS (Fixed in DEFECT-12)` | [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L344-L458) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L423-L604) |
 | `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `PASS (Fixed in DEFECT-13)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1269-L1723) |
-| `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `FAIL (DEFECT-14)` | `DEFECT-14` |
+| `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `PASS (Fixed in DEFECT-14)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1717-L1899) |
 | `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `FAIL (DEFECT-15)` | `DEFECT-15` |
 | `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `FAIL (DEFECT-16)` | `DEFECT-16` |
 | `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `FAIL (DEFECT-17)` | `DEFECT-17` |
@@ -118,10 +118,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`283 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-14] `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출 (Metal 직렬화 위반)
-- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Concurrency Race` | **실증**: `✅ Empirical Probe Reproduced`
-- **발생 위치**: [`chat_service.py :: _clear_device_caches, _unload_critique_models`](../../../backend/app/services/chat_service.py#L39-L73) · [`unipercept_adapter.py :: _release_pixel_values, generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L245-L982) · [`mlx_adapters.py :: GemmaAdapter`](../../../backend/app/services/mlx_adapters.py#L497-L741)
-- **원인 및 실증**: 취소/오류 정리 경로의 `_clear_device_caches()`와 어댑터 `finally`/`except RuntimeError`가 `GPU_LOCK` 외부에서 `clear_mps_cache(synchronize=True)` 및 `clear_mlx_cache()`를 호출해 `SigLIP2Adapter` 등 활성 MPS/MLX Metal 커널과 경합함(`P3_MPS_OUTSIDE_LOCK: [(True, True)]`, Rule 2.4 / `GOTCHA-04` 위반).
-- **최소 수정 방향**: `_clear_device_caches()` 및 어댑터 정리 경로의 MPS/MLX 캐시 해제를 반드시 `with GPU_LOCK:` 내부에서만 수행.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`chat_service.py :: _clear_device_caches`](../../../backend/app/services/chat_service.py#L39-L43) · [`unipercept_adapter.py :: _release_pixel_values, generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L250-L993) · [`mlx_adapters.py :: _clear_mlx_cache_locked, GemmaAdapter`](../../../backend/app/services/mlx_adapters.py#L280-L760)
+  - **원인 및 조치**: 취소/오류 정리 경로의 `_clear_device_caches()`, `UniPerceptAdapter._release_pixel_values()`·`generate_full_ensemble_critique()` `finally:` 블록(`vit_embeds` 해제), 그리고 `GemmaAdapter` 5개 `RuntimeError` 복구 블록(`generate_caption_and_tags`, `generate_deep_critique`, `_execute_perceptual_critique_generation`, `generate_critique_summary`, `_execute_document_structuring_generation`)이 `GPU_LOCK` 외부에서 `clear_mps_cache()`/`clear_mlx_cache()`를 호출해 활성 `SigLIP2Adapter` Metal 커널과 경합하던 문제를 수정함. 모든 정리 경로가 `self.lock` 미보유 상태(`GOTCHA-04`)에서 `with GPU_LOCK:` 내부로 진입해 캐시 정리 및 `gc.collect()`를 직렬화하도록 교정하고 `test_tc_cf_11` 계약을 유지함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`284 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-15] Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
 - **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent Degradation / False Success` | **실증**: `✅ Empirical Probe Reproduced`
