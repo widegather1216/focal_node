@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `33/36 (92%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `34/36 (94%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,16 +46,15 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-14 (P1) 해결 완료` — [`chat_service.py`](../../../backend/app/services/chat_service.py) `_clear_device_caches()`, [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) `_release_pixel_values()`·`generate_full_ensemble_critique()` `finally:` 블록, 그리고 [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) `_clear_mlx_cache_locked()`(5개 `GemmaAdapter` `RuntimeError` 복구 경로)의 `clear_mps_cache()`/`clear_mlx_cache()`/`gc.collect()` 호출을 모두 `with GPU_LOCK:` 내부로 직렬화하여 `SigLIP2Adapter` 등 활성 Metal 커널 경합을 차단함(`GOTCHA-04` 단방향 락 준수 및 `test_tc_cf_11` 호환 유지).
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / DEFECT-15 (P1) 해결 완료` — [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) `_execute_perceptual_critique_generation` 및 [`chat_service.py`](../../../backend/app/services/chat_service.py) `_run_gemma_perceptual_stage`에서 스코어보드 헤더 전치 전 빈/공백 출력 시 `RuntimeError`를 발생시켜 `raw_en` 폴백(`raw_en` 부재 시 `status="error"` 전파)을 복구했고, `_execute_document_structuring_generation`에서 `_preserve_scoreboard_header` 전 `len(output) <= 30` 가드로 `critique_draft` 보존을 확정함(`TC-CRT-34` Red ➔ Green).
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `DEFECT-15` (P1): Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
   - `DEFECT-16` (P1): UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기 `live_scores` 잔류 오염
   - `DEFECT-17` (P1): 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·언로드 누락 및 52.5초 좀비 폴링 유발
 - **주요 주의사항 (Caveats)**:
-  - `GOTCHA-04` 단방향 락 순서(`GPU_LOCK -> self.lock`)를 유지하며 모든 캐시 정리 경로는 `self.lock` 외부에서 `GPU_LOCK`만 획득함.
+  - `test_refactor_06_hygiene.py` 및 `test_gemma_stream_telemetry.py` 계약 100% 유지.
   - `spec.md` DB/API 스키마 변경 없이 해결됨.
 - **기존 검증 기준 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`284 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`286 passed`)
   - `node --test tests/frontend/*.test.mjs` (`123 passed`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 DEFECT-15 티켓 해결해줘"`.
+  - `"03_ai_critique 도메인의 DEFECT-16 티켓 해결해줘"`.

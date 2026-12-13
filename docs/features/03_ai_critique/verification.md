@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 3건)`
-- **인수 조건 통과율**: `33 / 36 (92%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 2건)`
+- **인수 조건 통과율**: `34 / 36 (94%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -95,7 +95,7 @@
 | `TC-CRT-31` | Boundary | 재분석/재시도 시 `reset()` DB 폴백 공백 및 선행 폴링 레이스 차단 (`400ms` 폴링 유지·토스트 중단 정상) | `AC-06` | `PASS (Fixed in DEFECT-12)` | [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L344-L458) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L423-L604) |
 | `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `PASS (Fixed in DEFECT-13)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1269-L1723) |
 | `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `PASS (Fixed in DEFECT-14)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1717-L1899) |
-| `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `FAIL (DEFECT-15)` | `DEFECT-15` |
+| `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `PASS (Fixed in DEFECT-15)` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L442-L577) |
 | `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `FAIL (DEFECT-16)` | `DEFECT-16` |
 | `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `FAIL (DEFECT-17)` | `DEFECT-17` |
 
@@ -125,10 +125,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`284 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-15] Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
-- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent Degradation / False Success` | **실증**: `✅ Empirical Probe Reproduced`
-- **발생 위치**: [`mlx_adapters.py :: _execute_perceptual_critique_generation, _execute_document_structuring_generation`](../../../backend/app/services/mlx_adapters.py#L587-L736) · [`chat_service.py :: _run_gemma_perceptual_stage, _run_critique_pipeline`](../../../backend/app/services/chat_service.py#L233-L404)
-- **원인 및 실증**: Gemma 스트리밍이 빈 문자열/공백을 반환해도 스코어보드 헤더(116자)를 먼저 전치해 `raw_en` 폴백과 빈 본문 가드를 모두 통과시키고 본문 0자 비평을 `completed`로 영구 저장함. 문서 정돈 패스에서도 `_preserve_scoreboard_header`가 `len(output) > 30` 검사보다 먼저 실행돼 `critique_draft` 본문을 증발시킴(`P4_EMPTY_SHELL: True 118 POLISH_LOST_DRAFT: True 45`).
-- **최소 수정 방향**: 스코어보드 헤더 전치 전 `if not output:` 검증으로 `RuntimeError`(`raw_en` 폴백)를 트리거하고, 문서 정돈은 `len(output) > 30` 확인 후 헤더를 보존.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`mlx_adapters.py :: _execute_perceptual_critique_generation, _execute_document_structuring_generation`](../../../backend/app/services/mlx_adapters.py#L586-L763) · [`chat_service.py :: _run_gemma_perceptual_stage`](../../../backend/app/services/chat_service.py#L211-L245)
+  - **원인 및 조치**: (1) `_execute_perceptual_critique_generation`에서 `_run_mlx_vlm_stream_generation(...).strip()` 직후 `format_score_info_text(scores_dict)` 전치 전에 `if not output: raise RuntimeError("Gemma perceptual critique returned empty output.")`를 검사하고, `_run_gemma_perceptual_stage`에서도 `_build_scoreboard_header(scores_dict)` 전치 전에 `if not critique_text or not critique_text.strip(): raise RuntimeError(...)`를 검사하여 `raw_en` 폴백(또는 `raw_en` 부재 시 `status="error"` 전파)을 복구하고 본문 없는 스코어보드 껍데기 저장을 차단함. (2) `_execute_document_structuring_generation`에서 `_preserve_scoreboard_header` 호출 전에 `if not output or len(output) <= 30: return critique_draft`를 선검사하여 빈/짧은 문서 정돈 출력이 `critique_draft` 본문을 증발시키지 않도록 교정함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`286 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-16] UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기된 `live_scores`가 `completed`까지 잔류 오염
 - **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Stale Telemetry / Cross-Stage State Poisoning` | **실증**: `✅ Empirical Probe Reproduced`
