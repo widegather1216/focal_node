@@ -1714,10 +1714,186 @@ def test_defect_13_gemma_prep_runs_outside_active_requests_and_unload_model_unbl
     assert elapsed < 0.5, f"unload_model blocked {elapsed:.2f}s waiting on GPU_LOCK after peer unloaded!"
 
 
+def test_tc_crt_33_defect_14_cache_cleanup_requires_gpu_lock(monkeypatch, tmp_path):
+    """
+    TC-CRT-33 / DEFECT-14 (Red -> Green):
+    All MPS/MLX cache clearing in _clear_device_caches, _unload_critique_models,
+    UniPerceptAdapter cleanup (_release_pixel_values, generate_full_ensemble_critique),
+    and GemmaAdapter RuntimeError recovery paths must hold GPU_LOCK (and never invert
+    adapter.lock -> GPU_LOCK per GOTCHA-04).
+    """
+    import threading
+    from PIL import Image
+    import services.base_model as base_mod
+    import services.chat_service as chat_mod
+    import services.mlx_adapters as mlx_mod
+    import services.unipercept_adapter as uni_mod
 
+    state = threading.local()
 
+    def _held_list():
+        held = getattr(state, "held", None)
+        if held is None:
+            held = []
+            state.held = held
+        return held
 
+    class _TrackedRLock:
+        def __init__(self, name: str):
+            self.name = name
+            self._lock = threading.RLock()
 
+        def acquire(self, blocking: bool = True, timeout: float = -1):
+            if self.name == "GPU_LOCK" and any(n.endswith(".lock") for n in _held_list()):
+                raise AssertionError(f"GOTCHA-04 lock inversion: {_held_list()} -> GPU_LOCK")
+            acquired = self._lock.acquire(blocking) if timeout < 0 else self._lock.acquire(blocking, timeout)
+            if acquired:
+                _held_list().append(self.name)
+            return acquired
 
+        def release(self):
+            held = _held_list()
+            if held and held[-1] == self.name:
+                held.pop()
+            elif self.name in held:
+                held.remove(self.name)
+            self._lock.release()
 
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.release()
+            return False
+
+        def _is_owned(self) -> bool:
+            return self.depth > 0
+
+        def _release_save(self):
+            count = self.depth
+            held = _held_list()
+            for _ in range(count):
+                if held and held[-1] == self.name:
+                    held.pop()
+                elif self.name in held:
+                    held.remove(self.name)
+            return self._lock._release_save()
+
+        def _acquire_restore(self, state_tuple):
+            self._lock._acquire_restore(state_tuple)
+            count = state_tuple[0] if isinstance(state_tuple, tuple) else 1
+            held = _held_list()
+            for _ in range(count):
+                held.append(self.name)
+
+        @property
+        def depth(self) -> int:
+            return sum(1 for n in _held_list() if n == self.name)
+
+    tracked_gpu = _TrackedRLock("GPU_LOCK")
+    for mod in (base_mod, chat_mod, uni_mod, mlx_mod):
+        monkeypatch.setattr(mod, "GPU_LOCK", tracked_gpu, raising=False)
+
+    mps_events = []
+    mlx_events = []
+    main_tid = threading.get_ident()
+
+    def _record_mps(synchronize: bool = False):
+        if threading.get_ident() == main_tid:
+            mps_events.append((tracked_gpu.depth > 0, synchronize))
+        return True
+
+    def _record_mlx():
+        if threading.get_ident() == main_tid:
+            mlx_events.append(tracked_gpu.depth > 0)
+        return True
+
+    for mod in (base_mod, chat_mod, uni_mod):
+        monkeypatch.setattr(mod, "clear_mps_cache", _record_mps, raising=False)
+    for mod in (base_mod, chat_mod, mlx_mod):
+        monkeypatch.setattr(mod, "clear_mlx_cache", _record_mlx, raising=False)
+
+    # 1. chat_service._clear_device_caches and _unload_critique_models
+    uni_adapter = uni_mod.UniPerceptAdapter()
+    uni_adapter.lock = _TrackedRLock("uni.lock")
+    uni_adapter._state_cond = threading.Condition(uni_adapter.lock)
+    gemma_adapter = mlx_mod.GemmaAdapter()
+    gemma_adapter.lock = _TrackedRLock("gemma.lock")
+    gemma_adapter._state_cond = threading.Condition(gemma_adapter.lock)
+
+    monkeypatch.setattr(uni_mod, "get_unipercept_adapter", lambda: uni_adapter)
+    monkeypatch.setattr(chat_mod, "get_gemma_adapter", lambda: gemma_adapter)
+
+    chat_mod._clear_device_caches()
+    chat_mod._unload_critique_models(force=True)
+    assert mps_events and all(held for held, _ in mps_events), (
+        f"clear_mps_cache called outside GPU_LOCK in chat_service: {mps_events}"
+    )
+    assert mlx_events and all(mlx_events), (
+        f"clear_mlx_cache called outside GPU_LOCK in chat_service: {mlx_events}"
+    )
+
+    # 2. UniPerceptAdapter._release_pixel_values and generate_full_ensemble_critique finally
+    mps_events.clear()
+    uni_adapter._release_pixel_values(object())
+    assert mps_events == [(True, False)], (
+        f"_release_pixel_values must clear MPS under GPU_LOCK: {mps_events}"
+    )
+
+    mps_events.clear()
+    uni_adapter.model = MagicMock(name="UniModel")
+    uni_adapter.tokenizer = MagicMock(name="UniTok")
+    monkeypatch.setattr(
+        uni_adapter, "_load_model_locked",
+        lambda **kw: setattr(uni_adapter, "model", MagicMock(name="UniModel"))
+        or setattr(uni_adapter, "tokenizer", MagicMock(name="UniTok")),
+    )
+    monkeypatch.setattr(uni_adapter, "_safe_load_pil_image", lambda p: Image.new("RGB", (8, 8)))
+    monkeypatch.setattr(uni_adapter, "_safe_prepare_pixel_values", lambda pil, **kw: object())
+    monkeypatch.setattr(uni_adapter, "_extract_shared_visual_embeddings", lambda pv, **kw: object())
+    monkeypatch.setattr(
+        uni_adapter, "_run_ensemble_stages",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("ensemble boom")),
+    )
+    with pytest.raises(RuntimeError, match="ensemble boom"):
+        uni_adapter.generate_full_ensemble_critique("/fake/img.jpg")
+    assert len(mps_events) >= 2 and all(held for held, _ in mps_events), (
+        f"generate_full_ensemble_critique finally cleared MPS outside GPU_LOCK: {mps_events}"
+    )
+
+    # 3. GemmaAdapter all 5 RuntimeError recovery paths
+    img_file = tmp_path / "sample.jpg"
+    Image.new("RGB", (16, 16), color="blue").save(str(img_file), format="JPEG")
+    monkeypatch.setattr(
+        gemma_adapter, "_load_model_locked",
+        lambda: setattr(gemma_adapter, "model", MagicMock(name="GemmaModel"))
+        or setattr(gemma_adapter, "processor", MagicMock(name="GemmaProc")),
+    )
+    monkeypatch.setattr(
+        gemma_adapter, "_run_mlx_vlm_generation",
+        MagicMock(side_effect=RuntimeError("MLX OOM gen")),
+    )
+    monkeypatch.setattr(
+        gemma_adapter, "_run_mlx_vlm_stream_generation",
+        MagicMock(side_effect=RuntimeError("MLX OOM stream")),
+    )
+
+    mlx_events.clear()
+    with pytest.raises(RuntimeError, match="MLX OOM gen"):
+        gemma_adapter.generate_caption_and_tags(str(img_file))
+    with pytest.raises(RuntimeError, match="MLX OOM stream"):
+        gemma_adapter.generate_deep_critique(str(img_file))
+    with pytest.raises(RuntimeError, match="MLX OOM stream"):
+        gemma_adapter.generate_perceptual_critique(str(img_file), "anchor")
+    with pytest.raises(RuntimeError, match="MLX OOM gen"):
+        gemma_adapter.generate_critique_summary([{"file_name": "a.jpg", "critique": "ok"}])
+    fallback = gemma_adapter.format_and_structure_critique("This is a sufficiently long critique draft for polish.")
+    assert "sufficiently long critique draft" in fallback
+
+    assert len(mlx_events) == 5 and all(mlx_events), (
+        f"GemmaAdapter RuntimeError recovery cleared MLX outside GPU_LOCK: {mlx_events}"
+    )
+    assert gemma_adapter.active_requests == 0
+    assert uni_adapter.active_requests == 0
 
