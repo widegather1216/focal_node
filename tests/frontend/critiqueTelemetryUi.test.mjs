@@ -6,7 +6,10 @@ import { registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import React from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { api, configureApiPortProvider } from '../../src/services/api.ts';
+import { useAppStore } from '../../src/store/useAppStore.ts';
 import {
   extractCritiqueLiveScoreChips,
   formatCritiqueElapsedTime,
@@ -49,11 +52,14 @@ registerHooks({
   },
 });
 
-const { DEFAULT_CRITIQUE_POLL_INTERVAL_MS } = await import(
+const { DEFAULT_CRITIQUE_POLL_INTERVAL_MS, useCritiqueStatusPolling } = await import(
   '../../src/hooks/useCritiqueStatusPolling.ts'
 );
 const { CritiqueProgressWidget } = await import(
   '../../src/components/critique/CritiqueProgressWidget.tsx'
+);
+const { PhotoCritiqueView } = await import(
+  '../../src/components/detail/PhotoCritiqueView.tsx'
 );
 
 test('TC-CRT-29.1: useCritiqueStatusPolling uses 400ms default interval while preserving timer, inFlight, visibility, and terminal guards', () => {
@@ -601,4 +607,284 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
   assert.equal(viewSource.includes('isRequestInFlight'), true);
   assert.equal(pollingSource.includes('createCritiqueStatusPoller'), true);
   assert.equal(pollingSource.includes('statusEntry?.key === activeKey'), true);
+});
+
+function createMinimalReactDomEnv() {
+  const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const noop = () => {};
+  class FakeIFrame {}
+  const fakeWindow = {
+    addEventListener: noop,
+    removeEventListener: noop,
+    HTMLIFrameElement: FakeIFrame,
+  };
+  const fakeDocument = {
+    nodeType: 9,
+    visibilityState: 'visible',
+    defaultView: fakeWindow,
+    activeElement: null,
+    addEventListener: noop,
+    removeEventListener: noop,
+    createElement: (tag) => ({
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      style: {},
+      children: [],
+      appendChild: noop,
+      removeChild: noop,
+      addEventListener: noop,
+      removeEventListener: noop,
+      setAttribute: noop,
+    }),
+    createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+    createComment: (text) => ({ nodeType: 8, textContent: text }),
+  };
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.document = fakeDocument;
+  globalThis.window = fakeWindow;
+  const rootContainer = {
+    nodeType: 1,
+    tagName: 'DIV',
+    ownerDocument: fakeDocument,
+    HTMLIFrameElement: FakeIFrame,
+    style: {},
+    children: [],
+    appendChild: noop,
+    removeChild: noop,
+    insertBefore: noop,
+    addEventListener: noop,
+    removeEventListener: noop,
+  };
+  return {
+    rootContainer,
+    restore: () => {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    },
+  };
+}
+
+test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disabled or photoId becomes empty, and PhotoCritiqueView passes activeCritiqueJob.runKey', async (t) => {
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const initialStoreState = useAppStore.getState();
+  const root = createRoot(domEnv.rootContainer);
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    useAppStore.setState({ activeCritiqueJob: initialStoreState.activeCritiqueJob });
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    domEnv.restore();
+  });
+
+  let resolveSecondPoll;
+  let pollCall = 0;
+  api.getCritiqueStatus = async (photoId) => {
+    pollCall += 1;
+    if (pollCall === 1) {
+      return {
+        photo_id: photoId,
+        step: 4,
+        total_steps: 4,
+        message: '비평 완료',
+        progress: 100,
+        status: 'completed',
+        live_scores: { iaa: 91, iqa: 86, ista: 89, overall: 89 },
+      };
+    }
+    return new Promise((resolve) => {
+      resolveSecondPoll = resolve;
+    });
+  };
+
+  let latestStatus = null;
+  function PollingProbe({ photoId, enabled, options }) {
+    latestStatus = useCritiqueStatusPolling(photoId, enabled, options);
+    return null;
+  }
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-reanalyze',
+        enabled: true,
+        options: { intervalMs: 5000 },
+      }),
+    );
+  });
+
+  assert.equal(latestStatus?.progress, 100);
+  assert.equal(latestStatus?.live_scores?.iaa, 91);
+
+  // Disable polling (run 1 finishes), then re-enable (run 2 starts without runKey change)
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-reanalyze',
+        enabled: false,
+        options: { intervalMs: 5000 },
+      }),
+    );
+  });
+  assert.equal(latestStatus, null);
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-reanalyze',
+        enabled: true,
+        options: { intervalMs: 5000 },
+      }),
+    );
+  });
+
+  // Before run 2 poll resolves, stale 100% / live_scores from run 1 MUST NOT flash!
+  assert.equal(latestStatus, null);
+
+  resolveSecondPoll?.({
+    photo_id: 'photo-reanalyze',
+    step: 1,
+    total_steps: 4,
+    message: '재분석 시작',
+    progress: 10,
+    status: 'processing',
+  });
+  await React.act(async () => {
+    await Promise.resolve();
+  });
+  assert.equal(latestStatus?.progress, 10);
+
+  // Verify PhotoCritiqueView wires activeCritiqueJob.runKey scoped by photoId
+  useAppStore.setState({
+    activeCritiqueJob: { photoId: 'photo-reanalyze', fileName: 'a.jpg', runKey: 42 },
+  });
+  const viewMarkup = renderToStaticMarkup(
+    React.createElement(PhotoCritiqueView, {
+      photoId: 'photo-reanalyze',
+      critique: null,
+      loadingCritique: true,
+      onRequestCritique: () => {},
+    }),
+  );
+  assert.equal(viewMarkup.includes('AI 사진 비평'), true);
+
+  const viewSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/detail/PhotoCritiqueView.tsx'),
+    'utf8',
+  );
+  assert.equal(viewSource.includes('runKey:'), true);
+  assert.equal(viewSource.includes('activeCritiqueJob?.photoId === photoId'), true);
+});
+
+test('REFACTOR-09.3: useCritiqueStatusPolling guards notifyRequestSettled across photoId A->B switch and enables settlement for new photo B', async (t) => {
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const root = createRoot(domEnv.rootContainer);
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    domEnv.restore();
+  });
+
+  const pollCountsByPhoto = { 'photo-A': 0, 'photo-B': 0, 'photo-C': 0 };
+  api.getCritiqueStatus = async (photoId) => {
+    pollCountsByPhoto[photoId] = (pollCountsByPhoto[photoId] ?? 0) + 1;
+    if (photoId === 'photo-A') {
+      return {
+        photo_id: photoId,
+        step: 4,
+        total_steps: 4,
+        message: '구 완료',
+        progress: 100,
+        status: 'completed',
+      };
+    }
+    if (photoId === 'photo-C' && pollCountsByPhoto[photoId] === 1) {
+      return {
+        photo_id: photoId,
+        step: 0,
+        total_steps: 4,
+        message: '준비 중...',
+        progress: 0,
+        status: 'idle',
+      };
+    }
+    return {
+      photo_id: photoId,
+      step: 1,
+      total_steps: 4,
+      message: '진행 중',
+      progress: 15,
+      status: 'processing',
+    };
+  };
+
+  function PollingProbe({ photoId, enabled, options }) {
+    useCritiqueStatusPolling(photoId, enabled, options);
+    return null;
+  }
+
+  // 1. Photo A in flight -> switch to Photo B with isRequestInFlight=false in the same render
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-A',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 1, isRequestInFlight: true },
+      }),
+    );
+  });
+  assert.equal(pollCountsByPhoto['photo-A'], 1);
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-B',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 2, isRequestInFlight: false },
+      }),
+    );
+  });
+
+  assert.equal(pollCountsByPhoto['photo-A'], 1);
+  assert.equal(pollCountsByPhoto['photo-B'], 1);
+
+  // 2. Switch Photo B (inFlight=false) -> Photo C (inFlight=true) -> Photo C (inFlight=false)
+  // Settlement on Photo C MUST still notify C's poller!
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-C',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 3, isRequestInFlight: true },
+      }),
+    );
+  });
+  assert.equal(pollCountsByPhoto['photo-C'], 1);
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-C',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 3, isRequestInFlight: false },
+      }),
+    );
+  });
+  assert.equal(pollCountsByPhoto['photo-C'], 2);
+
+  // Verify activeKey / pollerKeyRef guard exists in useCritiqueStatusPolling
+  const pollingSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
+    'utf8',
+  );
+  assert.equal(pollingSource.includes('pollerKeyRef.current === activeKey'), true);
 });

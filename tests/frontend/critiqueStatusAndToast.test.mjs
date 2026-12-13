@@ -5,6 +5,7 @@ import path from 'node:path';
 import {
   CritiqueRecoveryError,
   isTerminalCritiqueStatus,
+  normalizeCritiqueProgress,
   pollAndRecoverCritiqueWith,
   recoverInterruptedCritique,
   resolveCritiqueToastViewState,
@@ -332,4 +333,44 @@ test('TC-CRT-19.4: GlobalCritiqueToast, useCritiqueStatusPolling, and usePhotoDe
   assert.equal(pollingSource.includes('비평 생성 오류'), false);
 
   assert.equal(detailSource.includes('recoverInterruptedCritique'), true);
+});
+
+test('REFACTOR-09.1: normalizeCritiqueProgress and resolveCritiqueToastViewState clamp non-finite, negative, and >100 progress values to 0..100 integers', () => {
+  assert.equal(normalizeCritiqueProgress(Number.NaN), 0);
+  assert.equal(normalizeCritiqueProgress(Number.NaN, 5), 5);
+  assert.equal(normalizeCritiqueProgress(Number.POSITIVE_INFINITY, 5), 5);
+  assert.equal(normalizeCritiqueProgress(Number.NEGATIVE_INFINITY, 5), 5);
+  assert.equal(normalizeCritiqueProgress(-5), 0);
+  assert.equal(normalizeCritiqueProgress(150), 100);
+  assert.equal(normalizeCritiqueProgress(42.6), 43);
+
+  const baseProcessing = {
+    photo_id: 'photo-bounds',
+    step: 2,
+    total_steps: 4,
+    message: '진행 중',
+    status: 'processing',
+  };
+
+  for (const rawProgress of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -5, 150, 42.6]) {
+    const view = resolveCritiqueToastViewState({ ...baseProcessing, progress: rawProgress });
+    assert.equal(view.phase, 'processing');
+    assert.equal(Number.isInteger(view.progress), true);
+    assert.equal(view.progress >= 0 && view.progress <= 100, true);
+  }
+
+  assert.equal(resolveCritiqueToastViewState({ ...baseProcessing, progress: Number.NaN }).progress, 5);
+  assert.equal(resolveCritiqueToastViewState({ ...baseProcessing, progress: Number.POSITIVE_INFINITY }).progress, 5);
+  assert.equal(resolveCritiqueToastViewState({ ...baseProcessing, progress: -5 }).progress, 5);
+  assert.equal(resolveCritiqueToastViewState({ ...baseProcessing, progress: 150 }).progress, 100);
+  assert.equal(resolveCritiqueToastViewState({ ...baseProcessing, progress: 42.6 }).progress, 43);
+
+  assert.equal(
+    resolveCritiqueToastViewState({ ...baseProcessing, status: 'completed', progress: 150 }).progress,
+    100,
+  );
+  assert.equal(
+    resolveCritiqueToastViewState({ ...baseProcessing, status: 'completed', progress: Number.POSITIVE_INFINITY }).progress,
+    100,
+  );
 });
