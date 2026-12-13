@@ -1266,6 +1266,455 @@ async def test_defect_07_external_shutdown_and_sleep_disconnect_still_propagate_
     assert critique_status_manager.get(photo_id)["status"] == "completed"
 
 
+def test_defect_13_peer_wait_succeeds_past_15s_without_timeout_or_gemma_downgrade(monkeypatch):
+    """
+    DEFECT-13 / TC-CRT-32 (Case 1 - Red/Green):
+    When Gemma runs longer than 15s (simulated monotonic clock +25s),
+    UniPerceptAdapter._acquire_model_for_request must wait cleanly without raising
+    15s timeout RuntimeError, unload Gemma before loading UniPercept (zero 40GB dual residency),
+    and leave gemma._peer_waiters == 0.
+    """
+    import threading
+    import time
+    import services.ai_factory as ai_factory
+    import services.base_model as base_model_mod
+    import services.unipercept_adapter as uni_module
+    from services.base_model import GPU_LOCK
+    from services.mlx_adapters import GemmaAdapter
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    gemma = GemmaAdapter()
+    gemma.model = MagicMock(name="Gemma12GB")
+    gemma.processor = MagicMock(name="GemmaProc")
+    gemma.active_requests = 1
+
+    uni = UniPerceptAdapter()
+    photo_id = "test_defect13_uni_waits_past_15s"
+    critique_status_manager.reset(photo_id)
+
+    real_monotonic = time.monotonic
+    clock_offset = [0.0]
+    monkeypatch.setattr(base_model_mod.time, "monotonic", lambda: real_monotonic() + clock_offset[0])
+    monkeypatch.setattr(ai_factory, "_gemma_adapter", gemma)
+    monkeypatch.setattr(uni_module, "_unipercept_adapter_instance", uni)
+
+    dual_residency_seen = False
+
+    def fake_uni_load():
+        nonlocal dual_residency_seen
+        if gemma.model is not None or gemma.processor is not None:
+            dual_residency_seen = True
+        uni.model = MagicMock(name="UniPercept28GB")
+        uni.tokenizer = MagicMock(name="UniTokenizer")
+
+    monkeypatch.setattr(uni, "_load_model_locked", fake_uni_load)
+
+    gpu_held = threading.Event()
+    release_gemma_signal = threading.Event()
+
+    def hold_gemma_past_15s():
+        with GPU_LOCK:
+            gpu_held.set()
+            release_gemma_signal.wait(timeout=2.0)
+            clock_offset[0] = 25.0
+        # Gap between GPU_LOCK release and _release_model_request (mirrors real Gemma lifecycle)
+        time.sleep(0.05)
+        gemma._release_model_request()
+
+    gemma_thread = threading.Thread(target=hold_gemma_past_15s)
+    gemma_thread.start()
+    assert gpu_held.wait(timeout=2.0)
+
+    def trigger_release():
+        time.sleep(0.05)
+        release_gemma_signal.set()
+
+    releaser = threading.Thread(target=trigger_release)
+    releaser.start()
+
+    try:
+        uni._acquire_model_for_request(photo_id)
+        assert not dual_residency_seen, "40GB dual residency occurred during UniPercept load!"
+        assert gemma.model is None and gemma.processor is None
+        assert uni.model is not None
+        assert gemma._peer_waiters == 0
+    finally:
+        if uni.active_requests > 0:
+            uni._release_model_for_request(photo_id)
+        uni.unload_model()
+        gemma_thread.join(timeout=2.0)
+        releaser.join(timeout=2.0)
+
+
+def test_defect_13_gemma_waits_for_long_unipercept_without_500_error(monkeypatch):
+    """
+    DEFECT-13 / TC-CRT-32 (Case 2 - Red/Green):
+    Reverse direction: when UniPercept runs >15s (simulated +25s monotonic advance),
+    GemmaAdapter.generate_critique_summary and generate_perceptual_critique must wait cleanly,
+    unload UniPercept, and complete without RuntimeError.
+    """
+    import threading
+    import time
+    import services.ai_factory as ai_factory
+    import services.base_model as base_model_mod
+    import services.unipercept_adapter as uni_module
+    from services.base_model import GPU_LOCK
+    from services.mlx_adapters import GemmaAdapter
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    uni = UniPerceptAdapter()
+    uni.model = MagicMock(name="UniPercept28GB")
+    uni.tokenizer = MagicMock(name="UniTokenizer")
+    uni.active_requests = 1
+
+    gemma = GemmaAdapter()
+    photo_id = "test_defect13_gemma_waits_past_15s"
+    critique_status_manager.reset(photo_id)
+
+    real_monotonic = time.monotonic
+    clock_offset = [0.0]
+    monkeypatch.setattr(base_model_mod.time, "monotonic", lambda: real_monotonic() + clock_offset[0])
+    monkeypatch.setattr(ai_factory, "_gemma_adapter", gemma)
+    monkeypatch.setattr(uni_module, "_unipercept_adapter_instance", uni)
+
+    def fake_gemma_load():
+        assert uni.model is None and uni.tokenizer is None
+        gemma.model = MagicMock(name="Gemma12GB")
+        proc = MagicMock(name="GemmaProc")
+        proc.tokenizer.apply_chat_template.return_value = "<prompt>"
+        gemma.processor = proc
+
+    monkeypatch.setattr(gemma, "_load_model_locked", fake_gemma_load)
+
+    def hold_uni_past_15s():
+        with GPU_LOCK:
+            time.sleep(0.04)
+            clock_offset[0] = 25.0
+        time.sleep(0.05)
+        uni._release_model_for_request()
+
+    uni_thread = threading.Thread(target=hold_uni_past_15s)
+    uni_thread.start()
+
+    try:
+        with patch("mlx_vlm.generate", return_value=MagicMock(text="포트폴리오 총평 완료")), \
+             patch("mlx_vlm.stream_generate", return_value=iter([MagicMock(text="한국어 비평 완료", is_draft=False)])):
+            summary = gemma.generate_critique_summary([{"file_name": "a.jpg", "critique": "good"}])
+            assert summary == "포트폴리오 총평 완료"
+
+            # Re-arm UniPercept active >15s for generate_perceptual_critique
+            uni.model = MagicMock(name="UniPercept28GB_2")
+            uni.tokenizer = MagicMock(name="UniTokenizer_2")
+            uni.active_requests = 1
+            uni_thread2 = threading.Thread(target=hold_uni_past_15s)
+            uni_thread2.start()
+            try:
+                perceptual = gemma.generate_perceptual_critique(
+                    image_path="/fake/img.jpg",
+                    perceptual_anchor="Sharp subject.",
+                    photo_id=photo_id,
+                )
+                assert "한국어 비평 완료" in perceptual
+            finally:
+                uni_thread2.join(timeout=2.0)
+
+        assert uni.model is None
+        assert uni._peer_waiters == 0
+    finally:
+        uni_thread.join(timeout=2.0)
+        gemma.unload_model()
+
+
+def test_defect_13_cancel_while_waiting_on_busy_peer_or_gpu_lock_aborts_immediately_and_preserves_peer_cache(monkeypatch):
+    """
+    DEFECT-13 / TC-CRT-32 (Case 3 - Devil's Advocate):
+    A: Peer holds GPU_LOCK + peer.lock (simulating slow _load_model_locked); cancelled waiter
+       must raise CritiqueCancelledException in <0.5s and leave peer._peer_waiters == 0.
+    B: Idle loaded Gemma (12GB keep-alive, pending_unload=False) while another thread holds GPU_LOCK;
+       cancelled UniPercept waiter must raise CritiqueCancelledException without unloading Gemma or
+       setting gemma.pending_unload = True.
+    """
+    import threading
+    import time
+    import services.ai_factory as ai_factory
+    from services.base_model import GPU_LOCK, acquire_gpu_excluding_peer
+    from services.mlx_adapters import GemmaAdapter
+
+    # Case A: Peer holds GPU_LOCK + peer.lock for 1.2s
+    gemma = GemmaAdapter()
+    gemma.model = MagicMock(name="Gemma12GB")
+    gemma.processor = MagicMock(name="GemmaProc")
+    gemma.active_requests = 1
+    monkeypatch.setattr(ai_factory, "_gemma_adapter", gemma)
+
+    photo_a = "test_defect13_cancel_case_a"
+    critique_status_manager.reset(photo_a)
+    both_locks_held = threading.Event()
+    release_locks = threading.Event()
+
+    def hold_peer_and_gpu():
+        with GPU_LOCK:
+            with gemma.lock:
+                both_locks_held.set()
+                release_locks.wait(timeout=2.0)
+
+    holder_a = threading.Thread(target=hold_peer_and_gpu)
+    holder_a.start()
+    assert both_locks_held.wait(timeout=2.0)
+
+    waiter_a_errors = []
+
+    def run_waiter_a():
+        try:
+            with acquire_gpu_excluding_peer(lambda: gemma, photo_id=photo_a):
+                pass
+        except Exception as err:
+            waiter_a_errors.append(err)
+
+    t0 = time.monotonic()
+    waiter_a = threading.Thread(target=run_waiter_a)
+    waiter_a.start()
+    time.sleep(0.06)
+    critique_status_manager.request_cancel(photo_a)
+    waiter_a.join(timeout=0.5)
+    elapsed_a = time.monotonic() - t0
+    release_locks.set()
+    holder_a.join(timeout=2.0)
+
+    assert not waiter_a.is_alive(), "Waiter A blocked on peer.lock/GPU_LOCK past 0.5s after cancel!"
+    assert elapsed_a < 0.5
+    assert len(waiter_a_errors) == 1 and isinstance(waiter_a_errors[0], CritiqueCancelledException)
+    assert gemma._peer_waiters == 0
+
+    # Case B: Idle loaded Gemma keep-alive must NOT be evicted when cancelled waiter wakes on GPU_LOCK
+    gemma.active_requests = 0
+    gemma.pending_unload = False
+    photo_b = "test_defect13_cancel_case_b"
+    critique_status_manager.reset(photo_b)
+
+    gpu_held_b = threading.Event()
+    release_gpu_b = threading.Event()
+
+    def hold_gpu_then_cancel_before_release():
+        with GPU_LOCK:
+            gpu_held_b.set()
+            release_gpu_b.wait(timeout=2.0)
+            critique_status_manager.request_cancel(photo_b)
+
+    holder_b = threading.Thread(target=hold_gpu_then_cancel_before_release)
+    holder_b.start()
+    assert gpu_held_b.wait(timeout=2.0)
+
+    waiter_b_errors = []
+
+    def run_waiter_b():
+        try:
+            with acquire_gpu_excluding_peer(lambda: gemma, photo_id=photo_b):
+                pass
+        except Exception as err:
+            waiter_b_errors.append(err)
+
+    waiter_b = threading.Thread(target=run_waiter_b)
+    waiter_b.start()
+    time.sleep(0.08)
+    release_gpu_b.set()
+    waiter_b.join(timeout=2.0)
+    holder_b.join(timeout=2.0)
+
+    assert len(waiter_b_errors) == 1 and isinstance(waiter_b_errors[0], CritiqueCancelledException)
+    assert gemma.model is not None, "Cancelled waiter evicted idle 12GB Gemma keep-alive!"
+    assert gemma.pending_unload is False, "Cancelled waiter polluted gemma.pending_unload!"
+
+
+def test_defect_13_peer_waiter_prevents_indexing_starvation_and_avoids_self_deadlock(monkeypatch):
+    """
+    DEFECT-13 / TC-CRT-32 (Case 4 - Red/Green):
+    1. When Gemma Request 1 is active and UniPercept is waiting (_peer_waiters == 1),
+       a new Gemma Request 2 on another thread yields at _wait_for_peer_handoff() so
+       UniPercept acquires GPU before Request 2 re-acquires Gemma.
+    2. Same-thread reentrant _acquire_model_request() never self-deadlocks even with _peer_waiters > 0.
+    """
+    import threading
+    import time
+    import services.ai_factory as ai_factory
+    import services.unipercept_adapter as uni_module
+    from services.mlx_adapters import GemmaAdapter
+    from services.unipercept_adapter import UniPerceptAdapter
+
+    gemma = GemmaAdapter()
+    uni = UniPerceptAdapter()
+    monkeypatch.setattr(ai_factory, "_gemma_adapter", gemma)
+    monkeypatch.setattr(uni_module, "_unipercept_adapter_instance", uni)
+
+    monkeypatch.setattr(
+        gemma,
+        "_load_model_locked",
+        lambda: setattr(gemma, "model", MagicMock(name="Gemma12GB"))
+        or setattr(gemma, "processor", MagicMock(name="GemmaProc")),
+    )
+    monkeypatch.setattr(
+        uni,
+        "_load_model_locked",
+        lambda: setattr(uni, "model", MagicMock(name="UniPercept28GB"))
+        or setattr(uni, "tokenizer", MagicMock(name="UniTokenizer")),
+    )
+
+    order = []
+    uni_waiting = threading.Event()
+
+    # Request 1 acquires Gemma (simulating active indexing worker)
+    gemma._acquire_model_request()
+    assert gemma.active_requests == 1
+
+    # Same-thread reentrant acquire must NOT deadlock even when _peer_waiters > 0
+    with gemma.lock:
+        gemma._peer_waiters = 1
+    gemma._acquire_model_request()
+    assert gemma.active_requests == 2
+    gemma._release_model_request()
+    with gemma.lock:
+        gemma._peer_waiters = 0
+    assert gemma.active_requests == 1
+
+    def run_unipercept():
+        uni._acquire_model_for_request()
+        order.append("uni_acquired")
+        uni._release_model_for_request()
+
+    uni_thread = threading.Thread(target=run_unipercept)
+    gemma2_thread = None
+    uni_thread.start()
+    try:
+        # Wait until UniPercept registers itself as a peer waiter on gemma
+        for _ in range(50):
+            if gemma._peer_waiters > 0:
+                uni_waiting.set()
+                break
+            time.sleep(0.01)
+        assert uni_waiting.is_set(), "UniPercept did not register _peer_waiters on busy Gemma"
+
+        def run_gemma2():
+            gemma._acquire_model_request()
+            order.append("gemma2_acquired")
+            gemma._release_model_request()
+
+        gemma2_thread = threading.Thread(target=run_gemma2)
+        gemma2_thread.start()
+        time.sleep(0.08)
+    finally:
+        # Request 1 finishes -> UniPercept must go before Gemma Request 2
+        if gemma.active_requests > 0:
+            gemma._release_model_request()
+        uni_thread.join(timeout=2.0)
+        if gemma2_thread is not None:
+            gemma2_thread.join(timeout=2.0)
+
+    assert order == ["uni_acquired", "gemma2_acquired"], f"Starvation/wrong handoff order: {order}"
+    assert gemma._peer_waiters == 0
+    assert gemma.active_requests == 0
+    assert uni.active_requests == 0
+    gemma.unload_model()
+    uni.unload_model()
+
+
+def test_defect_13_explicit_timeout_still_raises_and_cleans_up_peer_waiters():
+    """
+    DEFECT-13 / TC-CRT-32 (Case 5 - Boundary):
+    Explicit timeout_seconds (including 0.0) still raises RuntimeError promptly
+    when peer remains active, without leaking peer._peer_waiters or polluting pending_unload.
+    """
+    import time
+    from services.base_model import acquire_gpu_excluding_peer
+    from services.mlx_adapters import GemmaAdapter
+
+    gemma = GemmaAdapter()
+    gemma.model = MagicMock(name="Gemma12GB")
+    gemma.processor = MagicMock(name="GemmaProc")
+    gemma.active_requests = 1
+    gemma.pending_unload = False
+
+    for timeout_val in (0.05, 0.0):
+        started = time.monotonic()
+        with pytest.raises(RuntimeError, match="Timed out waiting for peer model unload"):
+            with acquire_gpu_excluding_peer(lambda: gemma, timeout_seconds=timeout_val):
+                pass
+        assert time.monotonic() - started < 0.5
+        assert gemma._peer_waiters == 0
+        assert gemma.pending_unload is False
+
+
+def test_defect_13_gemma_prep_runs_outside_active_requests_and_unload_model_unblocks_if_peer_already_unloaded(monkeypatch):
+    """
+    DEFECT-13 / TC-CRT-32 (Case 6 - Boundary):
+    1. _resolve_image_input inside generate_caption_and_tags, generate_deep_critique,
+       and generate_perceptual_critique observes gemma.active_requests == 0.
+    2. unload_model() unblocks in <0.5s if GPU_LOCK is held by a peer that already unloaded gemma.
+    """
+    import threading
+    import time
+    from PIL import Image
+    import services.mlx_adapters as mlx_mod
+    from services.base_model import GPU_LOCK
+    from services.mlx_adapters import GemmaAdapter
+
+    gemma = GemmaAdapter()
+    observed_active_during_resolve = []
+    fake_pil = Image.new("RGB", (4, 4))
+
+    def spy_resolve(image_path):
+        if isinstance(image_path, Image.Image):
+            return image_path
+        observed_active_during_resolve.append(gemma.active_requests)
+        return fake_pil
+
+    monkeypatch.setattr(mlx_mod, "_resolve_image_input", spy_resolve)
+    monkeypatch.setattr(
+        gemma,
+        "_load_model_locked",
+        lambda: setattr(gemma, "model", MagicMock(name="Gemma12GB"))
+        or setattr(gemma, "processor", MagicMock(name="GemmaProc")),
+    )
+    monkeypatch.setattr(gemma, "_run_mlx_vlm_generation", lambda *a, **kw: '{"caption":"ok","tags":[],"aesthetic_tags":[]}')
+    monkeypatch.setattr(gemma, "_run_mlx_vlm_stream_generation", lambda *a, **kw: "비평 생성 완료 결과 텍스트")
+
+    gemma.generate_caption_and_tags("/fake/1.jpg")
+    gemma.generate_deep_critique("/fake/2.jpg")
+    gemma.generate_perceptual_critique("/fake/3.jpg", "anchor text")
+
+    assert observed_active_during_resolve == [0, 0, 0], (
+        f"_resolve_image_input ran while active_requests > 0: {observed_active_during_resolve}"
+    )
+    assert gemma.active_requests == 0
+
+    # Part 2: unload_model() must exit in <0.5s once peer clears gemma while holding GPU_LOCK
+    gemma.model = MagicMock(name="Gemma12GB")
+    gemma.processor = MagicMock(name="GemmaProc")
+    gpu_held = threading.Event()
+    release_gpu = threading.Event()
+
+    def peer_holds_gpu_after_unload():
+        with GPU_LOCK:
+            gpu_held.set()
+            time.sleep(0.06)
+            with gemma.lock:
+                gemma.model = None
+                gemma.processor = None
+            release_gpu.wait(timeout=2.0)
+
+    peer_thread = threading.Thread(target=peer_holds_gpu_after_unload)
+    peer_thread.start()
+    assert gpu_held.wait(timeout=2.0)
+
+    t0 = time.monotonic()
+    gemma.unload_model()
+    elapsed = time.monotonic() - t0
+    release_gpu.set()
+    peer_thread.join(timeout=2.0)
+
+    assert elapsed < 0.5, f"unload_model blocked {elapsed:.2f}s waiting on GPU_LOCK after peer unloaded!"
+
+
+
 
 
 
