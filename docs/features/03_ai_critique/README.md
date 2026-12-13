@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,13 +46,12 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-12 (🟡 Should Fix) 해결 완료` — `chat_service.py` `engine=None`→`"unipercept"` 정규화·UniPercept→Gemma 폴백 `"gemma4"` 보고·`_build_scoreboard_header` 제거 및 `format_score_info_text` 통합, `mlx_adapters.py` `generate_deep_critique` 빈 출력 차단·`_finalize_stream_telemetry` 공백 EMA 스킵, `BaseKeepAliveModel` `_acquire_with_peer_exclusion`/`_release_request_slot` 공통화 및 백엔드/프론트엔드 `Rule 4.1` 분할, `critiqueScoreHelpers.ts` 4종 평점 선택 통합을 적용하고 Red ➔ Green 회귀 검증을 마침.
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-13 (🟡 Should Fix) 해결 완료` — `test_critique_cancellation.py` `DEFECT-02` Case 3 `PIL.Image(8x8)` 실실행/취소 언로드 검증 및 `DEFECT-05` 데드 스파이 제거·`worker1_resurrected`/`gemma_loads` 실단언 적용, `test_critique_repository_and_api.py` `"Z"` UTC 라운드트립 및 `engine=None`/생략 API 테스트 추가, 프론트엔드 `critiqueTelemetryUi.test.mjs`·`critiqueStatusAndToast.test.mjs`·`critiqueDetailLifecycle.test.mjs`의 `.includes(...)` 정적 문자열 검사를 React SSR 및 실마운트 훅/컴포넌트 실행 단언(`PhotoCritiqueView`·`GlobalCritiqueToast`·`CritiqueView`·`DetailPanel`·`useCritiqueStatusPolling`·`usePhotoDetail`·`useAppStore`)과 `CritiqueProgressWidget` `progress` 경계값 테스트로 전면 전환함(`src/` 무변경).
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `REFACTOR-13` (`🟡 Should Fix`): `test_critique_cancellation.py` 데드 스파이/과모킹 해소 및 프론트엔드 `.includes(...)` 정적 문자열 검사 실실행 전환
   - `REFACTOR-14` (`🟢 Nitpick`): `res`/`err`/`e`/`k`/`v` 네이밍, 데드 `photoId`/`_mock_vqa_mode`/`max_retries` 제거 및 CSS 디자인 토큰 일원화
 - **기존 검증 기준 명령어**:
   - `npx tsc --noEmit && npm run build` (`PASS`) · `grep -rnE ":\s*any\b|\bas\s+any\b" src/` (`0건`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`298 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`299 passed`)
   - `node --test tests/frontend/*.test.mjs` (`132 passed`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 REFACTOR-13 티켓 해결해줘"`
+  - `"03_ai_critique 도메인의 REFACTOR-14 티켓 해결해줘"`

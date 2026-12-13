@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 3건)`
+- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 1건)`
 - **인수 조건 통과율**: `36 / 36 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건`
 
 ---
 
@@ -190,17 +190,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`298 passed`, [`test_refactor_12_critique_cleanup.py`](../../../backend/tests/test_refactor_12_critique_cleanup.py) Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`132 passed`, [`critiqueScoreHelpers.test.mjs`](../../../tests/frontend/critiqueScoreHelpers.test.mjs) Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
 
 ### [REFACTOR-13] 비평 백엔드·프론트엔드 단위 테스트 실효성 보강(데드 스파이·과모킹 해소 및 정적 문자열 검사 실실행 전환)
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L367-L905) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L59-L78) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs#L313-L335) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L93-L137)
-- **위반 규칙**: Unit Test Effectiveness (데드 스파이/과도한 모킹/정적 문자열 매칭 금지)
-- **발견된 문제**:
-  - `test_critique_cancellation.py`: `DEFECT-05` 테스트(`#L699-L785, #L901`)에 미연결 헬퍼(`controlled_vr_score`, `guarded_vqa`, `vqa_router`) 및 미단언 추적 변수(`worker1_resurrected`, `gemma_loads`)가 잔존하고, `DEFECT-02` Case 3(`#L367`)은 `_load_pil_image` `None` 반환으로 획득/해제 본문을 우회함. 프론트엔드 테스트는 `PhotoCritiqueView`·`GlobalCritiqueToast`·`useCritiqueStatusPolling` 훅 연동을 `.includes(...)`로만 검사해 `REFACTOR-09`를 놓쳤으며 비유한 `progress`·`"Z"` UTC·`engine=None` 케이스가 누락됨.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // BE: 데드 헬퍼 제거·gemma_loads 단언·실제 Image(8x8) 주입 및 누락 경계값 테스트 보강
-  // FE: .includes() 정적 검사를 React SSR / 실제 훅·컴포넌트 렌더 및 REFACTOR-09~11 회귀 단언으로 교체
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L346-L1042) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L593-L645) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs)
+  - **원인 및 조치**: `test_critique_cancellation.py` `DEFECT-02` Case 3에 `PIL.Image.new("RGB", (8, 8))` 및 최소 텐서/임베딩 스텁을 적용해 실제 획득/해제/취소 언로드 본문을 실행·검증하고, `DEFECT-05`의 데드 헬퍼(`controlled_vr_score`/`guarded_vqa`/`vqa_router`) 제거·`worker1_resurrected`/`gemma_loads` 실단언을 완수함. 또한 `test_critique_repository_and_api.py`에 `"Z"` UTC 저장-조회 라운드트립 및 `POST /api/chat/critique` `engine=None`/생략 경계 테스트를 추가하고, 프론트엔드 3개 테스트 파일의 `.includes(...)` 정적 문자열 검사를 `PhotoCritiqueView`·`GlobalCritiqueToast`·`CritiqueView`·`DetailPanel`·`useCritiqueStatusPolling`·`usePhotoDetail`·`useAppStore` 실렌더/실훅 실행 및 `CritiqueProgressWidget` `NaN`/`Infinity`/`-10`/`150` `progress` SSR 경계 단언으로 전환함(`src/` 무변경).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`299 passed`) · `node --test tests/frontend/*.test.mjs` (`132 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
 
 ### [REFACTOR-14] `03_ai_critique` 코드 위생(`res`/`err`/`e`/`k`/`v` 네이밍, 데드 프롭/플래그, CSS 디자인 토큰 일원화)
 - **심각도**: 🟢 Nitpick (사소함 - 단독 존재 시 선택적 조치)
