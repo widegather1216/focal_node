@@ -239,7 +239,7 @@ def test_tc_crt_08_backfill_adaptive_overall_scores():
         assert res1_third.overall_score == 86.0
 
 
-def test_tc_crt_06_unipercept_adaptive_weights_and_aesthetic_bonus(monkeypatch):
+def test_tc_crt_06_unipercept_adaptive_weights_and_aesthetic_bonus(monkeypatch, tmp_path):
     """
     TC-CRT-06: Verifies UniPerceptAdapter's adaptive weights and aesthetic bonus integration:
     - Mode A (F1.4 portrait): w=(0.65, 0.25, 0.10) with aesthetic bonus when IAA >= 75 and IAA > IQA
@@ -288,23 +288,25 @@ def test_tc_crt_06_unipercept_adaptive_weights_and_aesthetic_bonus(monkeypatch):
     monkeypatch.setattr(adapter, "_load_pil_image", lambda path: None)
     monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda pil_img: None)
     adapter.model = type("MockModel", (), {"chat": lambda *args, **kwargs: "Mock critique"})()
+    sample_img = tmp_path / "sample.jpg"
+    sample_img.write_bytes(b"fake-image")
 
     # Pass via metadata dict (Mode A)
-    vr_res = adapter.generate_vr_scores("/fake/path.jpg", metadata={"f_number": 1.4, "iso": 100})
+    vr_res = adapter.generate_vr_scores(str(sample_img), metadata={"f_number": 1.4, "iso": 100})
     assert vr_res["overall"] == 86
     assert vr_res["iaa"] == 90.0
     assert vr_res["iqa"] == 70.0
     assert vr_res["ista"] == 60.0
 
     # Pass via explicit kwargs (Mode B)
-    vr_res_b = adapter.generate_vr_scores("/fake/path.jpg", f_number=8.0, iso=200)
+    vr_res_b = adapter.generate_vr_scores(str(sample_img), f_number=8.0, iso=200)
     # Mode B: base = 0.45*90 + 0.30*70 + 0.25*60 = 40.5 + 21.0 + 15.0 = 76.5
     # bonus = (90-70)*0.25*0.9 = 4.5 -> total = 76.5 + 4.5 = 81.0 -> 81
     assert vr_res_b["overall"] == 81
 
     # Full ensemble critique pass
     ens_res = adapter.generate_full_ensemble_critique(
-        "/fake/path.jpg",
+        str(sample_img),
         metadata={"camera_model": "Sony A7R V"},
         f_number=1.4,
         iso=100
@@ -313,7 +315,7 @@ def test_tc_crt_06_unipercept_adaptive_weights_and_aesthetic_bonus(monkeypatch):
     assert ens_res["scores"]["overall"] == 86
 
 
-def test_tc_crt_07_unipercept_fallback_and_clamping(monkeypatch):
+def test_tc_crt_07_unipercept_fallback_and_clamping(monkeypatch, tmp_path):
     """
     TC-CRT-07: Verifies UniPerceptAdapter's fallback to Mode D on missing/invalid EXIF and score clamping:
     - Missing metadata/EXIF falls back to Mode D standard weights (0.55, 0.30, 0.15)
@@ -350,14 +352,16 @@ def test_tc_crt_07_unipercept_fallback_and_clamping(monkeypatch):
     monkeypatch.setattr(adapter, "compute_official_vr_score", mock_vr_flat)
     monkeypatch.setattr(adapter, "_load_pil_image", lambda path: None)
     monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda pil_img: None)
+    sample_img = tmp_path / "sample_fallback.jpg"
+    sample_img.write_bytes(b"fake-image")
 
     # Empty metadata -> Mode D: base = 0.55*60 + 0.30*60 + 0.15*60 = 60.0, bonus = 0.0 -> 60
-    vr_res_none = adapter.generate_vr_scores("/fake/path.jpg", metadata=None)
+    vr_res_none = adapter.generate_vr_scores(str(sample_img), metadata=None)
     assert vr_res_none["overall"] == 60
 
     # Malformed string metadata -> safely falls back to Mode D
     vr_res_invalid = adapter.generate_vr_scores(
-        "/fake/path.jpg",
+        str(sample_img),
         metadata={"f_number": "not_a_number", "iso": "unknown"}
     )
     assert vr_res_invalid["overall"] == 60
@@ -373,7 +377,7 @@ def test_tc_crt_07_unipercept_fallback_and_clamping(monkeypatch):
     monkeypatch.setattr(adapter, "compute_official_vr_score", mock_vr_varied)
 
     vr_res_str = adapter.generate_vr_scores(
-        "/fake/path.jpg",
+        str(sample_img),
         metadata={"f_number": "1.4", "iso": "100"}
     )
     assert vr_res_str["overall"] == 86

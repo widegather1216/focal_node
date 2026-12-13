@@ -197,7 +197,7 @@ test('TC-CRT-19.1: resolveCritiqueToastViewState separates completed, error, can
     isTerminal: true,
     title: '오류 발생: CUDA Out of Memory',
     progress: 0,
-    accentColor: '#ef4444',
+    accentColor: 'var(--status-danger)',
     closeButtonTitle: '닫기',
   });
 

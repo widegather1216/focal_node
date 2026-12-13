@@ -9,6 +9,26 @@ import schemas
 from services.chat_service import ChatService
 import models
 
+
+@pytest.fixture(autouse=True)
+def _cleanup_critique_status_manager():
+    with critique_status_manager._lock:
+        before_ids = (
+            set(critique_status_manager._statuses.keys())
+            | set(critique_status_manager._cancelled_ids)
+            | set(critique_status_manager._active_run_ids.keys())
+        )
+    yield
+    with critique_status_manager._lock:
+        after_ids = (
+            set(critique_status_manager._statuses.keys())
+            | set(critique_status_manager._cancelled_ids)
+            | set(critique_status_manager._active_run_ids.keys())
+        )
+    for pid in after_ids - before_ids:
+        critique_status_manager.clear(pid)
+
+
 def test_critique_status_manager_cancellation():
     test_id = "test_cancel_photo_1"
     critique_status_manager.reset(test_id)
@@ -1042,7 +1062,7 @@ async def test_defect_05_immediate_retry_before_cancelled_task_unwinds_and_gemma
         gemma.unload_model()
 
 
-def test_defect_05_compute_official_vr_score_aborts_on_cancellation(monkeypatch):
+def test_defect_05_compute_official_vr_score_aborts_on_cancellation(monkeypatch, tmp_path):
     """
     DEFECT-05 / TC-CRT-17 (Case 4 - Red/Green):
     Verifies that generate_vr_scores passes photo_id (and run_id) into compute_official_vr_score
@@ -1076,8 +1096,11 @@ def test_defect_05_compute_official_vr_score_aborts_on_cancellation(monkeypatch)
 
     monkeypatch.setattr(adapter, "compute_official_vr_score", spy_and_cancel_before_domain2)
 
+    img_file = tmp_path / "vr_cancel.jpg"
+    img_file.write_bytes(b"fake-image")
+
     with pytest.raises(CritiqueCancelledException):
-        adapter.generate_vr_scores("/fake/img.jpg", photo_id=photo_id)
+        adapter.generate_vr_scores(str(img_file), photo_id=photo_id)
 
     assert len(captured_calls) == 1
     assert captured_calls[0]["photo_id"] == photo_id

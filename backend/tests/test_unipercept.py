@@ -1117,8 +1117,21 @@ def test_refactor_11_fallback_uses_low_cpu_mem_usage_and_conv_template_respects_
     assert resolved_home_tpl == {"template_name": "internvl2_5", "source": "hf_home"}
 
 
+def test_refactor_14_unipercept_input_validation_enforces_file_check_even_with_chat_model(tmp_path):
+    """
+    REFACTOR-14: _validate_vr_inputs and _validate_vqa_inputs must raise FileNotFoundError
+    for nonexistent paths even when self.model has .chat, and ignore dead _mock_vqa_mode.
+    """
+    adapter = UniPerceptAdapter()
+    adapter._mock_vqa_mode = True
+    with pytest.raises(RuntimeError, match="not loaded for VQA"):
+        adapter._validate_vqa_inputs(str(tmp_path / "missing.jpg"), pil_img=None)
 
-
-
+    adapter.model = type("ChatModel", (), {"chat": lambda *a, **kw: "ok"})()
+    missing_path = str(tmp_path / "does_not_exist.jpg")
+    with pytest.raises(FileNotFoundError, match="Image not found"):
+        adapter._validate_vr_inputs(missing_path, pil_img=None)
+    with pytest.raises(FileNotFoundError, match="Image not found"):
+        adapter._validate_vqa_inputs(missing_path, pil_img=None)
 
 

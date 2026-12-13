@@ -482,7 +482,6 @@ test('TC-CRT-29.2: telemetry formatters handle all 6 sub_phases, finite-number g
 test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, generating telemetry and live VR score chips', () => {
   const loadingHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-1',
       status: {
         photo_id: 'photo-1',
         step: 1,
@@ -504,7 +503,6 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
 
   const prefillHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-1',
       status: {
         photo_id: 'photo-1',
         step: 2,
@@ -523,7 +521,6 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
 
   const generatingHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-1',
       status: {
         photo_id: 'photo-1',
         step: 3,
@@ -553,7 +550,6 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
 test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback render cleanly without NaN or undefined', () => {
   const nullHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-legacy',
       status: null,
     }),
   );
@@ -573,7 +569,6 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
   };
   const legacyHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-legacy',
       status: legacyStatus,
     }),
   );
@@ -588,7 +583,6 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
 
   const gemmaStandaloneHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
-      photoId: 'photo-gemma',
       status: {
         photo_id: 'photo-gemma',
         step: 3,
@@ -614,11 +608,12 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
     [Number.NaN, '(5%)'],
     [Number.POSITIVE_INFINITY, '(5%)'],
     [-10, '(5%)'],
+    [42.6, '(43%)'],
+    [42.4, '(42%)'],
     [150, '(100%)'],
   ]) {
     const boundedHtml = renderToStaticMarkup(
       React.createElement(CritiqueProgressWidget, {
-        photoId: 'photo-bounds',
         status: {
           photo_id: 'photo-bounds',
           step: 2,

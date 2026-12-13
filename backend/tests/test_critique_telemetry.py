@@ -474,13 +474,16 @@ def test_tc_crt_28_ema_store_progress_clamping_and_milestone_detector(tmp_path):
     assert throttler.should_emit() is True
 
 
-def test_tc_crt_35_defect_16_vr_failures_do_not_publish_fake_70_live_scores(monkeypatch):
+def test_tc_crt_35_defect_16_vr_failures_do_not_publish_fake_70_live_scores(monkeypatch, tmp_path):
     """
     TC-CRT-35 / DEFECT-16 (Red -> Green):
     - 1/3 partial VR fallback keeps 70.0 for overall math but must NOT publish fake 70.0 in live_scores.
     - 2/3 VR failure must raise RuntimeError before publishing fake 70.0 to live_scores.
     """
     from PIL import Image
+
+    img_file = tmp_path / "vr_test_img.jpg"
+    img_file.write_bytes(b"fake-image")
 
     def _run_vr_with_failures(photo_id: str, fail_domains: set[str]):
         run_id = critique_status_manager.start_run(photo_id)
@@ -513,7 +516,7 @@ def test_tc_crt_35_defect_16_vr_failures_do_not_publish_fake_70_live_scores(monk
     photo_partial = "tc_crt_35_partial_1_of_3"
     adapter_partial, run_partial, updates_partial = _run_vr_with_failures(photo_partial, {"quality"})
     try:
-        partial_res = adapter_partial.generate_vr_scores("/fake/img.jpg", photo_id=photo_partial, run_id=run_partial)
+        partial_res = adapter_partial.generate_vr_scores(str(img_file), photo_id=photo_partial, run_id=run_partial)
         assert partial_res["iaa"] == 84.2
         assert partial_res["iqa"] == 70.0
         assert partial_res["ista"] == 80.0
@@ -538,7 +541,7 @@ def test_tc_crt_35_defect_16_vr_failures_do_not_publish_fake_70_live_scores(monk
     )
     try:
         with pytest.raises(RuntimeError, match="VR scoring failed"):
-            adapter_majority.generate_vr_scores("/fake/img.jpg", photo_id=photo_majority, run_id=run_majority)
+            adapter_majority.generate_vr_scores(str(img_file), photo_id=photo_majority, run_id=run_majority)
 
         published_live = [u[2]["live_scores"] for u in updates_majority if "live_scores" in u[2] and u[2]["live_scores"]]
         assert published_live == [{"iaa": 84.2}]
