@@ -251,7 +251,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         if pixel_values is None:
             return
         del pixel_values
-        clear_mps_cache(synchronize=False)
+        with GPU_LOCK:
+            clear_mps_cache(synchronize=False)
 
     @staticmethod
     def _resolve_conversation_template(model: Any) -> Optional[Any]:
@@ -983,7 +984,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             self._thread_state.ensemble_acquired = prev_ensemble_acquired
             if vit_embeds is not None:
                 del vit_embeds
-                clear_mps_cache(synchronize=False)
+                with GPU_LOCK:
+                    clear_mps_cache(synchronize=False)
             self._release_pixel_values(pixel_values)
             if acquired_model:
                 self._release_model_for_request(photo_id, run_id=effective_run_id)

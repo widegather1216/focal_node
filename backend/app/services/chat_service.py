@@ -9,7 +9,7 @@ import models
 import schemas
 from database import SessionLocal
 from services.ai_factory import get_gemma_adapter
-from services.base_model import clear_mlx_cache, clear_mps_cache
+from services.base_model import GPU_LOCK, clear_mlx_cache, clear_mps_cache
 from services.critique_db_helpers import (
     extract_score_floats,
     fetch_critiques_with_session,
@@ -37,9 +37,10 @@ def _save_critique_to_db(
 
 
 def _clear_device_caches() -> None:
-    clear_mps_cache(synchronize=True)
-    if clear_mlx_cache():
-        gc.collect()
+    with GPU_LOCK:
+        clear_mps_cache(synchronize=True)
+        if clear_mlx_cache():
+            gc.collect()
 
 
 def _has_active_requests(model_adapter: Any) -> bool:

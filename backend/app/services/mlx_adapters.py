@@ -277,6 +277,13 @@ def _finalize_stream_telemetry(
         telemetry_ema_store.record_token_count(EMA_KEY_GEMMA_OUTPUT, generated_tokens)
 
 
+def _clear_mlx_cache_locked() -> None:
+    """Clears MLX Metal cache and collects garbage under GPU_LOCK."""
+    with GPU_LOCK:
+        clear_mlx_cache()
+        gc.collect()
+
+
 class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
     """Lazy-loaded Gemma 4 12B MLX VLM adapter with 60s keep-alive cache."""
 
@@ -500,8 +507,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM or RuntimeError during inference: %s", err)
             print(f"[GemmaAdapter] MLX OOM or RuntimeError during inference: {err}. Recovering...", flush=True)
-            clear_mlx_cache()
-            gc.collect()
+            _clear_mlx_cache_locked()
             raise
         except Exception as err:
             logger.error("[GemmaAdapter] Unexpected inference error: %s", err, exc_info=True)
@@ -553,8 +559,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             print(f"[GemmaAdapter] MLX OOM or RuntimeError during deep critique: {err}. Recovering...", flush=True)
-            clear_mlx_cache()
-            gc.collect()
+            _clear_mlx_cache_locked()
             raise
         finally:
             self._release_model_request(photo_id, run_id=effective_run_id)
@@ -615,8 +620,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             print(f"[GemmaAdapter] MLX OOM during perceptual critique: {err}. Recovering...", flush=True)
-            clear_mlx_cache()
-            gc.collect()
+            _clear_mlx_cache_locked()
             raise
         except Exception as err:
             print(f"[GemmaAdapter] Unexpected perceptual critique inference error: {err}", flush=True)
@@ -688,8 +692,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             output = self._run_mlx_vlm_generation(messages, max_tokens=1024)
         except RuntimeError as err:
             print(f"[GemmaAdapter] MLX OOM during critique summary: {err}. Recovering...", flush=True)
-            clear_mlx_cache()
-            gc.collect()
+            _clear_mlx_cache_locked()
             raise
         except Exception as err:
             print(f"[GemmaAdapter] Unexpected critique summary error: {err}", flush=True)
@@ -750,8 +753,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             print(f"[GemmaAdapter] MLX OOM during document structuring: {err}. Falling back to draft...", flush=True)
-            clear_mlx_cache()
-            gc.collect()
+            _clear_mlx_cache_locked()
             return critique_draft
         except Exception as err:
             print(f"[GemmaAdapter] Unexpected document structuring error: {err}. Falling back to draft...", flush=True)
