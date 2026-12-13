@@ -118,43 +118,38 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     def torch_dtype(self, val) -> None:
         self._torch_dtype = val
 
+    @staticmethod
+    def _emit_weight_progress_status(
+        photo_id: str, run_id: Optional[int], loaded_items: int, total_items: int
+    ) -> None:
+        from services.critique_status import critique_status_manager
+        from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME, compute_loading_progress
+
+        critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        pct = compute_loading_progress(loaded_items, total_items, start_pct=5, end_pct=15)
+        critique_status_manager.update(
+            photo_id, 1, 4,
+            f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중... ({loaded_items}/{total_items})",
+            pct, run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
+            loaded_items=loaded_items, total_items=total_items,
+        )
+
     def _build_weight_progress_callback(
         self, photo_id: Optional[str], run_id: Optional[int]
     ) -> Optional[Any]:
         if not photo_id:
             return None
         from services.critique_status import critique_status_manager
-        from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME, compute_loading_progress
+        from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME
 
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         critique_status_manager.update(
-            photo_id,
-            1,
-            4,
-            f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중...",
-            5,
-            run_id=run_id,
-            sub_phase="loading_model",
-            model_name=UNIPERCEPT_DISPLAY_NAME,
+            photo_id, 1, 4, f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중...", 5,
+            run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
         )
-
-        def _on_weight_progress(loaded_items: int, total_items: int, _desc: str) -> None:
-            critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-            pct = compute_loading_progress(loaded_items, total_items, start_pct=5, end_pct=15)
-            critique_status_manager.update(
-                photo_id,
-                1,
-                4,
-                f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중... ({loaded_items}/{total_items})",
-                pct,
-                run_id=run_id,
-                sub_phase="loading_model",
-                model_name=UNIPERCEPT_DISPLAY_NAME,
-                loaded_items=loaded_items,
-                total_items=total_items,
-            )
-
-        return _on_weight_progress
+        return lambda loaded, total, _desc: self._emit_weight_progress_status(
+            photo_id, run_id, loaded, total
+        )
 
     def _load_model_locked(
         self, photo_id: Optional[str] = None, run_id: Optional[int] = None
@@ -189,62 +184,31 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             with self.lock:
                 self._load_model_locked()
 
+    def _detach_model_submodules(self) -> None:
+        if self.model is None:
+            return
+        for attr in ("language_model", "vision_model", "mlp1"):
+            if not hasattr(self.model, attr):
+                continue
+            try:
+                setattr(self.model, attr, None)
+            except Exception as attr_err:
+                print(f"[UniPerceptAdapter] Submodule detach note ({attr}): {attr_err}", flush=True)
+
     def _on_unload(self) -> None:
         """Clears cached MPS tensors and submodule references before model release."""
         self._cached_weight_tensor = None
         self._cached_preferential_ids = None
-        if self.model is not None:
-            for attr in ("language_model", "vision_model", "mlp1"):
-                if hasattr(self.model, attr):
-                    try:
-                        setattr(self.model, attr, None)
-                    except Exception as attr_err:
-                        print(f"[UniPerceptAdapter] Submodule detach note ({attr}): {attr_err}", flush=True)
+        self._detach_model_submodules()
         clear_mps_cache(synchronize=False)
 
     def _acquire_model_for_request(self, photo_id: Optional[str] = None, run_id: Optional[int] = None) -> None:
         """Acquires GPU_LOCK -> self.lock after unloading idle peer and checking cancellation."""
-        from services.critique_status import critique_status_manager
-
-        self._wait_for_peer_handoff(photo_id=photo_id, run_id=run_id)
-        with acquire_gpu_excluding_peer(_get_loaded_gemma_peer, photo_id=photo_id, run_id=run_id):
-            with self.lock:
-                if photo_id:
-                    critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-                invoke_with_optional_kwargs(
-                    self._load_model_locked,
-                    optional_kwargs={"photo_id": photo_id, "run_id": run_id},
-                )
-                if photo_id and critique_status_manager.is_cancelled(photo_id, run_id=run_id):
-                    if self.active_requests == 0:
-                        self._unload_model_locked()
-                    else:
-                        self.pending_unload = True
-                    critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-                if self.active_requests == 0:
-                    self.pending_unload = False
-                self.active_requests += 1
-                self._adjust_thread_request_depth(1)
+        self._acquire_with_peer_exclusion(_get_loaded_gemma_peer, photo_id=photo_id, run_id=run_id)
 
     def _release_model_for_request(self, photo_id: Optional[str] = None, run_id: Optional[int] = None) -> None:
         """Decrements active_requests and unloads model if cancelled or unload was deferred."""
-        should_unload = False
-        with self.lock:
-            self.last_used_time = time.time()
-            self.active_requests = max(0, self.active_requests - 1)
-            self._adjust_thread_request_depth(-1)
-            is_cancelled = False
-            if photo_id:
-                from services.critique_status import critique_status_manager
-
-                is_cancelled = critique_status_manager.is_cancelled(photo_id, run_id=run_id)
-            if self.active_requests > 0 and is_cancelled:
-                self.pending_unload = True
-            should_unload = self.active_requests == 0 and (self.pending_unload or is_cancelled)
-            if self.active_requests == 0:
-                self._notify_state_changed_locked()
-        if should_unload:
-            self.unload_model()
+        self._release_request_slot(photo_id, run_id=run_id)
 
     @staticmethod
     def _release_pixel_values(pixel_values: Any) -> None:
@@ -515,15 +479,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         )
 
     def _compute_single_vr_domain_score(
-        self,
-        pixel_values: Any,
-        desc: str,
-        label: str,
-        step_idx: int,
-        progress_pct: int,
-        photo_id: Optional[str],
-        run_id: Optional[int] = None,
-        vit_embeds: Optional[Any] = None,
+        self, pixel_values: Any, desc: str, label: str, step_idx: int, progress_pct: int,
+        photo_id: Optional[str], run_id: Optional[int] = None, vit_embeds: Optional[Any] = None,
     ) -> tuple[float, float, Optional[str]]:
         from services.critique_status import CritiqueCancelledException
 
@@ -533,23 +490,36 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         failed_reason: Optional[str] = None
         try:
             raw_score = invoke_with_optional_kwargs(
-                self.compute_official_vr_score,
-                pixel_values,
-                desc,
+                self.compute_official_vr_score, pixel_values, desc,
                 optional_kwargs={"photo_id": photo_id, "run_id": run_id, "vit_embeds": vit_embeds},
             )
+            score_val = _validate_vr_domain_score(raw_score, label)
         except (CritiqueCancelledException, NonFiniteScoreError):
             raise
         except Exception as vr_err:
             failed_reason = str(vr_err)
             print(f"[UniPercept] ⚠️ [VR Step {step_idx}/3] {label} 오류 ({vr_err}), 70.0 부분 폴백", flush=True)
             score_val = 70.0
-        else:
-            score_val = _validate_vr_domain_score(raw_score, label)
-
         elapsed = time.time() - started_at
         print(f"[UniPercept] ✅ [VR Step {step_idx}/3] {label} 완료 ➔ {score_val}점 (소요시간: {elapsed:.2f}초)", flush=True)
         return score_val, elapsed, failed_reason
+
+    @staticmethod
+    def _track_vr_domain_failure(
+        key: str,
+        failed_reason: Optional[str],
+        failed_keys: Optional[set[str]],
+        failed_domains: list[str],
+    ) -> None:
+        if failed_reason is None:
+            return
+        if failed_keys is not None:
+            failed_keys.add(key)
+        failed_domains.append(f"{key}: {failed_reason}")
+        if len(failed_domains) >= 2:
+            raise RuntimeError(
+                f"UniPercept VR scoring failed for {len(failed_domains)}/3 domains ({'; '.join(failed_domains)})"
+            )
 
     def _run_vr_domains(
         self,
@@ -570,24 +540,12 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         for key, desc, label, step_idx, start_pct, done_pct in domains:
             score_val, elapsed, failed_reason = invoke_with_optional_kwargs(
                 self._compute_single_vr_domain_score,
-                pixel_values,
-                desc,
-                label,
-                step_idx,
-                start_pct,
-                photo_id,
+                pixel_values, desc, label, step_idx, start_pct, photo_id,
                 optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
             )
             scores[key] = score_val
             timings[key] = elapsed
-            if failed_reason is not None:
-                if failed_keys is not None:
-                    failed_keys.add(key)
-                failed_domains.append(f"{key}: {failed_reason}")
-                if len(failed_domains) >= 2:
-                    raise RuntimeError(
-                        f"UniPercept VR scoring failed for {len(failed_domains)}/3 domains ({'; '.join(failed_domains)})"
-                    )
+            self._track_vr_domain_failure(key, failed_reason, failed_keys, failed_domains)
             reported_score = score_val if failed_reason is None else None
             self._report_vr_domain_done(photo_id, run_id, step_idx, key, label, done_pct, reported_score)
         return scores, timings
@@ -641,13 +599,9 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             live_scores=live_scores,
         )
 
-    def generate_vr_scores(
-        self, image_path: str, metadata: Optional[Dict[str, Any]] = None, photo_id: Optional[str] = None,
-        max_retries: int = 3, f_number: Optional[float] = None, iso: Optional[float] = None,
-        pil_img: Optional[Any] = None, pixel_values: Optional[Any] = None,
-        run_id: Optional[int] = None, vit_embeds: Optional[Any] = None, **kwargs: Any,
-    ) -> Dict[str, Any]:
-        """Runs 3-way VR scoring (IAA/IQA/ISTA) and EXIF-adaptive overall score fusion."""
+    def _enter_request_unless_outer(
+        self, photo_id: Optional[str], run_id: Optional[int]
+    ) -> tuple[Optional[int], bool]:
         from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
@@ -656,15 +610,32 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
         elif not held_by_outer:
             self._acquire_model_for_request(photo_id, run_id=effective_run_id)
+        return effective_run_id, held_by_outer
+
+    def _resolve_vr_pixel_values(
+        self, image_path: str, pil_img: Any, pixel_values: Any, photo_id: Optional[str], run_id: Optional[int]
+    ) -> tuple[Any, bool]:
+        if pixel_values is not None:
+            return pixel_values, False
+        resolved_pil = pil_img if pil_img is not None else self._safe_load_pil_image(image_path)
+        return self._safe_prepare_pixel_values(resolved_pil, photo_id=photo_id, run_id=run_id), True
+
+    def generate_vr_scores(
+        self, image_path: str, metadata: Optional[Dict[str, Any]] = None, photo_id: Optional[str] = None,
+        max_retries: int = 3, f_number: Optional[float] = None, iso: Optional[float] = None,
+        pil_img: Optional[Any] = None, pixel_values: Optional[Any] = None,
+        run_id: Optional[int] = None, vit_embeds: Optional[Any] = None, **kwargs: Any,
+    ) -> Dict[str, Any]:
+        """Runs 3-way VR scoring (IAA/IQA/ISTA) and EXIF-adaptive overall score fusion."""
+        effective_run_id, held_by_outer = self._enter_request_unless_outer(photo_id, run_id)
         should_release_pixels = False
         try:
             self._validate_vr_inputs(image_path, pil_img)
             started_at = time.time()
             print("[UniPercept] 🚀 [VR 모드 시작] 3단계 정밀 지각 점수 산출 파이프라인 가동...", flush=True)
-            pil_img = pil_img if pil_img is not None else self._safe_load_pil_image(image_path)
-            if pixel_values is None:
-                pixel_values = self._safe_prepare_pixel_values(pil_img, photo_id=photo_id, run_id=effective_run_id)
-                should_release_pixels = True
+            pixel_values, should_release_pixels = self._resolve_vr_pixel_values(
+                image_path, pil_img, pixel_values, photo_id, effective_run_id
+            )
             failed_keys: set[str] = set()
             scores, timings = invoke_with_optional_kwargs(
                 self._run_vr_domains, pixel_values, photo_id,
@@ -699,24 +670,37 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             expected_tokens=expected_tokens, prompt_tokens=prompt_tokens,
         )
 
+    @staticmethod
+    def _emit_vqa_token_progress(
+        photo_id: str,
+        run_id: Optional[int],
+        generated_tokens: int,
+        tokens_per_sec: float,
+        expected_tokens: int,
+        prompt_token_count: int,
+    ) -> None:
+        from services.critique_status import critique_status_manager
+        from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME, compute_vqa_progress
+
+        pct = compute_vqa_progress(generated_tokens, expected_tokens)
+        critique_status_manager.update(
+            photo_id, 2, 4,
+            f"{UNIPERCEPT_DISPLAY_NAME} 시각 지각 앵커 생성 중... ({generated_tokens} tok)",
+            pct, run_id=run_id, sub_phase="generating", model_name=UNIPERCEPT_DISPLAY_NAME,
+            generated_tokens=generated_tokens, expected_tokens=expected_tokens,
+            tokens_per_sec=tokens_per_sec, prompt_tokens=prompt_token_count,
+        )
+
     @classmethod
     def _prepare_vqa_generation_hooks(
-        cls,
-        photo_id: Optional[str],
-        run_id: Optional[int],
-        prompt_token_count: int,
-        gen_kwargs: Dict[str, Any],
+        cls, photo_id: Optional[str], run_id: Optional[int], prompt_token_count: int, gen_kwargs: Dict[str, Any]
     ) -> tuple[Optional[Any], Optional[Any]]:
         if not photo_id:
             return None, None
         from services.critique_status import critique_status_manager
         from services.critique_telemetry import (
-            EMA_KEY_UNIPERCEPT_VQA,
-            UNIPERCEPT_DISPLAY_NAME,
-            compute_vqa_progress,
-            create_cancellation_stopping_criteria,
-            create_vqa_token_streamer,
-            telemetry_ema_store,
+            EMA_KEY_UNIPERCEPT_VQA, UNIPERCEPT_DISPLAY_NAME,
+            create_cancellation_stopping_criteria, create_vqa_token_streamer, telemetry_ema_store,
         )
 
         expected_tokens = telemetry_ema_store.get_expected_tokens(EMA_KEY_UNIPERCEPT_VQA)
@@ -724,18 +708,11 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             photo_id, run_id, f"{UNIPERCEPT_DISPLAY_NAME} 프롬프트 분석 중...",
             expected_tokens, prompt_tokens=prompt_token_count,
         )
-
-        def _on_token_progress(generated_tokens: int, tokens_per_sec: float) -> None:
-            pct = compute_vqa_progress(generated_tokens, expected_tokens)
-            critique_status_manager.update(
-                photo_id, 2, 4,
-                f"{UNIPERCEPT_DISPLAY_NAME} 시각 지각 앵커 생성 중... ({generated_tokens} tok)",
-                pct, run_id=run_id, sub_phase="generating", model_name=UNIPERCEPT_DISPLAY_NAME,
-                generated_tokens=generated_tokens, expected_tokens=expected_tokens,
-                tokens_per_sec=tokens_per_sec, prompt_tokens=prompt_token_count,
+        streamer = create_vqa_token_streamer(
+            lambda gen_tok, tps: cls._emit_vqa_token_progress(
+                photo_id, run_id, gen_tok, tps, expected_tokens, prompt_token_count
             )
-
-        streamer = create_vqa_token_streamer(_on_token_progress)
+        )
         stopping_criteria = create_cancellation_stopping_criteria(
             lambda: critique_status_manager.is_cancelled(photo_id, run_id=run_id)
         )
@@ -761,91 +738,125 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         if streamer is not None and streamer.generated_tokens > 0:
             telemetry_ema_store.record_token_count(EMA_KEY_UNIPERCEPT_VQA, streamer.generated_tokens)
 
+    @staticmethod
+    def _build_vqa_gen_kwargs(generation_config: dict, eos_token_id: Any) -> dict[str, Any]:
+        gen_kwargs = {k: v for k, v in (generation_config or {}).items() if k != "return_dict"}
+        gen_kwargs.setdefault("eos_token_id", eos_token_id)
+        gen_kwargs.setdefault("pad_token_id", eos_token_id)
+        gen_kwargs.setdefault("use_cache", True)
+        return gen_kwargs
+
     def _generate_with_language_model(
-        self,
-        prompt_text: str,
-        pixel_values: Any,
-        generation_config: dict,
-        photo_id: Optional[str] = None,
-        run_id: Optional[int] = None,
-        vit_embeds: Optional[Any] = None,
+        self, prompt_text: str, pixel_values: Any, generation_config: dict,
+        photo_id: Optional[str] = None, run_id: Optional[int] = None, vit_embeds: Optional[Any] = None,
     ) -> str:
         """Bypasses InternVLChatModel.chat() to prevent transformers 5.x return_dict collision."""
         num_patches = pixel_values.shape[0] if pixel_values is not None else 1
-        template = self._resolve_conversation_template(self.model)
-        query, sep_token = self._build_vqa_query(prompt_text, template, self.model, num_patches)
+        query, sep_token = self._build_vqa_query(
+            prompt_text, self._resolve_conversation_template(self.model), self.model, num_patches
+        )
         eos_token_id = self.tokenizer.convert_tokens_to_ids(sep_token)
         model_inputs = self.tokenizer(query, return_tensors="pt")
-        input_ids = model_inputs["input_ids"].to(self.device)
-        attention_mask = model_inputs["attention_mask"].to(self.device)
-        prompt_token_count = int(input_ids.shape[-1])
-        input_embeds = None
-        output_ids = None
+        input_ids, attention_mask = model_inputs["input_ids"].to(self.device), model_inputs["attention_mask"].to(self.device)
+        input_embeds, output_ids = None, None
         try:
             input_embeds = invoke_with_optional_kwargs(
-                self._inject_visual_embeddings,
-                input_ids,
-                pixel_values,
-                optional_kwargs={"vit_embeds": vit_embeds},
+                self._inject_visual_embeddings, input_ids, pixel_values, optional_kwargs={"vit_embeds": vit_embeds}
             )
-            gen_kwargs = {k: v for k, v in (generation_config or {}).items() if k != "return_dict"}
-            gen_kwargs.setdefault("eos_token_id", eos_token_id)
-            gen_kwargs.setdefault("pad_token_id", eos_token_id)
-            gen_kwargs.setdefault("use_cache", True)
+            gen_kwargs = self._build_vqa_gen_kwargs(generation_config, eos_token_id)
             streamer, stopping_criteria = self._prepare_vqa_generation_hooks(
-                photo_id, run_id, prompt_token_count, gen_kwargs
+                photo_id, run_id, int(input_ids.shape[-1]), gen_kwargs
             )
             output_ids = self.model.language_model.generate(
                 inputs_embeds=input_embeds, attention_mask=attention_mask, **gen_kwargs
             )
             self._finalize_vqa_generation(photo_id, run_id, streamer, stopping_criteria)
-            decoded = self.tokenizer.batch_decode(output_ids, skip_special_tokens=True)[0]
-            return self._clean_vqa_response(decoded, sep_token)
+            return self._clean_vqa_response(self.tokenizer.batch_decode(output_ids, skip_special_tokens=True)[0], sep_token)
         finally:
             del model_inputs, input_ids, attention_mask, input_embeds, output_ids
 
-    def _run_single_vqa_domain_inference(
-        self,
-        prompt_text: str,
-        pixel_values: Any,
-        pil_img: Any,
-        generation_config: dict,
-        photo_id: Optional[str] = None,
-        run_id: Optional[int] = None,
-        vit_embeds: Optional[Any] = None,
+    def _dispatch_vqa_model_call(
+        self, prompt_text: str, pixel_values: Any, pil_img: Any, generation_config: dict,
+        photo_id: Optional[str], run_id: Optional[int], vit_embeds: Optional[Any],
+    ) -> str:
+        has_lm_path = (
+            hasattr(self.model, "language_model")
+            and hasattr(self.model, "extract_feature")
+            and self.tokenizer is not None
+        )
+        if has_lm_path:
+            return invoke_with_optional_kwargs(
+                self._generate_with_language_model, prompt_text, pixel_values, generation_config,
+                optional_kwargs={"photo_id": photo_id, "run_id": run_id, "vit_embeds": vit_embeds},
+            ).strip()
+        if hasattr(self.model, "chat"):
+            return self.model.chat(self.tokenizer, pixel_values, prompt_text, generation_config=generation_config).strip()
+        inputs = self.processor(images=pil_img, text=prompt_text, return_tensors="pt").to(self.device, dtype=self.torch_dtype)
+        outputs = self.model.generate(**inputs, max_new_tokens=1024)
+        decoded_text = self.processor.decode(outputs[0], skip_special_tokens=True).strip()
+        del inputs, outputs
+        return decoded_text
+
+    def _execute_vqa_inference_locked(
+        self, prompt_text: str, pixel_values: Any, pil_img: Any, generation_config: dict,
+        photo_id: Optional[str], run_id: Optional[int], vit_embeds: Optional[Any],
     ) -> str:
         import torch
+
+        try:
+            with torch.inference_mode():
+                return self._dispatch_vqa_model_call(
+                    prompt_text, pixel_values, pil_img, generation_config, photo_id, run_id, vit_embeds
+                )
+        finally:
+            clear_mps_cache(synchronize=False)
+
+    def _run_single_vqa_domain_inference(
+        self, prompt_text: str, pixel_values: Any, pil_img: Any, generation_config: dict,
+        photo_id: Optional[str] = None, run_id: Optional[int] = None, vit_embeds: Optional[Any] = None,
+    ) -> str:
         from services.critique_status import critique_status_manager
 
         with GPU_LOCK:
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-            try:
-                with torch.inference_mode():
-                    has_lm_path = hasattr(self.model, "language_model") and hasattr(self.model, "extract_feature") and self.tokenizer is not None
-                    if has_lm_path:
-                        return invoke_with_optional_kwargs(
-                            self._generate_with_language_model,
-                            prompt_text,
-                            pixel_values,
-                            generation_config,
-                            optional_kwargs={"photo_id": photo_id, "run_id": run_id, "vit_embeds": vit_embeds},
-                        ).strip()
-                    if hasattr(self.model, "chat"):
-                        return self.model.chat(self.tokenizer, pixel_values, prompt_text, generation_config=generation_config).strip()
-                    inputs = self.processor(images=pil_img, text=prompt_text, return_tensors="pt").to(self.device, dtype=self.torch_dtype)
-                    outputs = self.model.generate(**inputs, max_new_tokens=1024)
-                    decoded_text = self.processor.decode(outputs[0], skip_special_tokens=True).strip()
-                    del inputs, outputs
-                    return decoded_text
-            finally:
-                clear_mps_cache(synchronize=False)
+            return self._execute_vqa_inference_locked(
+                prompt_text, pixel_values, pil_img, generation_config, photo_id, run_id, vit_embeds
+            )
 
     def _validate_vqa_inputs(self, image_path: str, pil_img: Any) -> None:
         if self.model is None and not hasattr(self, "_mock_vqa_mode"):
             raise RuntimeError("UniPercept model is not loaded for VQA analysis.")
         if pil_img is None and not os.path.exists(image_path) and not hasattr(self.model, "chat"):
             raise FileNotFoundError(f"Image not found at path: {image_path}")
+
+    def _prepare_vqa_inputs_and_prompt(
+        self,
+        image_path: str,
+        pil_img: Any,
+        pixel_values: Any,
+        metadata: Optional[Dict[str, Any]],
+        scores_context: Optional[Dict[str, Any]],
+        photo_id: Optional[str],
+        run_id: Optional[int],
+    ) -> tuple[Any, Any, bool, str]:
+        from services.ai_parser import UNIPERCEPT_VQA_SINGLE_PASS_PROMPT
+        from services.critique_telemetry import EMA_KEY_UNIPERCEPT_VQA, UNIPERCEPT_DISPLAY_NAME, telemetry_ema_store
+
+        expected_vqa_tokens = telemetry_ema_store.get_expected_tokens(EMA_KEY_UNIPERCEPT_VQA)
+        self._report_vqa_prefill_state(
+            photo_id, run_id, f"{UNIPERCEPT_DISPLAY_NAME} 지각 앵커 추론 준비 중...", expected_vqa_tokens
+        )
+        resolved_pil = pil_img if pil_img is not None else self._safe_load_pil_image(image_path)
+        prompt_text = (
+            f"{self._format_exif_desc(metadata)}"
+            f"{self._format_score_guidance_desc(scores_context)}"
+            f"{UNIPERCEPT_VQA_SINGLE_PASS_PROMPT}"
+        )
+        if pixel_values is not None:
+            return resolved_pil, pixel_values, False, prompt_text
+        prepared_pixels = self._safe_prepare_pixel_values(resolved_pil, photo_id=photo_id, run_id=run_id)
+        return resolved_pil, prepared_pixels, True, prompt_text
 
     def generate_perceptual_anchor_vqa(
         self, image_path: str, metadata: Optional[Dict[str, Any]] = None,
@@ -854,35 +865,18 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         run_id: Optional[int] = None, vit_embeds: Optional[Any] = None,
     ) -> str:
         """Runs single-pass integrated perceptual VQA to extract cohesive visual anchor."""
-        from services.ai_parser import UNIPERCEPT_VQA_SINGLE_PASS_PROMPT
-        from services.critique_status import CritiqueCancelledException, critique_status_manager
-        from services.critique_telemetry import EMA_KEY_UNIPERCEPT_VQA, UNIPERCEPT_DISPLAY_NAME, telemetry_ema_store
-
-        effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
-        held_by_outer = bool(getattr(self._thread_state, "ensemble_acquired", False))
-        if held_by_outer and photo_id:
-            critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
-        elif not held_by_outer:
-            self._acquire_model_for_request(photo_id, run_id=effective_run_id)
+        effective_run_id, held_by_outer = self._enter_request_unless_outer(photo_id, run_id)
         should_release_pixels = False
         try:
             self._validate_vqa_inputs(image_path, pil_img)
-            expected_vqa_tokens = telemetry_ema_store.get_expected_tokens(EMA_KEY_UNIPERCEPT_VQA)
-            self._report_vqa_prefill_state(
-                photo_id, effective_run_id, f"{UNIPERCEPT_DISPLAY_NAME} 지각 앵커 추론 준비 중...", expected_vqa_tokens
+            pil_img, pixel_values, should_release_pixels, prompt_text = self._prepare_vqa_inputs_and_prompt(
+                image_path, pil_img, pixel_values, metadata, scores_context, photo_id, effective_run_id
             )
-            pil_img = pil_img if pil_img is not None else self._safe_load_pil_image(image_path)
-            prompt_text = f"{self._format_exif_desc(metadata)}{self._format_score_guidance_desc(scores_context)}{UNIPERCEPT_VQA_SINGLE_PASS_PROMPT}"
-            if pixel_values is None:
-                pixel_values = self._safe_prepare_pixel_values(pil_img, photo_id=photo_id, run_id=effective_run_id)
-                should_release_pixels = True
             cfg = dict(max_new_tokens=512, do_sample=True, temperature=0.7, top_p=0.9, repetition_penalty=1.0)
             return invoke_with_optional_kwargs(
                 self._run_single_vqa_domain_inference, prompt_text, pixel_values, pil_img, cfg,
                 optional_kwargs={"photo_id": photo_id, "run_id": effective_run_id, "vit_embeds": vit_embeds},
             )
-        except CritiqueCancelledException:
-            raise
         finally:
             if should_release_pixels:
                 self._release_pixel_values(pixel_values)
@@ -897,45 +891,25 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         }
 
     def _run_ensemble_stages(
-        self,
-        image_path: str,
-        pil_img: Any,
-        pixel_values: Any,
-        metadata: Optional[Dict[str, Any]],
-        photo_id: Optional[str],
-        f_number: Optional[float],
-        iso: Optional[float],
-        run_id: Optional[int] = None,
-        vit_embeds: Optional[Any] = None,
+        self, image_path: str, pil_img: Any, pixel_values: Any, metadata: Optional[Dict[str, Any]],
+        photo_id: Optional[str], f_number: Optional[float], iso: Optional[float],
+        run_id: Optional[int] = None, vit_embeds: Optional[Any] = None,
     ) -> Dict[str, Any]:
         from services.critique_status import critique_status_manager
 
         eff_f = f_number if f_number is not None else (metadata or {}).get("f_number")
         eff_iso = iso if iso is not None else (metadata or {}).get("iso")
         vr_result = invoke_with_optional_kwargs(
-            self.generate_vr_scores,
-            image_path,
-            optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
-            metadata=metadata,
-            photo_id=photo_id,
-            max_retries=3,
-            f_number=eff_f,
-            iso=eff_iso,
-            pil_img=pil_img,
-            pixel_values=pixel_values,
+            self.generate_vr_scores, image_path, optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
+            metadata=metadata, photo_id=photo_id, max_retries=3, f_number=eff_f, iso=eff_iso,
+            pil_img=pil_img, pixel_values=pixel_values,
         )
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         scores_summary = self._build_scores_summary(vr_result)
         anchor_text = invoke_with_optional_kwargs(
-            self.generate_perceptual_anchor_vqa,
-            image_path,
-            optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
-            metadata=metadata,
-            scores_context=scores_summary,
-            photo_id=photo_id,
-            pil_img=pil_img,
-            pixel_values=pixel_values,
+            self.generate_perceptual_anchor_vqa, image_path, optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
+            metadata=metadata, scores_context=scores_summary, photo_id=photo_id, pil_img=pil_img, pixel_values=pixel_values,
         )
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=run_id)
@@ -944,23 +918,43 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             "text_comp": anchor_text, "raw_vr_text": vr_result.get("raw_vr_text", ""), "pil_img": pil_img,
         }
 
-    def generate_full_ensemble_critique(
+    def _prepare_ensemble_visual_context(
+        self, pil_img: Any, photo_id: Optional[str], run_id: Optional[int]
+    ) -> tuple[Any, Any]:
+        pixel_values = None
+        if hasattr(self, "_prepare_pixel_values") and self.model is not None:
+            pixel_values = self._safe_prepare_pixel_values(pil_img, photo_id=photo_id, run_id=run_id)
+        vit_embeds = self._extract_shared_visual_embeddings(
+            pixel_values, photo_id=photo_id, run_id=run_id
+        )
+        return pixel_values, vit_embeds
+
+    def _cleanup_ensemble_resources(
         self,
-        image_path: str,
-        metadata: Optional[Dict[str, Any]] = None,
-        photo_id: Optional[str] = None,
-        f_number: Optional[float] = None,
-        iso: Optional[float] = None,
-        run_id: Optional[int] = None,
-        **kwargs: Any,
+        vit_embeds: Any,
+        pixel_values: Any,
+        acquired_model: bool,
+        photo_id: Optional[str],
+        run_id: Optional[int],
+    ) -> None:
+        if vit_embeds is not None:
+            del vit_embeds
+            with GPU_LOCK:
+                clear_mps_cache(synchronize=False)
+        self._release_pixel_values(pixel_values)
+        if acquired_model:
+            self._release_model_for_request(photo_id, run_id=run_id)
+        self.unload_model()
+
+    def generate_full_ensemble_critique(
+        self, image_path: str, metadata: Optional[Dict[str, Any]] = None, photo_id: Optional[str] = None,
+        f_number: Optional[float] = None, iso: Optional[float] = None, run_id: Optional[int] = None, **kwargs: Any,
     ) -> Dict[str, Any]:
         """Executes ADR-05 2-stage pipeline (3-Way VR scoring + single-pass VQA anchor)."""
         from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
-        pixel_values = None
-        vit_embeds = None
-        acquired_model = False
+        pixel_values, vit_embeds, acquired_model = None, None, False
         prev_ensemble_acquired = bool(getattr(self._thread_state, "ensemble_acquired", False))
         try:
             if photo_id:
@@ -970,32 +964,14 @@ class UniPerceptAdapter(BaseKeepAliveModel):
                 self._acquire_model_for_request(photo_id, run_id=effective_run_id)
                 acquired_model = True
                 self._thread_state.ensemble_acquired = True
-                if hasattr(self, "_prepare_pixel_values") and self.model is not None:
-                    pixel_values = self._safe_prepare_pixel_values(pil_img, photo_id=photo_id, run_id=effective_run_id)
-                vit_embeds = self._extract_shared_visual_embeddings(
-                    pixel_values, photo_id=photo_id, run_id=effective_run_id
-                )
+                pixel_values, vit_embeds = self._prepare_ensemble_visual_context(pil_img, photo_id, effective_run_id)
             return invoke_with_optional_kwargs(
-                self._run_ensemble_stages,
-                image_path,
-                pil_img,
-                pixel_values,
-                metadata,
-                photo_id,
-                f_number,
-                iso,
-                optional_kwargs={"run_id": effective_run_id, "vit_embeds": vit_embeds},
+                self._run_ensemble_stages, image_path, pil_img, pixel_values, metadata, photo_id,
+                f_number, iso, optional_kwargs={"run_id": effective_run_id, "vit_embeds": vit_embeds},
             )
         finally:
             self._thread_state.ensemble_acquired = prev_ensemble_acquired
-            if vit_embeds is not None:
-                del vit_embeds
-                with GPU_LOCK:
-                    clear_mps_cache(synchronize=False)
-            self._release_pixel_values(pixel_values)
-            if acquired_model:
-                self._release_model_for_request(photo_id, run_id=effective_run_id)
-            self.unload_model()
+            self._cleanup_ensemble_resources(vit_embeds, pixel_values, acquired_model, photo_id, effective_run_id)
 
 
 _unipercept_adapter_instance = None
@@ -1004,8 +980,9 @@ _unipercept_lock = threading.RLock()
 
 def get_unipercept_adapter() -> UniPerceptAdapter:
     global _unipercept_adapter_instance
-    if _unipercept_adapter_instance is None:
-        with _unipercept_lock:
-            if _unipercept_adapter_instance is None:
-                _unipercept_adapter_instance = UniPerceptAdapter()
+    if _unipercept_adapter_instance is not None:
+        return _unipercept_adapter_instance
+    with _unipercept_lock:
+        if _unipercept_adapter_instance is None:
+            _unipercept_adapter_instance = UniPerceptAdapter()
     return _unipercept_adapter_instance

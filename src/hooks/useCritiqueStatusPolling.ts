@@ -65,100 +65,128 @@ export interface CritiqueStatusPoller {
   notifyRequestSettled: () => void;
 }
 
+interface PollerRuntimeState {
+  isStopped: boolean;
+  inFlight: boolean;
+  hasSeenNonTerminal: boolean;
+  onTerminalCalled: boolean;
+  repollRequested: boolean;
+  timerId: ReturnType<typeof setTimeout> | null;
+  activeAbortController: AbortController | null;
+}
+
+function createInitialPollerState(): PollerRuntimeState {
+  return {
+    isStopped: false,
+    inFlight: false,
+    hasSeenNonTerminal: false,
+    onTerminalCalled: false,
+    repollRequested: false,
+    timerId: null,
+    activeAbortController: null,
+  };
+}
+
+function evaluatePolledStatus(
+  state: PollerRuntimeState,
+  fetchedStatus: CritiqueStatus,
+  wasInFlightAtDispatch: boolean,
+  config: CritiqueStatusPollerConfig,
+): void {
+  const terminal = isTerminalCritiqueStatus(fetchedStatus);
+  const inFlightAtCheck = Boolean(config.isRequestInFlight?.());
+  if (!terminal && fetchedStatus.status !== 'idle') {
+    state.hasSeenNonTerminal = true;
+  }
+  if (terminal && !state.hasSeenNonTerminal && (wasInFlightAtDispatch || inFlightAtCheck)) {
+    if (!inFlightAtCheck) {
+      state.repollRequested = true;
+    }
+    return;
+  }
+  config.onStatus(fetchedStatus);
+  if (!terminal) return;
+  state.isStopped = true;
+  if (!state.onTerminalCalled) {
+    state.onTerminalCalled = true;
+    config.onTerminal?.(fetchedStatus);
+  }
+}
+
+function bindPollerWakeListeners(poller: CritiqueStatusPoller): () => void {
+  const handleWake = () => {
+    if (document.visibilityState === 'hidden') return;
+    poller.wake();
+  };
+  window.addEventListener('focus', handleWake);
+  window.addEventListener('online', handleWake);
+  document.addEventListener('visibilitychange', handleWake);
+  return () => {
+    window.removeEventListener('focus', handleWake);
+    window.removeEventListener('online', handleWake);
+    document.removeEventListener('visibilitychange', handleWake);
+  };
+}
+
 /**
  * Pure polling state machine that ignores pre-POST stale terminal statuses while the
  * request is in flight and enforces a causal barrier against delayed pre-settlement polls.
  */
 export function createCritiqueStatusPoller(config: CritiqueStatusPollerConfig): CritiqueStatusPoller {
-  const { photoId, intervalMs, fetchStatus, isRequestInFlight, onStatus, onTerminal } = config;
-  let isStopped = false;
-  let inFlight = false;
-  let hasSeenNonTerminal = false;
-  let onTerminalCalled = false;
-  let repollRequested = false;
-  let timerId: ReturnType<typeof setTimeout> | null = null;
-  let activeAbortController: AbortController | null = null;
-
+  const state = createInitialPollerState();
   const clearScheduledTimer = () => {
-    if (timerId !== null) {
-      clearTimeout(timerId);
-      timerId = null;
+    if (state.timerId !== null) {
+      clearTimeout(state.timerId);
+      state.timerId = null;
     }
   };
-
   const scheduleNextPoll = (delayMs: number) => {
-    if (isStopped) return;
+    if (state.isStopped) return;
     clearScheduledTimer();
-    timerId = setTimeout(pollStatus, delayMs);
+    state.timerId = setTimeout(pollStatus, delayMs);
   };
-
-  const handleFetchedStatus = (fetchedStatus: CritiqueStatus, wasInFlightAtDispatch: boolean) => {
-    const terminal = isTerminalCritiqueStatus(fetchedStatus);
-    const inFlightAtCheck = Boolean(isRequestInFlight?.());
-    if (!terminal && fetchedStatus.status !== 'idle') {
-      hasSeenNonTerminal = true;
-    }
-    if (terminal && !hasSeenNonTerminal && (wasInFlightAtDispatch || inFlightAtCheck)) {
-      if (!inFlightAtCheck) {
-        repollRequested = true;
-      }
-      return;
-    }
-    onStatus(fetchedStatus);
-    if (terminal) {
-      isStopped = true;
-      if (!onTerminalCalled) {
-        onTerminalCalled = true;
-        onTerminal?.(fetchedStatus);
-      }
-    }
-  };
-
   const pollStatus = async () => {
-    if (isStopped || inFlight) return;
+    if (state.isStopped || state.inFlight) return;
     clearScheduledTimer();
-    inFlight = true;
-    repollRequested = false;
-    const wasInFlightAtDispatch = Boolean(isRequestInFlight?.());
-    activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-
+    state.inFlight = true;
+    state.repollRequested = false;
+    const wasInFlightAtDispatch = Boolean(config.isRequestInFlight?.());
+    state.activeAbortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
     try {
-      const fetchedStatus = await fetchStatus(photoId, activeAbortController?.signal);
-      if (!isStopped && fetchedStatus) {
-        handleFetchedStatus(fetchedStatus, wasInFlightAtDispatch);
+      const fetchedStatus = await config.fetchStatus(config.photoId, state.activeAbortController?.signal);
+      if (!state.isStopped && fetchedStatus) {
+        evaluatePolledStatus(state, fetchedStatus, wasInFlightAtDispatch, config);
       }
     } catch (error: unknown) {
-      if (!isStopped && !(error instanceof Error && error.name === 'AbortError')) {
+      if (!state.isStopped && !(error instanceof Error && error.name === 'AbortError')) {
         console.debug('[useCritiqueStatusPolling] Transient status poll error:', error);
       }
     } finally {
-      activeAbortController = null;
-      inFlight = false;
-      if (!isStopped) {
-        scheduleNextPoll(repollRequested ? 0 : intervalMs);
+      state.activeAbortController = null;
+      state.inFlight = false;
+      if (!state.isStopped) {
+        scheduleNextPoll(state.repollRequested ? 0 : config.intervalMs);
       }
     }
   };
 
   return {
-    start: () => {
-      void pollStatus();
-    },
+    start: () => { void pollStatus(); },
     stop: () => {
-      isStopped = true;
+      state.isStopped = true;
       clearScheduledTimer();
-      activeAbortController?.abort();
-      activeAbortController = null;
+      state.activeAbortController?.abort();
+      state.activeAbortController = null;
     },
     wake: () => {
-      if (isStopped) return;
+      if (state.isStopped) return;
       clearScheduledTimer();
       void pollStatus();
     },
     notifyRequestSettled: () => {
-      if (isStopped || hasSeenNonTerminal) return;
-      if (inFlight) {
-        repollRequested = true;
+      if (state.isStopped || state.hasSeenNonTerminal) return;
+      if (state.inFlight) {
+        state.repollRequested = true;
         return;
       }
       clearScheduledTimer();
@@ -183,10 +211,7 @@ export function useCritiqueStatusPolling(
 
   const onTerminalRef = useRef(options?.onTerminal);
   const isRequestInFlightRef = useRef(isRequestInFlight);
-  const prevInFlightRef = useRef<{ key: string; inFlight: boolean }>({
-    key: activeKey,
-    inFlight: isRequestInFlight,
-  });
+  const prevInFlightRef = useRef<{ key: string; inFlight: boolean }>({ key: activeKey, inFlight: isRequestInFlight });
   const pollerRef = useRef<CritiqueStatusPoller | null>(null);
   const pollerKeyRef = useRef<string | null>(null);
   const [statusEntry, setStatusEntry] = useState<{ key: string; data: CritiqueStatus } | null>(null);
@@ -201,30 +226,18 @@ export function useCritiqueStatusPolling(
     const prevInFlight = prevInFlightRef.current;
     prevInFlightRef.current = { key: activeKey, inFlight: isRequestInFlight };
     isRequestInFlightRef.current = isRequestInFlight;
-    if (
-      prevInFlight.inFlight &&
-      !isRequestInFlight &&
-      prevInFlight.key === activeKey &&
-      pollerKeyRef.current === activeKey
-    ) {
+    if (prevInFlight.inFlight && !isRequestInFlight && prevInFlight.key === activeKey && pollerKeyRef.current === activeKey) {
       pollerRef.current?.notifyRequestSettled();
     }
   }, [isRequestInFlight, activeKey]);
 
   useEffect(() => {
-    if (!enabled || !photoId) {
+    if (!enabled || !photoId || isCachedTerminal) {
       pollerRef.current = null;
       pollerKeyRef.current = null;
-      setStatusEntry(null);
+      if (!enabled || !photoId) setStatusEntry(null);
       return;
     }
-
-    if (isCachedTerminal) {
-      pollerRef.current = null;
-      pollerKeyRef.current = null;
-      return;
-    }
-
     let isMounted = true;
     const poller = createCritiqueStatusPoller({
       photoId,
@@ -232,30 +245,18 @@ export function useCritiqueStatusPolling(
       fetchStatus: (targetId, signal) => api.getCritiqueStatus(targetId, signal),
       isRequestInFlight: () => isRequestInFlightRef.current,
       onStatus: (fetchedStatus) => {
-        if (isMounted) {
-          setCachedRunStatus(photoId, runKey, fetchedStatus);
-          setStatusEntry({ key: activeKey, data: fetchedStatus });
-        }
+        if (!isMounted) return;
+        setCachedRunStatus(photoId, runKey, fetchedStatus);
+        setStatusEntry({ key: activeKey, data: fetchedStatus });
       },
       onTerminal: (terminalStatus) => {
-        if (isMounted) {
-          onTerminalRef.current?.(terminalStatus);
-        }
+        if (isMounted) onTerminalRef.current?.(terminalStatus);
       },
     });
     pollerRef.current = poller;
     pollerKeyRef.current = activeKey;
-
-    const handleWake = () => {
-      if (document.visibilityState === 'hidden') return;
-      poller.wake();
-    };
-
     poller.start();
-    window.addEventListener('focus', handleWake);
-    window.addEventListener('online', handleWake);
-    document.addEventListener('visibilitychange', handleWake);
-
+    const unbindListeners = bindPollerWakeListeners(poller);
     return () => {
       isMounted = false;
       poller.stop();
@@ -263,9 +264,7 @@ export function useCritiqueStatusPolling(
         pollerRef.current = null;
         pollerKeyRef.current = null;
       }
-      window.removeEventListener('focus', handleWake);
-      window.removeEventListener('online', handleWake);
-      document.removeEventListener('visibilitychange', handleWake);
+      unbindListeners();
     };
   }, [photoId, enabled, intervalMs, activeKey, runKey, isCachedTerminal]);
 

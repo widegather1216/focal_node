@@ -265,6 +265,7 @@ def _finalize_stream_telemetry(
     state: _GemmaStreamState,
     generated_tokens: int,
     record_ema: bool,
+    output_text: str,
 ) -> None:
     if not photo_id:
         return
@@ -273,7 +274,7 @@ def _finalize_stream_telemetry(
 
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
     _emit_gemma_stream_status(photo_id, run_id, step, total_steps, "generating", state)
-    if record_ema and generated_tokens > 0:
+    if record_ema and generated_tokens > 0 and output_text.strip():
         telemetry_ema_store.record_token_count(EMA_KEY_GEMMA_OUTPUT, generated_tokens)
 
 
@@ -311,21 +312,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         self.last_used_time = time.time()
         self._start_keep_alive_timer_locked()
 
-    def _abort_if_cancelled_after_load_locked(
-        self, photo_id: Optional[str], run_id: Optional[int] = None
+    def _emit_cold_loading_if_needed(
+        self, photo_id: Optional[str], run_id: Optional[int], step: int, progress: int
     ) -> None:
-        """Unloads or defers unload and raises if photo_id was cancelled while loading."""
-        if not photo_id:
-            return
-        from services.critique_status import critique_status_manager
-
-        if not critique_status_manager.is_cancelled(photo_id, run_id=run_id):
-            return
-        if self.active_requests == 0:
-            self._unload_model_locked()
-        else:
-            self.pending_unload = True
-        critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        if photo_id and (self.model is None or self.processor is None):
+            _emit_gemma_loading_status(photo_id, run_id, step, progress)
 
     def _acquire_model_request(
         self,
@@ -335,42 +326,18 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         loading_progress: int = 50,
     ) -> None:
         """Acquires GPU_LOCK -> self.lock after unloading idle peer and checking cancellation."""
-        from services.critique_status import critique_status_manager
-
-        self._wait_for_peer_handoff(photo_id=photo_id, run_id=run_id)
-        with acquire_gpu_excluding_peer(_get_loaded_unipercept_peer, photo_id=photo_id, run_id=run_id):
-            with self.lock:
-                if photo_id:
-                    critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-                if (self.model is None or self.processor is None) and photo_id:
-                    _emit_gemma_loading_status(photo_id, run_id, loading_step, loading_progress)
-                self._load_model_locked()
-                self._abort_if_cancelled_after_load_locked(photo_id, run_id=run_id)
-                if self.active_requests == 0:
-                    self.pending_unload = False
-                self.last_used_time = time.time()
-                self.active_requests += 1
-                self._adjust_thread_request_depth(1)
+        self._acquire_with_peer_exclusion(
+            _get_loaded_unipercept_peer,
+            photo_id=photo_id,
+            run_id=run_id,
+            on_before_load=lambda: self._emit_cold_loading_if_needed(
+                photo_id, run_id, loading_step, loading_progress
+            ),
+        )
 
     def _release_model_request(self, photo_id: Optional[str] = None, run_id: Optional[int] = None) -> None:
         """Decrements active_requests and unloads model if cancelled or unload was deferred."""
-        should_unload = False
-        with self.lock:
-            self.last_used_time = time.time()
-            self.active_requests = max(0, self.active_requests - 1)
-            self._adjust_thread_request_depth(-1)
-            is_cancelled = False
-            if photo_id:
-                from services.critique_status import critique_status_manager
-
-                is_cancelled = critique_status_manager.is_cancelled(photo_id, run_id=run_id)
-            if self.active_requests > 0 and is_cancelled:
-                self.pending_unload = True
-            should_unload = self.active_requests == 0 and (self.pending_unload or is_cancelled)
-            if self.active_requests == 0:
-                self._notify_state_changed_locked()
-        if should_unload:
-            self.unload_model()
+        self._release_request_slot(photo_id, run_id=run_id)
 
     def _ensure_model_ready_for_generation(
         self,
@@ -385,11 +352,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         with self.lock:
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-            if self.model is None or self.processor is None:
-                if photo_id:
-                    _emit_gemma_loading_status(photo_id, run_id, loading_step, loading_progress)
-                self._load_model_locked()
-                self._abort_if_cancelled_after_load_locked(photo_id, run_id=run_id)
+            if self.model is not None and self.processor is not None:
+                return
+            self._emit_cold_loading_if_needed(photo_id, run_id, loading_step, loading_progress)
+            self._load_model_locked()
+            self._abort_if_cancelled_after_load_locked(photo_id, run_id=run_id)
 
     def _build_vlm_gen_kwargs(
         self, messages: list, image_input: Any = None, max_tokens: Optional[int] = None
@@ -424,6 +391,39 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             generation_result = generate(self.model, self.processor, **gen_kwargs)
             return generation_result.text if hasattr(generation_result, "text") else str(generation_result)
 
+    def _handle_stream_chunk(
+        self,
+        chunk: Any,
+        state: _GemmaStreamState,
+        photo_id: Optional[str],
+        run_id: Optional[int],
+        step: int,
+        total_steps: int,
+    ) -> None:
+        if getattr(chunk, "is_draft", False):
+            return
+        was_first_token, did_advance = _apply_stream_chunk(state, chunk)
+        if photo_id and state.throttler.should_emit(force=was_first_token or did_advance):
+            _emit_gemma_stream_status(photo_id, run_id, step, total_steps, "generating", state)
+
+    def _iterate_mlx_stream_chunks(
+        self,
+        stream_iter: Any,
+        state: _GemmaStreamState,
+        photo_id: Optional[str],
+        run_id: Optional[int],
+        step: int,
+        total_steps: int,
+    ) -> tuple[str, int]:
+        from services.critique_status import critique_status_manager
+
+        for chunk in stream_iter:
+            if photo_id and critique_status_manager.is_cancelled(photo_id, run_id=run_id):
+                _close_stream_safely(stream_iter)
+                critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+            self._handle_stream_chunk(chunk, state, photo_id, run_id, step, total_steps)
+        return "".join(state.chunks), state.generated_tokens
+
     def _consume_mlx_stream(
         self,
         gen_kwargs: dict[str, Any],
@@ -434,53 +434,48 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         total_steps: int,
     ) -> tuple[str, int]:
         from mlx_vlm import stream_generate
-        from services.critique_status import critique_status_manager
 
         stream_iter = stream_generate(self.model, self.processor, **gen_kwargs)
-        stream_closed = False
         try:
-            for chunk in stream_iter:
-                if photo_id and critique_status_manager.is_cancelled(photo_id, run_id=run_id):
-                    _close_stream_safely(stream_iter)
-                    stream_closed = True
-                    critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-                if getattr(chunk, "is_draft", False):
-                    continue
-                was_first_token, did_advance = _apply_stream_chunk(state, chunk)
-                if photo_id and state.throttler.should_emit(force=was_first_token or did_advance):
-                    _emit_gemma_stream_status(photo_id, run_id, step, total_steps, "generating", state)
-            return "".join(state.chunks), state.generated_tokens
+            return self._iterate_mlx_stream_chunks(
+                stream_iter, state, photo_id, run_id, step, total_steps
+            )
         finally:
-            if not stream_closed:
-                _close_stream_safely(stream_iter)
+            _close_stream_safely(stream_iter)
 
-    def _run_mlx_vlm_stream_generation(
+    def _prepare_stream_execution_locked(
         self,
         messages: list,
-        image_input: Any = None,
-        max_tokens: Optional[int] = None,
-        clear_cache_before: bool = False,
-        photo_id: Optional[str] = None,
-        run_id: Optional[int] = None,
-        step: int = 3,
-        total_steps: int = 4,
-        use_section_milestones: bool = False,
-        record_ema: bool = False,
-        progress_start: int = 55,
-        progress_cap: int = 96,
+        image_input: Any,
+        max_tokens: Optional[int],
+        clear_cache_before: bool,
+        photo_id: Optional[str],
+        run_id: Optional[int],
+        step: int,
+        progress_start: int,
+    ) -> dict[str, Any]:
+        loading_progress = 50 if progress_start <= 55 else progress_start
+        self._ensure_model_ready_for_generation(
+            photo_id, run_id=run_id, loading_step=step, loading_progress=loading_progress
+        )
+        if clear_cache_before:
+            clear_mlx_cache()
+            gc.collect()
+        return self._build_vlm_gen_kwargs(messages, image_input=image_input, max_tokens=max_tokens)
+
+    def _run_mlx_vlm_stream_generation(
+        self, messages: list, image_input: Any = None, max_tokens: Optional[int] = None,
+        clear_cache_before: bool = False, photo_id: Optional[str] = None, run_id: Optional[int] = None,
+        step: int = 3, total_steps: int = 4, use_section_milestones: bool = False,
+        record_ema: bool = False, progress_start: int = 55, progress_cap: int = 96,
         initial_message: str = "비평 작성 준비 중",
     ) -> str:
         from services.critique_status import critique_status_manager
 
-        loading_progress = 50 if progress_start <= 55 else progress_start
         with acquire_gpu_excluding_peer(_get_loaded_unipercept_peer, photo_id=photo_id, run_id=run_id):
-            self._ensure_model_ready_for_generation(
-                photo_id, run_id=run_id, loading_step=step, loading_progress=loading_progress
+            gen_kwargs = self._prepare_stream_execution_locked(
+                messages, image_input, max_tokens, clear_cache_before, photo_id, run_id, step, progress_start
             )
-            if clear_cache_before:
-                clear_mlx_cache()
-                gc.collect()
-            gen_kwargs = self._build_vlm_gen_kwargs(messages, image_input=image_input, max_tokens=max_tokens)
             state = _build_stream_state(progress_start, progress_cap, initial_message, use_section_milestones)
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=run_id)
@@ -488,7 +483,9 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             output_text, generated_tokens = self._consume_mlx_stream(
                 gen_kwargs, state, photo_id, run_id, step, total_steps
             )
-            _finalize_stream_telemetry(photo_id, run_id, step, total_steps, state, generated_tokens, record_ema)
+            _finalize_stream_telemetry(
+                photo_id, run_id, step, total_steps, state, generated_tokens, record_ema, output_text
+            )
             return output_text
 
     def generate_caption_and_tags(self, image_path: str, metadata: dict = None, siglip_hints: list[str] = None) -> dict:
@@ -517,6 +514,40 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             self._release_model_request()
         return parse_gemma_json_output(raw_output)
 
+    @staticmethod
+    def _build_deep_critique_messages(metadata: Optional[dict]) -> list:
+        from services.ai_parser import GEMMA_CRITIQUE_SYSTEM_PROMPT, format_exif_text
+
+        prompt_text = f"{format_exif_text(metadata)}이 사진을 전문가의 시각에서 비평해주십시오."
+        return [
+            {"role": "system", "content": GEMMA_CRITIQUE_SYSTEM_PROMPT},
+            {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": prompt_text}]},
+        ]
+
+    def _execute_deep_critique_generation(
+        self, messages: list, image_input: Any, photo_id: Optional[str], run_id: Optional[int]
+    ) -> str:
+        from services.critique_status import CritiqueCancelledException, critique_status_manager
+
+        try:
+            if photo_id:
+                critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+            raw_output = self._run_mlx_vlm_stream_generation(
+                messages, image_input=image_input, photo_id=photo_id, run_id=run_id,
+                step=3, total_steps=4, use_section_milestones=True, record_ema=True,
+                progress_start=55, progress_cap=84, initial_message="비평 작성 준비 중",
+            )
+            cleaned_output = (raw_output or "").strip()
+            if not cleaned_output:
+                raise RuntimeError("Gemma deep critique returned empty output.")
+            return cleaned_output
+        except CritiqueCancelledException:
+            raise
+        except RuntimeError as err:
+            print(f"[GemmaAdapter] MLX OOM or RuntimeError during deep critique: {err}. Recovering...", flush=True)
+            _clear_mlx_cache_locked()
+            raise
+
     def generate_deep_critique(
         self,
         image_path: str,
@@ -524,46 +555,21 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         photo_id: str = None,
         run_id: Optional[int] = None,
     ) -> str:
-        from services.ai_parser import GEMMA_CRITIQUE_SYSTEM_PROMPT, format_exif_text
-        from services.critique_status import CritiqueCancelledException, critique_status_manager
+        from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
-        messages = [
-            {"role": "system", "content": GEMMA_CRITIQUE_SYSTEM_PROMPT},
-            {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": f"{format_exif_text(metadata)}이 사진을 전문가의 시각에서 비평해주십시오."}]},
-        ]
+        messages = self._build_deep_critique_messages(metadata)
         image_input = _resolve_image_input(image_path)
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
 
         self._acquire_model_request(photo_id, run_id=effective_run_id, loading_step=3, loading_progress=50)
         try:
-            if photo_id:
-                critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
-            raw_output = self._run_mlx_vlm_stream_generation(
-                messages,
-                image_input=image_input,
-                photo_id=photo_id,
-                run_id=effective_run_id,
-                step=3,
-                total_steps=4,
-                use_section_milestones=True,
-                record_ema=True,
-                progress_start=55,
-                progress_cap=84,
-                initial_message="비평 작성 준비 중",
-            )
-        except CritiqueCancelledException:
-            raise
-        except RuntimeError as err:
-            print(f"[GemmaAdapter] MLX OOM or RuntimeError during deep critique: {err}. Recovering...", flush=True)
-            _clear_mlx_cache_locked()
-            raise
+            return self._execute_deep_critique_generation(messages, image_input, photo_id, effective_run_id)
         finally:
             self._release_model_request(photo_id, run_id=effective_run_id)
-        return raw_output.strip()
 
     @staticmethod
     def _build_perceptual_critique_messages(
@@ -583,15 +589,20 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             {"role": "user", "content": [{"type": "image"}, {"type": "text", "text": user_prompt}]},
         ]
 
-    def _execute_perceptual_critique_generation(
-        self,
-        messages: list,
-        image_path: Any,
-        scores_dict: Optional[dict],
-        photo_id: Optional[str],
-        run_id: Optional[int] = None,
-    ) -> str:
+    @staticmethod
+    def _format_perceptual_output(output: str, scores_dict: Optional[dict]) -> str:
         from services.ai_parser import format_score_info_text
+
+        if not output:
+            raise RuntimeError("Gemma perceptual critique returned empty output.")
+        if scores_dict and "앙상블 비평 스코어보드" not in output:
+            return f"{format_score_info_text(scores_dict)}{output}"
+        return output
+
+    def _execute_perceptual_critique_generation(
+        self, messages: list, image_path: Any, scores_dict: Optional[dict],
+        photo_id: Optional[str], run_id: Optional[int] = None,
+    ) -> str:
         from services.critique_status import CritiqueCancelledException, critique_status_manager
 
         image_input = _resolve_image_input(image_path)
@@ -599,25 +610,12 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         try:
             output = self._run_mlx_vlm_stream_generation(
-                messages,
-                image_input=image_input,
-                max_tokens=3072,
-                clear_cache_before=True,
-                photo_id=photo_id,
-                run_id=run_id,
-                step=3,
-                total_steps=4,
-                use_section_milestones=True,
-                record_ema=True,
-                progress_start=55,
-                progress_cap=96,
-                initial_message="비평 작성 준비 중",
+                messages, image_input=image_input, max_tokens=3072, clear_cache_before=True,
+                photo_id=photo_id, run_id=run_id, step=3, total_steps=4,
+                use_section_milestones=True, record_ema=True,
+                progress_start=55, progress_cap=96, initial_message="비평 작성 준비 중",
             ).strip()
-            if not output:
-                raise RuntimeError("Gemma perceptual critique returned empty output.")
-            if scores_dict and "앙상블 비평 스코어보드" not in output:
-                return f"{format_score_info_text(scores_dict)}{output}"
-            return output
+            return self._format_perceptual_output(output, scores_dict)
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
@@ -629,16 +627,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
 
     def generate_perceptual_critique(
-        self,
-        image_path: Any,
-        perceptual_anchor: str,
-        scores_dict: Optional[dict] = None,
-        metadata: Optional[dict] = None,
-        photo_id: Optional[str] = None,
-        run_id: Optional[int] = None,
+        self, image_path: Any, perceptual_anchor: str, scores_dict: Optional[dict] = None,
+        metadata: Optional[dict] = None, photo_id: Optional[str] = None, run_id: Optional[int] = None,
     ) -> str:
         """Generates Korean deep critique grounded in UniPercept perceptual anchor + EXIF."""
-        from services.critique_status import CritiqueCancelledException, critique_status_manager
+        from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
         if photo_id:
@@ -647,21 +640,16 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
         messages = self._build_perceptual_critique_messages(metadata, scores_dict, perceptual_anchor)
-
         self._acquire_model_request(photo_id, run_id=effective_run_id, loading_step=3, loading_progress=50)
         try:
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
-
             started_at = time.time()
             output = self._execute_perceptual_critique_generation(
                 messages, image_input, scores_dict, photo_id, run_id=effective_run_id
             )
-            elapsed = time.time() - started_at
-            print(f"[GemmaAdapter] ✅ Direct perceptual critique generated ({len(output)} chars, {elapsed:.2f}s)", flush=True)
+            print(f"[GemmaAdapter] ✅ Direct perceptual critique generated ({len(output)} chars, {time.time() - started_at:.2f}s)", flush=True)
             return output
-        except CritiqueCancelledException:
-            raise
         finally:
             self._release_model_request(photo_id, run_id=effective_run_id)
 
@@ -722,6 +710,24 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
                 return f"{header_candidate.strip()}\n\n{output}"
         return output
 
+    def _run_document_structuring_stream(
+        self, messages: list, photo_id: Optional[str], run_id: Optional[int]
+    ) -> str:
+        return self._run_mlx_vlm_stream_generation(
+            messages,
+            max_tokens=2048,
+            clear_cache_before=True,
+            photo_id=photo_id,
+            run_id=run_id,
+            step=3,
+            total_steps=4,
+            use_section_milestones=False,
+            record_ema=False,
+            progress_start=85,
+            progress_cap=96,
+            initial_message="리포트 문서 양식 다듬는 중...",
+        ).strip()
+
     def _execute_document_structuring_generation(
         self,
         messages: list,
@@ -733,20 +739,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         from services.critique_status import CritiqueCancelledException
 
         try:
-            output = self._run_mlx_vlm_stream_generation(
-                messages,
-                max_tokens=2048,
-                clear_cache_before=True,
-                photo_id=photo_id,
-                run_id=run_id,
-                step=3,
-                total_steps=4,
-                use_section_milestones=False,
-                record_ema=False,
-                progress_start=85,
-                progress_cap=96,
-                initial_message="리포트 문서 양식 다듬는 중...",
-            ).strip()
+            output = self._run_document_structuring_stream(messages, photo_id, run_id)
             if not output or len(output) <= 30:
                 return critique_draft
             elapsed = time.time() - started_at
@@ -770,7 +763,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         run_id: Optional[int] = None,
     ) -> str:
         """Restructures and polishes draft critique into official magazine report format."""
-        from services.critique_status import CritiqueCancelledException, critique_status_manager
+        from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
         if photo_id:
@@ -783,13 +776,9 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         try:
             if photo_id:
                 critique_status_manager.check_cancelled(photo_id, run_id=effective_run_id)
-
             print("[GemmaAdapter] ⏱️ [Gemma Document Polish] 비평 문서 구조화 및 양식 정돈 시작...", flush=True)
-            started_at = time.time()
             return self._execute_document_structuring_generation(
-                messages, critique_draft, started_at, photo_id, run_id=effective_run_id
+                messages, critique_draft, time.time(), photo_id, run_id=effective_run_id
             )
-        except CritiqueCancelledException:
-            raise
         finally:
             self._release_model_request(photo_id, run_id=effective_run_id)

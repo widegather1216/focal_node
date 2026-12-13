@@ -19,6 +19,7 @@ import {
   parseMarkdownToBlocks,
   ParsedScores
 } from '../critique/CritiqueContentRenderer';
+import { resolveCritiqueScores } from '../../utils/critiqueScoreHelpers.ts';
 import { ScoreHudStrip } from '../critique/ScoreHudStrip';
 import { useAppStore } from '../../store/useAppStore';
 
@@ -38,27 +39,27 @@ interface PhotoCritiqueViewProps {
   critiqueEn?: string | null;
 }
 
+interface ParsedCritiqueOverview {
+  scores: ParsedScores | null;
+  summary: string | null;
+  sectionCount: number;
+  remainingText: string;
+  hasFallbackBody: boolean;
+}
+
 function parseCritiqueOverview(
   critique: string | null,
   overallScore?: number | null,
   iaaScore?: number | null,
   iqaScore?: number | null,
   istaScore?: number | null
-) {
+): ParsedCritiqueOverview | null {
   if (!critique) return null;
   const { scores: extractedScores, remainingText } = extractScoreboard(critique);
-  const hasNormalized =
-    overallScore != null || iaaScore != null || iqaScore != null || istaScore != null;
-
-  const scores: ParsedScores | null = hasNormalized
-    ? {
-        overall: overallScore != null ? Math.round(overallScore) : null,
-        iaa: iaaScore != null ? Math.round(iaaScore) : null,
-        iqa: iqaScore != null ? Math.round(iqaScore) : null,
-        ista: istaScore != null ? Math.round(istaScore) : null,
-      }
-    : extractedScores;
-
+  const scores = resolveCritiqueScores(
+    { overallScore, iaaScore, iqaScore, istaScore },
+    extractedScores,
+  );
   const blocks = parseMarkdownToBlocks(remainingText);
   const summaryBlock = blocks.find((block) => block.type === 'executive_summary');
   const summary = summaryBlock && 'summary' in summaryBlock ? summaryBlock.summary : null;
@@ -69,6 +70,207 @@ function parseCritiqueOverview(
     blocks.some((block) => block.type !== 'executive_summary');
   return { scores, summary, sectionCount, remainingText, hasFallbackBody };
 }
+
+interface CritiqueHeaderActionsProps {
+  loadingCritique: boolean;
+  hasCritique: boolean;
+  onRequestCritique: () => void;
+  onCancelCritique?: () => void;
+  onDeleteCritique?: () => void;
+}
+
+const CritiqueHeaderActions: React.FC<CritiqueHeaderActionsProps> = ({
+  loadingCritique,
+  hasCritique,
+  onRequestCritique,
+  onCancelCritique,
+  onDeleteCritique,
+}) => {
+  if (loadingCritique) {
+    return onCancelCritique ? (
+      <button onClick={onCancelCritique} style={styles.cancelBtn} title="진행 중인 비평 생성을 안전하게 중단합니다">
+        <Square size={10} fill="#ef4444" />
+        중단
+      </button>
+    ) : null;
+  }
+  if (!hasCritique) {
+    return (
+      <button onClick={onRequestCritique} style={styles.generateBtn}>
+        <RefreshCw size={11} />
+        <span>AI 비평 생성</span>
+      </button>
+    );
+  }
+  return (
+    <>
+      <button
+        onClick={onRequestCritique}
+        style={styles.reanalyzeBtn}
+        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-focal)')}
+        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+        title="AI 비평 다시 분석"
+      >
+        <RefreshCw size={11} />
+        <span>다시 분석</span>
+      </button>
+      {onDeleteCritique && (
+        <button
+          onClick={() => { if (confirm('저장된 비평을 삭제하시겠습니까?')) onDeleteCritique(); }}
+          style={styles.deleteBtn}
+          onMouseEnter={(e) => (e.currentTarget.style.color = '#ef4444')}
+          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+          title="비평 삭제"
+        >
+          <Trash2 size={12} />
+        </button>
+      )}
+    </>
+  );
+};
+
+const CritiqueDocumentActionBtn: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  <button
+    onClick={onClick}
+    style={styles.openDocumentBtn}
+    onMouseEnter={(e) => {
+      e.currentTarget.style.background = 'rgba(225, 29, 72, 0.14)';
+      e.currentTarget.style.borderColor = 'var(--accent-focal)';
+    }}
+    onMouseLeave={(e) => {
+      e.currentTarget.style.background = 'rgba(225, 29, 72, 0.08)';
+      e.currentTarget.style.borderColor = 'rgba(225, 29, 72, 0.25)';
+    }}
+    title="문서 뷰어로 전체 비평 보기"
+  >
+    <div style={styles.openDocLabel}>
+      <FileText size={14} color="var(--accent-focal)" />
+      <span style={{ fontSize: '12px', fontWeight: 600 }}>전체 비평 읽기</span>
+    </div>
+    <ArrowUpRight size={14} color="var(--accent-focal-hover)" />
+  </button>
+);
+
+interface CritiqueAccordionSectionProps {
+  critique: string;
+  sectionCount: number;
+  isExpanded: boolean;
+  onToggle: () => void;
+  overallScore?: number | null;
+  iaaScore?: number | null;
+  iqaScore?: number | null;
+  istaScore?: number | null;
+  critiqueEn?: string | null;
+}
+
+const CritiqueAccordionSection: React.FC<CritiqueAccordionSectionProps> = ({
+  critique,
+  sectionCount,
+  isExpanded,
+  onToggle,
+  overallScore,
+  iaaScore,
+  iqaScore,
+  istaScore,
+  critiqueEn,
+}) => (
+  <div style={styles.accordionWrapper}>
+    <button
+      onClick={onToggle}
+      style={styles.accordionBtn}
+      onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
+      onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+    >
+      <span style={styles.accordionBtnLeft}>
+        {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        <span>{isExpanded ? '세부 분석 내용 접기' : '세부 분석 내용 펼쳐보기'}</span>
+      </span>
+      <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+        {sectionCount}개 항목
+      </span>
+    </button>
+    {isExpanded && (
+      <div style={styles.expandedSections}>
+        <CritiqueContentRenderer
+          content={critique}
+          mode="compact"
+          hideScoreboard
+          hideExecutiveSummary
+          overallScore={overallScore}
+          iaaScore={iaaScore}
+          iqaScore={iqaScore}
+          istaScore={istaScore}
+          critiqueEn={critiqueEn}
+        />
+      </div>
+    )}
+  </div>
+);
+
+interface CritiqueOverviewBodyProps {
+  photoId?: string;
+  critique: string;
+  parsedCritique: ParsedCritiqueOverview | null;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+  onOpenDocument: (targetId: string) => void;
+  overallScore?: number | null;
+  iaaScore?: number | null;
+  iqaScore?: number | null;
+  istaScore?: number | null;
+  critiqueEn?: string | null;
+}
+
+const CritiqueOverviewBody: React.FC<CritiqueOverviewBodyProps> = ({
+  photoId,
+  critique,
+  parsedCritique,
+  isExpanded,
+  onToggleExpand,
+  onOpenDocument,
+  overallScore,
+  iaaScore,
+  iqaScore,
+  istaScore,
+  critiqueEn,
+}) => (
+  <div style={styles.contentColumn}>
+    {parsedCritique?.scores && <ScoreHudStrip scores={parsedCritique.scores} />}
+    {parsedCritique?.summary && (
+      <div style={styles.summaryWrapper}>
+        <p style={styles.summaryText}>"{parsedCritique.summary}"</p>
+      </div>
+    )}
+    <CritiqueDocumentActionBtn onClick={() => photoId && onOpenDocument(photoId)} />
+    {parsedCritique && parsedCritique.sectionCount > 0 ? (
+      <CritiqueAccordionSection
+        critique={critique}
+        sectionCount={parsedCritique.sectionCount}
+        isExpanded={isExpanded}
+        onToggle={onToggleExpand}
+        overallScore={overallScore}
+        iaaScore={iaaScore}
+        iqaScore={iqaScore}
+        istaScore={istaScore}
+        critiqueEn={critiqueEn}
+      />
+    ) : parsedCritique && (parsedCritique.hasFallbackBody || Boolean(critiqueEn)) ? (
+      <div style={{ marginTop: '4px' }}>
+        <CritiqueContentRenderer
+          content={critique}
+          mode="compact"
+          hideScoreboard={Boolean(parsedCritique.scores)}
+          hideExecutiveSummary={Boolean(parsedCritique.summary)}
+          overallScore={overallScore}
+          iaaScore={iaaScore}
+          iqaScore={iqaScore}
+          istaScore={istaScore}
+          critiqueEn={critiqueEn}
+        />
+      </div>
+    ) : null}
+  </div>
+);
 
 export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
   photoId,
@@ -117,142 +319,37 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
         <h4 style={styles.heading}>
           <Wand2 size={14} color="var(--accent-focal)" /> AI 사진 비평
         </h4>
-
         <div style={styles.actionGroup}>
-          {loadingCritique ? (
-            onCancelCritique && (
-              <button onClick={onCancelCritique} style={styles.cancelBtn} title="진행 중인 비평 생성을 안전하게 중단합니다">
-                <Square size={10} fill="#ef4444" />
-                중단
-              </button>
-            )
-          ) : critique ? (
-            <>
-              <button
-                onClick={onRequestCritique}
-                style={styles.reanalyzeBtn}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-focal)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-                title="AI 비평 다시 분석"
-              >
-                <RefreshCw size={11} />
-                <span>다시 분석</span>
-              </button>
-
-              {onDeleteCritique && (
-                <button
-                  onClick={() => {
-                    if (confirm('저장된 비평을 삭제하시겠습니까?')) {
-                      onDeleteCritique();
-                    }
-                  }}
-                  style={styles.deleteBtn}
-                  onMouseEnter={(e) => (e.currentTarget.style.color = '#ef4444')}
-                  onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-                  title="비평 삭제"
-                >
-                  <Trash2 size={12} />
-                </button>
-              )}
-            </>
-          ) : (
-            <button onClick={onRequestCritique} style={styles.generateBtn}>
-              <RefreshCw size={11} />
-              <span>AI 비평 생성</span>
-            </button>
-          )}
+          <CritiqueHeaderActions
+            loadingCritique={loadingCritique}
+            hasCritique={Boolean(critique)}
+            onRequestCritique={onRequestCritique}
+            onCancelCritique={onCancelCritique}
+            onDeleteCritique={onDeleteCritique}
+          />
         </div>
       </div>
-
       {loadingCritique && (
         <CritiqueProgressWidget status={status} photoId={photoId || ''} onCancel={onCancelCritique} />
       )}
-
       {!loadingCritique && critiqueError && (
         <CritiqueErrorBanner message={critiqueError} onDismiss={onDismissCritiqueError} />
       )}
-
       {!loadingCritique && critique && (
-        <div style={styles.contentColumn}>
-          {parsedCritique?.scores && <ScoreHudStrip scores={parsedCritique.scores} />}
-
-          {parsedCritique?.summary && (
-            <div style={styles.summaryWrapper}>
-              <p style={styles.summaryText}>"{parsedCritique.summary}"</p>
-            </div>
-          )}
-
-          <button
-            onClick={() => photoId && openCritiqueDocument(photoId)}
-            style={styles.openDocumentBtn}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'rgba(225, 29, 72, 0.14)';
-              e.currentTarget.style.borderColor = 'var(--accent-focal)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'rgba(225, 29, 72, 0.08)';
-              e.currentTarget.style.borderColor = 'rgba(225, 29, 72, 0.25)';
-            }}
-            title="문서 뷰어로 전체 비평 보기"
-          >
-            <div style={styles.openDocLabel}>
-              <FileText size={14} color="var(--accent-focal)" />
-              <span style={{ fontSize: '12px', fontWeight: 600 }}>전체 비평 읽기</span>
-            </div>
-            <ArrowUpRight size={14} color="var(--accent-focal-hover)" />
-          </button>
-
-          {parsedCritique && parsedCritique.sectionCount > 0 ? (
-            <div style={styles.accordionWrapper}>
-              <button
-                onClick={() => setIsExpanded((prev) => !prev)}
-                style={styles.accordionBtn}
-                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
-              >
-                <span style={styles.accordionBtnLeft}>
-                  {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-                  <span>{isExpanded ? '세부 분석 내용 접기' : '세부 분석 내용 펼쳐보기'}</span>
-                </span>
-                <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                  {parsedCritique.sectionCount}개 항목
-                </span>
-              </button>
-
-              {isExpanded && (
-                <div style={styles.expandedSections}>
-                  <CritiqueContentRenderer
-                    content={critique}
-                    mode="compact"
-                    hideScoreboard
-                    hideExecutiveSummary
-                    overallScore={overallScore}
-                    iaaScore={iaaScore}
-                    iqaScore={iqaScore}
-                    istaScore={istaScore}
-                    critiqueEn={critiqueEn}
-                  />
-                </div>
-              )}
-            </div>
-          ) : parsedCritique && (parsedCritique.hasFallbackBody || Boolean(critiqueEn)) ? (
-            <div style={{ marginTop: '4px' }}>
-              <CritiqueContentRenderer
-                content={critique}
-                mode="compact"
-                hideScoreboard={Boolean(parsedCritique.scores)}
-                hideExecutiveSummary={Boolean(parsedCritique.summary)}
-                overallScore={overallScore}
-                iaaScore={iaaScore}
-                iqaScore={iqaScore}
-                istaScore={istaScore}
-                critiqueEn={critiqueEn}
-              />
-            </div>
-          ) : null}
-        </div>
+        <CritiqueOverviewBody
+          photoId={photoId}
+          critique={critique}
+          parsedCritique={parsedCritique}
+          isExpanded={isExpanded}
+          onToggleExpand={() => setIsExpanded((prev) => !prev)}
+          onOpenDocument={openCritiqueDocument}
+          overallScore={overallScore}
+          iaaScore={iaaScore}
+          iqaScore={iqaScore}
+          istaScore={istaScore}
+          critiqueEn={critiqueEn}
+        />
       )}
-
       {!loadingCritique && !critique && (
         <p style={styles.emptyStateText}>
           'AI 비평 생성'을 누르면 VLM이 구도, 조명, 색감 및 개선점에 대한 전문가 수준의 피드백을 제공합니다.

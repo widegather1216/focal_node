@@ -9,6 +9,7 @@ import models
 import schemas
 from database import SessionLocal
 from services.ai_factory import get_gemma_adapter
+from services.ai_parser import format_score_info_text
 from services.base_model import GPU_LOCK, clear_mlx_cache, clear_mps_cache
 from services.critique_db_helpers import (
     PhotoNotFoundError,
@@ -77,18 +78,6 @@ def _unload_critique_models(force: bool = False) -> None:
 
 def _fetch_critiques_from_db(photo_ids: Optional[List[str]]) -> List[Dict[str, Any]]:
     return fetch_critiques_with_session(SessionLocal, photo_ids)
-
-
-def _build_scoreboard_header(scores_dict: dict) -> str:
-    if not scores_dict:
-        return ""
-    return (
-        f"[6-Way 앙상블 비평 스코어보드]\n"
-        f"- 최종 종합 평점: {scores_dict.get('overall')}점 / 100점\n"
-        f"- 미학 및 구도 (IAA): {scores_dict.get('iaa')}점\n"
-        f"- 화질 및 선명도 (IQA): {scores_dict.get('iqa')}점\n"
-        f"- 구조 및 질감 (ISTA): {scores_dict.get('ista')}점\n\n"
-    )
 
 
 def _run_full_ensemble_sync(
@@ -206,7 +195,13 @@ def _normalize_scores_dict(ensemble_output: dict[str, Any]) -> tuple[str, Option
 
 
 def _format_fallback_critique(raw_en: str, scores_dict: Optional[dict]) -> str:
-    return f"{_build_scoreboard_header(scores_dict)}{raw_en}" if scores_dict else raw_en
+    return f"{format_score_info_text(scores_dict)}{raw_en}" if scores_dict else raw_en
+
+
+def _prepend_scoreboard_if_needed(critique_text: str, scores_dict: Optional[dict]) -> str:
+    if scores_dict and "앙상블 비평 스코어보드" not in critique_text:
+        return f"{format_score_info_text(scores_dict)}{critique_text}"
+    return critique_text
 
 
 async def _run_gemma_perceptual_stage(
@@ -224,19 +219,12 @@ async def _run_gemma_perceptual_stage(
         critique_image = ensemble_output.get("pil_img") or file_path
         critique_text = await asyncio.to_thread(
             _generate_perceptual_critique_sync,
-            critique_image,
-            raw_en,
-            scores_dict,
-            meta_data,
-            photo_id,
-            run_id,
+            critique_image, raw_en, scores_dict, meta_data, photo_id, run_id,
         )
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         if not critique_text or not critique_text.strip():
             raise RuntimeError("Gemma perceptual critique returned empty output.")
-        if scores_dict and "앙상블 비평 스코어보드" not in critique_text:
-            critique_text = f"{_build_scoreboard_header(scores_dict)}{critique_text}"
-        return critique_text, scores_dict, raw_en
+        return _prepend_scoreboard_if_needed(critique_text, scores_dict), scores_dict, raw_en
     except CritiqueCancelledException:
         raise
     except Exception as gemma_err:
@@ -251,6 +239,7 @@ async def _execute_unipercept_critique_pipeline(
     meta_data: dict,
     photo_id: str,
     run_id: Optional[int] = None,
+    engine_outcome: Optional[Dict[str, str]] = None,
 ) -> tuple[str, Optional[dict], Optional[str]]:
     from services.critique_status import CritiqueCancelledException
 
@@ -260,10 +249,33 @@ async def _execute_unipercept_critique_pipeline(
         raise
     except Exception as uni_err:
         print(f"[ChatService] ⚠️ UniPercept ensemble failed ({uni_err}). Falling back to Gemma 4 direct critique...", flush=True)
+        if engine_outcome is not None:
+            engine_outcome["engine_used"] = "gemma4"
         return await _execute_gemma_critique_pipeline(file_path, meta_data, photo_id, run_id=run_id)
 
     print("[ChatService] UniPercept ensemble completed. Starting Gemma 4 direct perceptual critique...", flush=True)
     return await _run_gemma_perceptual_stage(file_path, meta_data, photo_id, ensemble_output, run_id=run_id)
+
+
+async def _polish_gemma_critique_draft(
+    critique_text: str,
+    meta_data: dict,
+    photo_id: str,
+    run_id: Optional[int],
+) -> str:
+    from services.critique_status import CritiqueCancelledException, critique_status_manager
+
+    try:
+        structured = await asyncio.to_thread(
+            _format_critique_sync, critique_text, meta_data, photo_id, run_id
+        )
+        critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        return structured
+    except CritiqueCancelledException:
+        raise
+    except Exception as fmt_err:
+        print(f"[ChatService] Document structuring fallback to draft: {fmt_err}", flush=True)
+        return critique_text
 
 
 async def _execute_gemma_critique_pipeline(
@@ -272,7 +284,7 @@ async def _execute_gemma_critique_pipeline(
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> tuple[str, Optional[dict], Optional[str]]:
-    from services.critique_status import CritiqueCancelledException, critique_status_manager
+    from services.critique_status import critique_status_manager
     from services.critique_telemetry import GEMMA_DISPLAY_NAME
 
     print("[ChatService] Starting Gemma 4 VLM direct critique generation...", flush=True)
@@ -286,17 +298,8 @@ async def _execute_gemma_critique_pipeline(
     critique_status_manager.update(
         photo_id, 3, 4, "리포트 문서 양식 다듬는 중...", 85, run_id=run_id, model_name=GEMMA_DISPLAY_NAME
     )
-    try:
-        structured = await asyncio.to_thread(
-            _format_critique_sync, critique_text, meta_data, photo_id, run_id
-        )
-        critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-        return structured, None, None
-    except CritiqueCancelledException:
-        raise
-    except Exception as fmt_err:
-        print(f"[ChatService] Document structuring fallback to draft: {fmt_err}", flush=True)
-        return critique_text, None, None
+    final_text = await _polish_gemma_critique_draft(critique_text, meta_data, photo_id, run_id)
+    return final_text, None, None
 
 
 def _unpack_pipeline_result(pipeline_result: Any) -> tuple[str, Optional[dict], Optional[str]]:
@@ -310,59 +313,86 @@ def _unpack_pipeline_result(pipeline_result: Any) -> tuple[str, Optional[dict], 
     return str(pipeline_result or ""), None, None
 
 
+def _build_completed_critique_response(
+    critique_text: str,
+    critique_en: Optional[str],
+    scores_tuple: tuple[Optional[float], Optional[float], Optional[float], Optional[float]],
+    updated_iso: str,
+    engine_used: str,
+) -> Dict[str, Any]:
+    overall_score, iaa_score, iqa_score, ista_score = scores_tuple
+    return {
+        "critique": critique_text,
+        "critique_en": critique_en,
+        "overall_score": overall_score,
+        "iaa_score": iaa_score,
+        "iqa_score": iqa_score,
+        "ista_score": ista_score,
+        "critique_updated_at": updated_iso,
+        "engine_used": engine_used,
+        "status": "completed",
+    }
+
+
+def _emit_saving_critique_status(
+    photo_id: str,
+    run_id: Optional[int],
+    live_scores_reset_kwargs: Dict[str, Any],
+) -> None:
+    from services.critique_status import critique_status_manager
+
+    critique_status_manager.update(
+        photo_id, 4, 4, "비평 결과 저장 중...", 98,
+        status="processing", run_id=run_id, sub_phase="saving", **live_scores_reset_kwargs,
+    )
+
+
+def _emit_completed_critique_status(
+    photo_id: str,
+    run_id: Optional[int],
+    critique_text: str,
+    critique_en: Optional[str],
+    scores_tuple: tuple[Optional[float], Optional[float], Optional[float], Optional[float]],
+    updated_iso: str,
+    live_scores_reset_kwargs: Dict[str, Any],
+) -> None:
+    from services.critique_status import critique_status_manager
+
+    overall_score, iaa_score, iqa_score, ista_score = scores_tuple
+    critique_status_manager.update(
+        photo_id, 4, 4, "비평 완료", 100, status="completed", run_id=run_id,
+        critique=critique_text, critique_en=critique_en,
+        overall_score=overall_score, iaa_score=iaa_score, iqa_score=iqa_score, ista_score=ista_score,
+        critique_updated_at=updated_iso, **live_scores_reset_kwargs,
+    )
+
+
 async def _finalize_critique_success(
     payload: schemas.CritiqueRequest,
     critique_text: str,
     scores_dict: Optional[dict],
     raw_en: Optional[str],
     run_id: Optional[int] = None,
+    engine_used: Optional[str] = None,
 ) -> Dict[str, Any]:
     from services.critique_status import critique_status_manager
 
-    overall_score, iaa_score, iqa_score, ista_score = _extract_score_floats(scores_dict, critique_text)
+    scores_tuple = _extract_score_floats(scores_dict, critique_text)
     critique_en = raw_en.strip() if (raw_en and isinstance(raw_en, str) and raw_en.strip()) else None
     updated_iso = models.utcnow().isoformat()
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
-    live_scores_reset_kwargs = {"live_scores": None} if scores_dict is None else {}
-    critique_status_manager.update(
-        payload.photo_id,
-        4,
-        4,
-        "비평 결과 저장 중...",
-        98,
-        status="processing",
-        run_id=run_id,
-        sub_phase="saving",
-        **live_scores_reset_kwargs,
-    )
+    live_scores_reset_kwargs: Dict[str, Any] = {"live_scores": None} if scores_dict is None else {}
+    _emit_saving_critique_status(payload.photo_id, run_id, live_scores_reset_kwargs)
     await asyncio.to_thread(_save_critique_to_db, payload.photo_id, critique_text, updated_iso, scores_dict, raw_en)
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
-    critique_status_manager.update(
-        payload.photo_id,
-        4,
-        4,
-        "비평 완료",
-        100,
-        status="completed",
-        run_id=run_id,
-        critique=critique_text,
-        critique_en=critique_en,
-        overall_score=overall_score,
-        iaa_score=iaa_score,
-        iqa_score=iqa_score,
-        ista_score=ista_score,
-        critique_updated_at=updated_iso,
-        **live_scores_reset_kwargs,
+    _emit_completed_critique_status(
+        payload.photo_id, run_id, critique_text, critique_en, scores_tuple, updated_iso, live_scores_reset_kwargs
     )
-    return {
-        "critique": critique_text, "critique_en": critique_en,
-        "overall_score": overall_score, "iaa_score": iaa_score,
-        "iqa_score": iqa_score, "ista_score": ista_score,
-        "critique_updated_at": updated_iso, "engine_used": payload.engine, "status": "completed",
-    }
+    resolved_engine = engine_used or payload.engine or "unipercept"
+    return _build_completed_critique_response(critique_text, critique_en, scores_tuple, updated_iso, resolved_engine)
 
 
-def _build_cancelled_response(engine_used: str) -> Dict[str, Any]:
+def _build_cancelled_response(engine_used: Optional[str] = None) -> Dict[str, Any]:
     return {
         "critique": "",
         "critique_en": None,
@@ -371,7 +401,7 @@ def _build_cancelled_response(engine_used: str) -> Dict[str, Any]:
         "iqa_score": None,
         "ista_score": None,
         "critique_updated_at": None,
-        "engine_used": engine_used,
+        "engine_used": engine_used or "unipercept",
         "status": "cancelled",
     }
 
@@ -381,10 +411,34 @@ async def _dispatch_engine_pipeline(
     file_path: str,
     meta_data: dict,
     run_id: Optional[int] = None,
+    engine_outcome: Optional[Dict[str, str]] = None,
 ) -> Any:
-    if (payload.engine or "unipercept") == "unipercept":
-        return await _execute_unipercept_critique_pipeline(file_path, meta_data, payload.photo_id, run_id=run_id)
+    requested_engine = payload.engine or "unipercept"
+    if engine_outcome is not None:
+        engine_outcome["engine_used"] = requested_engine
+    if requested_engine == "unipercept":
+        from services.critique_status import invoke_with_optional_kwargs
+
+        return await invoke_with_optional_kwargs(
+            _execute_unipercept_critique_pipeline,
+            file_path,
+            meta_data,
+            payload.photo_id,
+            optional_kwargs={"run_id": run_id, "engine_outcome": engine_outcome},
+        )
     return await _execute_gemma_critique_pipeline(file_path, meta_data, payload.photo_id, run_id=run_id)
+
+
+async def _unload_on_active_cancellation(photo_id: str, run_id: Optional[int]) -> None:
+    from services.critique_status import critique_status_manager
+
+    if not critique_status_manager.is_active_run(photo_id, run_id):
+        return
+    try:
+        await asyncio.to_thread(_unload_critique_models, force=False)
+    except asyncio.CancelledError:
+        if not critique_status_manager.is_cancelled(photo_id, run_id=run_id):
+            raise
 
 
 async def _handle_pipeline_cancellation(
@@ -397,12 +451,7 @@ async def _handle_pipeline_cancellation(
     critique_status_manager.update(
         photo_id, 0, 4, "비평 생성이 사용자에 의해 중단되었습니다.", 0, status="cancelled", run_id=run_id
     )
-    if critique_status_manager.is_active_run(photo_id, run_id):
-        try:
-            await asyncio.to_thread(_unload_critique_models, force=False)
-        except asyncio.CancelledError:
-            if not critique_status_manager.is_cancelled(photo_id, run_id=run_id):
-                raise
+    await _unload_on_active_cancellation(photo_id, run_id)
 
 
 async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str, dict]:
@@ -416,6 +465,45 @@ async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str
         raise err if isinstance(err, PhotoNotFoundError) else PhotoNotFoundError(str(err)) from err
 
 
+async def _execute_and_finalize_pipeline(
+    payload: schemas.CritiqueRequest,
+    effective_run_id: int,
+    engine_outcome: Dict[str, str],
+) -> Dict[str, Any]:
+    from services.critique_status import critique_status_manager
+
+    file_path, meta_data = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
+    critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
+    if engine_outcome["engine_used"] == "unipercept":
+        critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
+    print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
+    pipeline_result = await _dispatch_engine_pipeline(
+        payload, file_path, meta_data, run_id=effective_run_id, engine_outcome=engine_outcome
+    )
+    critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
+    critique_text, scores_dict, raw_en = _unpack_pipeline_result(pipeline_result)
+    if not critique_text or not critique_text.strip():
+        raise RuntimeError("Critique generation resulted in empty or invalid critique.")
+    return await _finalize_critique_success(
+        payload,
+        critique_text,
+        scores_dict,
+        raw_en,
+        run_id=effective_run_id,
+        engine_used=engine_outcome["engine_used"],
+    )
+
+
+async def _handle_pipeline_error(photo_id: str, effective_run_id: int, err: Exception) -> None:
+    from services.critique_status import critique_status_manager
+
+    critique_status_manager.update(
+        photo_id, 0, 4, f"오류 발생: {str(err)}", 0, status="error", run_id=effective_run_id
+    )
+    if critique_status_manager.is_active_run(photo_id, effective_run_id):
+        await asyncio.to_thread(_unload_critique_models, force=True)
+
+
 async def _run_critique_pipeline(
     payload: schemas.CritiqueRequest,
     run_id: Optional[int] = None,
@@ -425,37 +513,21 @@ async def _run_critique_pipeline(
     effective_run_id = run_id if run_id is not None else critique_status_manager.start_run(payload.photo_id)
     context_token = critique_status_manager.set_run_context(payload.photo_id, effective_run_id)
     critique_status_manager.set_run_started_at(payload.photo_id, run_id=effective_run_id)
-    engine_used = payload.engine or "unipercept"
+    engine_outcome: Dict[str, str] = {"engine_used": payload.engine or "unipercept"}
     try:
-        file_path, meta_data = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
-        critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
-        if engine_used == "unipercept":
-            critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
-        print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
-        pipeline_result = await _dispatch_engine_pipeline(payload, file_path, meta_data, run_id=effective_run_id)
-        critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
-        critique_text, scores_dict, raw_en = _unpack_pipeline_result(pipeline_result)
-        if not critique_text or not critique_text.strip():
-            raise RuntimeError("Critique generation resulted in empty or invalid critique.")
-        return await _finalize_critique_success(
-            payload, critique_text, scores_dict, raw_en, run_id=effective_run_id
-        )
+        return await _execute_and_finalize_pipeline(payload, effective_run_id, engine_outcome)
     except CritiqueCancelledException:
         await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
-        return _build_cancelled_response(engine_used)
+        return _build_cancelled_response(engine_outcome["engine_used"])
     except asyncio.CancelledError:
         if not critique_status_manager.is_cancelled(payload.photo_id, run_id=effective_run_id):
             raise
         await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
-        return _build_cancelled_response(engine_used)
+        return _build_cancelled_response(engine_outcome["engine_used"])
     except PhotoNotFoundError:
         raise
     except Exception as err:
-        critique_status_manager.update(
-            payload.photo_id, 0, 4, f"오류 발생: {str(err)}", 0, status="error", run_id=effective_run_id
-        )
-        if critique_status_manager.is_active_run(payload.photo_id, effective_run_id):
-            await asyncio.to_thread(_unload_critique_models, force=True)
+        await _handle_pipeline_error(payload.photo_id, effective_run_id, err)
         raise
     finally:
         critique_status_manager.reset_run_context(context_token)
@@ -525,6 +597,12 @@ class ChatService:
             return task
 
     @staticmethod
+    def _cleanup_done_task(photo_id: str, finished_task: asyncio.Task) -> None:
+        with _critique_tasks_lock:
+            if _critique_tasks.get(photo_id) is finished_task:
+                del _critique_tasks[photo_id]
+
+    @staticmethod
     async def generate_photo_critique(payload: schemas.CritiqueRequest) -> Dict[str, Any]:
         """Generates deep photo critique shielded against client sleep/disconnect."""
         from services.critique_status import critique_status_manager
@@ -540,9 +618,8 @@ class ChatService:
                 return _build_cancelled_response(payload.engine or "unipercept")
             raise
         finally:
-            with _critique_tasks_lock:
-                if _critique_tasks.get(photo_id) is task and task.done():
-                    del _critique_tasks[photo_id]
+            if task.done():
+                ChatService._cleanup_done_task(photo_id, task)
 
     @staticmethod
     async def generate_critique_summary(payload: Optional[schemas.CritiqueSummaryRequest] = None) -> Dict[str, Any]:

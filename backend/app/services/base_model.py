@@ -34,6 +34,14 @@ def _check_waiter_cancelled(photo_id: Optional[str], run_id: Optional[int]) -> N
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
 
 
+def _is_request_cancelled(photo_id: Optional[str], run_id: Optional[int]) -> bool:
+    if not photo_id:
+        return False
+    from services.critique_status import critique_status_manager
+
+    return critique_status_manager.is_cancelled(photo_id, run_id=run_id)
+
+
 def _check_waiter_deadline(deadline: Optional[float]) -> None:
     if deadline is not None and time.monotonic() >= deadline:
         raise RuntimeError("Timed out waiting for peer model unload before acquiring GPU_LOCK.")
@@ -116,6 +124,18 @@ class BaseKeepAliveModel:
         with self._state_cond:
             self._state_cond.notify_all()
 
+    def _wait_peer_handoff_slice(self) -> bool:
+        """Waits a single slice on _state_cond; returns True if no peer waiters remain."""
+        if not _acquire_lock_slice(self._state_cond, DEFAULT_GPU_POLL_SLICE_SEC):
+            return False
+        try:
+            if self._peer_waiters <= 0:
+                return True
+            self._state_cond.wait(timeout=DEFAULT_GPU_POLL_SLICE_SEC)
+            return False
+        finally:
+            self._state_cond.release()
+
     def _wait_for_peer_handoff(
         self, photo_id: Optional[str] = None, run_id: Optional[int] = None
     ) -> None:
@@ -124,14 +144,8 @@ class BaseKeepAliveModel:
             return
         while True:
             _check_waiter_cancelled(photo_id, run_id)
-            if not _acquire_lock_slice(self._state_cond, DEFAULT_GPU_POLL_SLICE_SEC):
-                continue
-            try:
-                if self._peer_waiters <= 0:
-                    return
-                self._state_cond.wait(timeout=DEFAULT_GPU_POLL_SLICE_SEC)
-            finally:
-                self._state_cond.release()
+            if self._wait_peer_handoff_slice():
+                return
 
     def touch_used(self):
         """Updates last used timestamp and ensures keep-alive timer is running."""
@@ -155,42 +169,52 @@ class BaseKeepAliveModel:
             or self.tokenizer is not None
         )
 
+    def _evaluate_keep_alive_locked(self) -> str:
+        if not self._has_loaded_components_locked():
+            self.timer_active = False
+            return "stop"
+        if self.active_requests > 0:
+            return "continue"
+        if (time.time() - self.last_used_time) < self.keep_alive_timeout:
+            return "continue"
+        return "unload"
+
     def _try_keep_alive_unload(self) -> bool:
         """Attempts timeout unload under GPU_LOCK -> self.lock; returns True if loop should stop."""
         with GPU_LOCK:
             with self.lock:
-                if not self._has_loaded_components_locked():
-                    self.timer_active = False
-                    return True
-                if self.active_requests > 0:
-                    return False
-                if (time.time() - self.last_used_time) < self.keep_alive_timeout:
-                    return False
-                print(
-                    f"[{self.model_name}] Keep-alive timeout reached ({self.keep_alive_timeout}s). Unloading model...",
-                    flush=True,
-                )
-                self._unload_model_locked()
-                return True
+                return self._execute_keep_alive_unload_locked()
+
+    def _execute_keep_alive_unload_locked(self) -> bool:
+        decision = self._evaluate_keep_alive_locked()
+        if decision != "unload":
+            return decision == "stop"
+        print(
+            f"[{self.model_name}] Keep-alive timeout reached ({self.keep_alive_timeout}s). Unloading model...",
+            flush=True,
+        )
+        self._unload_model_locked()
+        return True
+
+    def _clear_timer_active_on_exit(self) -> None:
+        with self.lock:
+            if self.timer_thread is None or self.timer_thread is threading.current_thread():
+                self.timer_active = False
+
+    def _keep_alive_tick(self) -> bool:
+        time.sleep(5)
+        with self.lock:
+            decision = self._evaluate_keep_alive_locked()
+        if decision == "stop":
+            return True
+        return decision == "unload" and self._try_keep_alive_unload()
 
     def _keep_alive_loop(self):
         try:
-            while True:
-                time.sleep(5)
-                with self.lock:
-                    if self.active_requests > 0:
-                        continue
-                    if not self._has_loaded_components_locked():
-                        self.timer_active = False
-                        break
-                    if (time.time() - self.last_used_time) < self.keep_alive_timeout:
-                        continue
-                if self._try_keep_alive_unload():
-                    break
+            while not self._keep_alive_tick():
+                continue
         finally:
-            with self.lock:
-                if self.timer_thread is None or self.timer_thread is threading.current_thread():
-                    self.timer_active = False
+            self._clear_timer_active_on_exit()
 
     def _unload_model_locked(self):
         """Internal locked method to clear references and trigger memory garbage collection."""
@@ -230,24 +254,99 @@ class BaseKeepAliveModel:
             return True
         return False
 
+    def _try_unload_under_gpu_lock(self) -> bool:
+        with self.lock:
+            if self._defer_or_skip_unload_locked():
+                return True
+            print(f"[{self.model_name}] Explicitly unloading model to free memory...", flush=True)
+            self._unload_model_locked()
+            print(f"[{self.model_name}] Model explicitly unloaded.", flush=True)
+            return True
+
+    def _acquire_and_unload_once(self) -> bool:
+        with self.lock:
+            if self._defer_or_skip_unload_locked():
+                return True
+        if not _acquire_lock_slice(GPU_LOCK, DEFAULT_GPU_POLL_SLICE_SEC):
+            return False
+        try:
+            return self._try_unload_under_gpu_lock()
+        finally:
+            GPU_LOCK.release()
+
     def unload_model(self):
         """Explicitly unload model from memory, deferring safely while active requests run."""
-        while True:
+        while not self._acquire_and_unload_once():
+            continue
+
+    def _abort_if_cancelled_after_load_locked(
+        self, photo_id: Optional[str], run_id: Optional[int] = None
+    ) -> None:
+        """Unloads or defers unload and raises if photo_id was cancelled while loading."""
+        if not _is_request_cancelled(photo_id, run_id):
+            return
+        if self.active_requests == 0:
+            self._unload_model_locked()
+        else:
+            self.pending_unload = True
+        _check_waiter_cancelled(photo_id, run_id)
+
+    def _enter_model_request_locked(
+        self,
+        photo_id: Optional[str],
+        run_id: Optional[int],
+        on_before_load: Optional[Callable[[], None]],
+    ) -> None:
+        from services.critique_status import invoke_with_optional_kwargs
+
+        _check_waiter_cancelled(photo_id, run_id)
+        if on_before_load is not None:
+            on_before_load()
+        invoke_with_optional_kwargs(
+            self._load_model_locked,
+            optional_kwargs={"photo_id": photo_id, "run_id": run_id},
+        )
+        self._abort_if_cancelled_after_load_locked(photo_id, run_id=run_id)
+        if self.active_requests == 0:
+            self.pending_unload = False
+        self.last_used_time = time.time()
+        self.active_requests += 1
+        self._adjust_thread_request_depth(1)
+
+    def _acquire_with_peer_exclusion(
+        self,
+        peer_getter: Callable[[], Optional["BaseKeepAliveModel"]],
+        photo_id: Optional[str] = None,
+        run_id: Optional[int] = None,
+        on_before_load: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Acquires GPU_LOCK -> self.lock after unloading idle peer and checking cancellation."""
+        self._wait_for_peer_handoff(photo_id=photo_id, run_id=run_id)
+        with acquire_gpu_excluding_peer(peer_getter, photo_id=photo_id, run_id=run_id):
             with self.lock:
-                if self._defer_or_skip_unload_locked():
-                    return
-            if not _acquire_lock_slice(GPU_LOCK, DEFAULT_GPU_POLL_SLICE_SEC):
-                continue
-            try:
-                with self.lock:
-                    if self._defer_or_skip_unload_locked():
-                        return
-                    print(f"[{self.model_name}] Explicitly unloading model to free memory...", flush=True)
-                    self._unload_model_locked()
-                    print(f"[{self.model_name}] Model explicitly unloaded.", flush=True)
-                    return
-            finally:
-                GPU_LOCK.release()
+                self._enter_model_request_locked(photo_id, run_id, on_before_load)
+
+    def _leave_model_request_locked(
+        self, photo_id: Optional[str], run_id: Optional[int]
+    ) -> bool:
+        self.last_used_time = time.time()
+        self.active_requests = max(0, self.active_requests - 1)
+        self._adjust_thread_request_depth(-1)
+        is_cancelled = _is_request_cancelled(photo_id, run_id)
+        if self.active_requests > 0 and is_cancelled:
+            self.pending_unload = True
+        if self.active_requests == 0:
+            self._notify_state_changed_locked()
+        return self.active_requests == 0 and (self.pending_unload or is_cancelled)
+
+    def _release_request_slot(
+        self, photo_id: Optional[str] = None, run_id: Optional[int] = None
+    ) -> None:
+        """Decrements active_requests and unloads model if cancelled or unload was deferred."""
+        with self.lock:
+            should_unload = self._leave_model_request_locked(photo_id, run_id)
+        if should_unload:
+            self.unload_model()
 
 
 def unload_peer_model_if_idle(peer_adapter: Optional[BaseKeepAliveModel]) -> bool:
@@ -274,22 +373,13 @@ def _unregister_peer_waiter(registered_peer: Optional[BaseKeepAliveModel]) -> No
         cond.notify_all()
 
 
-def _wait_peer_if_busy_slice(
-    peer: Optional[Any],
+def _wait_cond_slice_if_busy(
+    peer: BaseKeepAliveModel,
+    cond: threading.Condition,
     registered_peer: Optional[BaseKeepAliveModel],
     deadline: Optional[float],
 ) -> tuple[bool, Optional[BaseKeepAliveModel]]:
-    if peer is None:
-        return False, registered_peer
-    cond = getattr(peer, "_state_cond", None)
-    if cond is None:
-        if getattr(peer, "active_requests", 0) > 0:
-            _check_waiter_deadline(deadline)
-            time.sleep(min(0.01, _compute_wait_slice(deadline)))
-            return True, registered_peer
-        return False, registered_peer
-    wait_slice = _compute_wait_slice(deadline)
-    if not _acquire_lock_slice(cond, wait_slice):
+    if not _acquire_lock_slice(cond, _compute_wait_slice(deadline)):
         _check_waiter_deadline(deadline)
         return True, registered_peer
     try:
@@ -305,6 +395,23 @@ def _wait_peer_if_busy_slice(
         return True, registered_peer
     finally:
         cond.release()
+
+
+def _wait_peer_if_busy_slice(
+    peer: Optional[Any],
+    registered_peer: Optional[BaseKeepAliveModel],
+    deadline: Optional[float],
+) -> tuple[bool, Optional[BaseKeepAliveModel]]:
+    if peer is None:
+        return False, registered_peer
+    cond = getattr(peer, "_state_cond", None)
+    if cond is not None:
+        return _wait_cond_slice_if_busy(peer, cond, registered_peer, deadline)
+    if getattr(peer, "active_requests", 0) <= 0:
+        return False, registered_peer
+    _check_waiter_deadline(deadline)
+    time.sleep(min(0.01, _compute_wait_slice(deadline)))
+    return True, registered_peer
 
 
 def _try_acquire_gpu_and_unload_peer(
@@ -328,6 +435,48 @@ def _try_acquire_gpu_and_unload_peer(
     return False
 
 
+def _sync_registered_peer(
+    peer: Optional[Any], waiter_state: dict[str, Optional[BaseKeepAliveModel]]
+) -> None:
+    registered_peer = waiter_state["registered_peer"]
+    if registered_peer is not None and registered_peer is not peer:
+        _unregister_peer_waiter(registered_peer)
+        waiter_state["registered_peer"] = None
+
+
+def _acquire_gpu_excluding_peer_loop(
+    peer_getter: Callable[[], Optional[BaseKeepAliveModel]],
+    waiter_state: dict[str, Optional[BaseKeepAliveModel]],
+    photo_id: Optional[str],
+    run_id: Optional[int],
+    deadline: Optional[float],
+) -> bool:
+    while True:
+        _check_waiter_cancelled(photo_id, run_id)
+        peer = peer_getter()
+        _sync_registered_peer(peer, waiter_state)
+        should_wait, updated_peer = _wait_peer_if_busy_slice(
+            peer, waiter_state["registered_peer"], deadline
+        )
+        waiter_state["registered_peer"] = updated_peer
+        if should_wait:
+            continue
+        if _try_acquire_gpu_and_unload_peer(peer_getter, photo_id, run_id, deadline):
+            return True
+
+
+def _release_excluded_gpu_waiter(
+    gpu_acquired: bool, registered_peer: Optional[BaseKeepAliveModel]
+) -> None:
+    if not gpu_acquired:
+        _unregister_peer_waiter(registered_peer)
+        return
+    try:
+        _unregister_peer_waiter(registered_peer)
+    finally:
+        GPU_LOCK.release()
+
+
 @contextmanager
 def acquire_gpu_excluding_peer(
     peer_getter: Callable[[], Optional[BaseKeepAliveModel]],
@@ -337,27 +486,12 @@ def acquire_gpu_excluding_peer(
 ):
     """Acquires GPU_LOCK only after any loaded peer heavy model is cleanly unloaded."""
     deadline = (time.monotonic() + timeout_seconds) if timeout_seconds is not None else None
-    registered_peer: Optional[BaseKeepAliveModel] = None
+    waiter_state: dict[str, Optional[BaseKeepAliveModel]] = {"registered_peer": None}
     gpu_acquired = False
     try:
-        while True:
-            _check_waiter_cancelled(photo_id, run_id)
-            peer = peer_getter()
-            if registered_peer is not None and registered_peer is not peer:
-                _unregister_peer_waiter(registered_peer)
-                registered_peer = None
-            should_wait, registered_peer = _wait_peer_if_busy_slice(peer, registered_peer, deadline)
-            if should_wait:
-                continue
-            if _try_acquire_gpu_and_unload_peer(peer_getter, photo_id, run_id, deadline):
-                gpu_acquired = True
-                break
+        gpu_acquired = _acquire_gpu_excluding_peer_loop(
+            peer_getter, waiter_state, photo_id, run_id, deadline
+        )
         yield
     finally:
-        if gpu_acquired:
-            try:
-                _unregister_peer_waiter(registered_peer)
-            finally:
-                GPU_LOCK.release()
-        else:
-            _unregister_peer_waiter(registered_peer)
+        _release_excluded_gpu_waiter(gpu_acquired, waiter_state["registered_peer"])
