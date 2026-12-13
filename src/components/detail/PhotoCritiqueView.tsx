@@ -89,7 +89,7 @@ const CritiqueHeaderActions: React.FC<CritiqueHeaderActionsProps> = ({
   if (loadingCritique) {
     return onCancelCritique ? (
       <button onClick={onCancelCritique} style={styles.cancelBtn} title="진행 중인 비평 생성을 안전하게 중단합니다">
-        <Square size={10} fill="#ef4444" />
+        <Square size={10} fill="var(--status-danger)" />
         중단
       </button>
     ) : null;
@@ -107,8 +107,8 @@ const CritiqueHeaderActions: React.FC<CritiqueHeaderActionsProps> = ({
       <button
         onClick={onRequestCritique}
         style={styles.reanalyzeBtn}
-        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-focal)')}
-        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+        onMouseEnter={(event) => (event.currentTarget.style.color = 'var(--accent-focal)')}
+        onMouseLeave={(event) => (event.currentTarget.style.color = 'var(--text-muted)')}
         title="AI 비평 다시 분석"
       >
         <RefreshCw size={11} />
@@ -118,8 +118,8 @@ const CritiqueHeaderActions: React.FC<CritiqueHeaderActionsProps> = ({
         <button
           onClick={() => { if (confirm('저장된 비평을 삭제하시겠습니까?')) onDeleteCritique(); }}
           style={styles.deleteBtn}
-          onMouseEnter={(e) => (e.currentTarget.style.color = '#ef4444')}
-          onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+          onMouseEnter={(event) => (event.currentTarget.style.color = 'var(--status-danger)')}
+          onMouseLeave={(event) => (event.currentTarget.style.color = 'var(--text-muted)')}
           title="비평 삭제"
         >
           <Trash2 size={12} />
@@ -133,13 +133,13 @@ const CritiqueDocumentActionBtn: React.FC<{ onClick: () => void }> = ({ onClick 
   <button
     onClick={onClick}
     style={styles.openDocumentBtn}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.background = 'rgba(225, 29, 72, 0.14)';
-      e.currentTarget.style.borderColor = 'var(--accent-focal)';
+    onMouseEnter={(event) => {
+      event.currentTarget.style.background = 'var(--accent-focal-glow)';
+      event.currentTarget.style.borderColor = 'var(--accent-focal)';
     }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.background = 'rgba(225, 29, 72, 0.08)';
-      e.currentTarget.style.borderColor = 'rgba(225, 29, 72, 0.25)';
+    onMouseLeave={(event) => {
+      event.currentTarget.style.background = 'var(--accent-focal-subtle)';
+      event.currentTarget.style.borderColor = 'var(--accent-focal-glow)';
     }}
     title="문서 뷰어로 전체 비평 보기"
   >
@@ -178,8 +178,8 @@ const CritiqueAccordionSection: React.FC<CritiqueAccordionSectionProps> = ({
     <button
       onClick={onToggle}
       style={styles.accordionBtn}
-      onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-secondary)')}
-      onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
+      onMouseEnter={(event) => (event.currentTarget.style.color = 'var(--text-secondary)')}
+      onMouseLeave={(event) => (event.currentTarget.style.color = 'var(--text-muted)')}
     >
       <span style={styles.accordionBtnLeft}>
         {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
@@ -330,7 +330,7 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
         </div>
       </div>
       {loadingCritique && (
-        <CritiqueProgressWidget status={status} photoId={photoId || ''} onCancel={onCancelCritique} />
+        <CritiqueProgressWidget status={status} onCancel={onCancelCritique} />
       )}
       {!loadingCritique && critiqueError && (
         <CritiqueErrorBanner message={critiqueError} onDismiss={onDismissCritiqueError} />
@@ -365,8 +365,8 @@ const styles: Record<string, React.CSSProperties> = {
   heading: { margin: 0, fontSize: '12px', fontWeight: 600, color: 'var(--text-secondary)', letterSpacing: '0.04em', textTransform: 'uppercase', display: 'flex', alignItems: 'center', gap: '6px' },
   actionGroup: { display: 'flex', alignItems: 'center', gap: '8px' },
   cancelBtn: {
-    background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.35)',
-    color: '#ef4444', cursor: 'pointer', fontSize: '11px', fontWeight: 600,
+    background: 'var(--status-danger-subtle)', border: '1px solid var(--status-danger-border)',
+    color: 'var(--status-danger)', cursor: 'pointer', fontSize: '11px', fontWeight: 600,
     padding: '3px 8px', borderRadius: '5px', display: 'flex', alignItems: 'center', gap: '4px', transition: 'all 0.15s ease',
   },
   reanalyzeBtn: {
@@ -379,7 +379,7 @@ const styles: Record<string, React.CSSProperties> = {
   summaryWrapper: { borderLeft: '2px solid var(--accent-focal)', paddingLeft: '10px', margin: '2px 0' },
   summaryText: { margin: 0, fontSize: '12.5px', lineHeight: '1.6', color: 'var(--text-primary)', fontStyle: 'italic', letterSpacing: '-0.01em' },
   openDocumentBtn: {
-    width: '100%', background: 'rgba(225, 29, 72, 0.08)', border: '1px solid rgba(225, 29, 72, 0.25)',
+    width: '100%', background: 'var(--accent-focal-subtle)', border: '1px solid var(--accent-focal-glow)',
     borderRadius: '7px', padding: '9px 12px', display: 'flex', alignItems: 'center',
     justifyContent: 'space-between', cursor: 'pointer', color: 'var(--text-primary)', transition: 'all 0.15s ease',
   },

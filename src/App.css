@@ -10,6 +10,7 @@
   --bg-card: #18181b;            /* Photo Card, Panel Containers */
   --bg-elevated: #27272a;        /* Modals, Hover States, Tooltips */
   --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-track: rgba(255, 255, 255, 0.08);
   --bg-backdrop: rgba(0, 0, 0, 0.95);
   --bg-scrim: rgba(0, 0, 0, 0.55);
   --bg-scrim-strong: rgba(0, 0, 0, 0.7);
@@ -40,6 +41,10 @@
   --status-success: var(--accent-emerald);
   --status-warning: var(--accent-amber);
   --status-danger: #ef4444;
+  --status-danger-light: #f87171;
+  --status-danger-text: #fca5a5;
+  --status-danger-subtle: rgba(239, 68, 68, 0.12);
+  --status-danger-border: rgba(239, 68, 68, 0.35);
 
   /* Shadows & Elevation */
   --shadow-nav: 0 8px 25px rgba(0, 0, 0, 0.5);
@@ -49,6 +54,7 @@
 
   /* Text Hierarchy */
   --text-primary: #f4f4f5;       /* Crisp Off-White */
+  --text-on-accent: #ffffff;     /* High-contrast White on Accent */
   --text-secondary: #a1a1aa;     /* Neutral Muted Gray */
   --text-muted: #71717a;         /* Hardware Sub-labels / Timestamps */
 

@@ -6,11 +6,11 @@ import {
   CritiqueLiveScoreChip,
   extractCritiqueLiveScoreChips,
   formatCritiqueTelemetryLine,
+  normalizeCritiqueProgress,
 } from '../../utils/critiqueStatusHelpers';
 
 interface CritiqueProgressWidgetProps {
   status: CritiqueStatus | null;
-  photoId: string;
   onCancel?: () => void;
 }
 
@@ -58,11 +58,8 @@ const LiveScoreChipsRow: React.FC<{ chips: CritiqueLiveScoreChip[] }> = ({ chips
 export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ status, onCancel }) => {
   const rawStep = status?.step && status.step > 0 ? status.step : 1;
   const currentStep = Math.min(Math.max(1, rawStep), STEPS.length);
-  const rawProgress = status?.progress;
-  const progress =
-    typeof rawProgress === 'number' && Number.isFinite(rawProgress) && rawProgress > 0
-      ? Math.min(100, rawProgress)
-      : 5;
+  const normalizedProgress = normalizeCritiqueProgress(status?.progress, 5);
+  const progress = normalizedProgress > 0 ? normalizedProgress : 5;
   const currentMessage = status?.message || '시각 점수 산출 중';
   const telemetryLine = formatCritiqueTelemetryLine(status);
   const liveScoreChips = extractCritiqueLiveScoreChips(status);
@@ -73,7 +70,7 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
       border: '1px solid var(--border-subtle)',
       borderRadius: '8px',
       padding: '14px 16px',
-      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)',
+      boxShadow: 'var(--shadow-nav)',
       color: 'var(--text-primary)',
       marginBottom: '14px',
       position: 'relative',
@@ -161,9 +158,9 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
             <button
               onClick={onCancel}
               style={{
-                background: 'rgba(239, 68, 68, 0.12)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
-                color: '#f87171',
+                background: 'var(--status-danger-subtle)',
+                border: '1px solid var(--status-danger-border)',
+                color: 'var(--status-danger-light)',
                 borderRadius: '4px',
                 padding: '3px 7px',
                 fontSize: '11px',
@@ -177,7 +174,7 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
               }}
               title="비평 생성 중단"
             >
-              <Square size={9} fill="#f87171" style={{ flexShrink: 0 }} />
+              <Square size={9} fill="var(--status-danger-light)" style={{ flexShrink: 0 }} />
               <span>중단</span>
             </button>
           )}
@@ -187,7 +184,7 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
       {/* Progress Bar */}
       <div style={{
         height: '4px',
-        backgroundColor: 'rgba(255, 255, 255, 0.08)',
+        backgroundColor: 'var(--bg-track)',
         borderRadius: '2px',
         overflow: 'hidden',
         marginBottom: liveScoreChips.length > 0 ? '8px' : '12px'
@@ -245,13 +242,13 @@ export const CritiqueProgressWidget: React.FC<CritiqueProgressWidgetProps> = ({ 
                     ? 'var(--accent-focal)'
                     : isCurrent
                     ? 'var(--accent-focal-subtle)'
-                    : 'rgba(255, 255, 255, 0.05)',
+                    : 'var(--bg-hover)',
                   border: isCurrent
                     ? '1px solid var(--accent-focal)'
                     : isDone
                     ? '1px solid var(--accent-focal)'
                     : '1px solid var(--border-subtle)',
-                  color: isDone ? '#fff' : isCurrent ? 'var(--accent-focal)' : 'var(--text-muted)',
+                  color: isDone ? 'var(--text-on-accent)' : isCurrent ? 'var(--accent-focal)' : 'var(--text-muted)',
                   flexShrink: 0
                 }}
               >

@@ -84,9 +84,9 @@ class ApiClient {
   }
 
   async healthCheck(): Promise<HealthCheckResponse> {
-    const res = await fetch(`${this.baseUrl}/api/health`);
-    if (!res.ok) throw new Error(`Health check failed: ${res.status}`);
-    return res.json();
+    const response = await fetch(`${this.baseUrl}/api/health`);
+    if (!response.ok) throw new Error(`Health check failed: ${response.status}`);
+    return response.json();
   }
 
   async fetchPhotos(
@@ -137,25 +137,25 @@ class ApiClient {
   }
 
   async getPhotoDetail(id: string): Promise<PhotoDetail> {
-    const res = await fetch(`${this.baseUrl}/api/photos/${id}`);
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to fetch photo detail");
-      throw new Error(err);
+    const response = await fetch(`${this.baseUrl}/api/photos/${id}`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to fetch photo detail");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async updatePhotoMetadata(id: string, caption: string, tags: string[]): Promise<UpdateMetadataResponse> {
-    const res = await fetch(`${this.baseUrl}/api/photos/${id}/metadata`, {
+    const response = await fetch(`${this.baseUrl}/api/photos/${id}/metadata`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ caption, tags })
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to update photo metadata");
-      throw new Error(err);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to update photo metadata");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async exportPhotos(
@@ -186,139 +186,139 @@ class ApiClient {
   }
 
   async fetchFolders(): Promise<FolderResponse[]> {
-    const res = await fetch(`${this.baseUrl}/api/folders`);
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to fetch folders");
-      throw new Error(err);
+    const response = await fetch(`${this.baseUrl}/api/folders`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to fetch folders");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async removeFolder(path: string): Promise<void> {
-    const res = await fetch(`${this.baseUrl}/api/folders?path=${encodeURIComponent(path)}`, {
+    const response = await fetch(`${this.baseUrl}/api/folders?path=${encodeURIComponent(path)}`, {
       method: 'DELETE',
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to remove folder");
-      throw new ApiHttpError(err, res.status);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to remove folder");
+      throw new ApiHttpError(errorMessage, response.status);
     }
   }
 
   async startIndexing(folderPaths: string[]): Promise<ApiMessageResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/start`, {
+    const response = await fetch(`${this.baseUrl}/api/index/start`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ folder_paths: folderPaths })
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to start indexing");
-      throw new Error(`Failed to start indexing: ${err}`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to start indexing");
+      throw new Error(`Failed to start indexing: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async syncDatabase(): Promise<ApiMessageResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/sync`, { method: 'POST' });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Sync failed");
-      throw new Error(`Sync failed: ${err}`);
+    const response = await fetch(`${this.baseUrl}/api/index/sync`, { method: 'POST' });
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Sync failed");
+      throw new Error(`Sync failed: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async pauseIndexing(): Promise<ApiMessageResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/pause`, { method: 'POST' });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to pause indexing");
-      throw new Error(`Failed to pause indexing: ${err}`);
+    const response = await fetch(`${this.baseUrl}/api/index/pause`, { method: 'POST' });
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to pause indexing");
+      throw new Error(`Failed to pause indexing: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async resumeIndexing(): Promise<ApiMessageResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/resume`, { method: 'POST' });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to resume indexing");
-      throw new Error(`Failed to resume indexing: ${err}`);
+    const response = await fetch(`${this.baseUrl}/api/index/resume`, { method: 'POST' });
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to resume indexing");
+      throw new Error(`Failed to resume indexing: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async cancelIndexing(): Promise<ApiMessageResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/cancel`, { method: 'POST' });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to cancel indexing");
-      throw new Error(`Failed to cancel indexing: ${err}`);
+    const response = await fetch(`${this.baseUrl}/api/index/cancel`, { method: 'POST' });
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to cancel indexing");
+      throw new Error(`Failed to cancel indexing: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async getIndexingStatus(): Promise<IndexingStatusResponse> {
-    const res = await fetch(`${this.baseUrl}/api/index/status`);
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to fetch indexing status");
-      throw new Error(err);
+    const response = await fetch(`${this.baseUrl}/api/index/status`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to fetch indexing status");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async getPhotoCritique(photoId: string, signal?: AbortSignal): Promise<CritiqueResponse> {
-    const res = await fetch(`${this.baseUrl}/api/chat/critique`, {
+    const response = await fetch(`${this.baseUrl}/api/chat/critique`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ photo_id: photoId }),
       signal
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to get photo critique");
-      throw new Error(err);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to get photo critique");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async cancelCritique(photoId: string): Promise<CritiqueCancelResponse> {
-    const res = await fetch(`${this.baseUrl}/api/chat/critique/cancel/${encodeURIComponent(photoId)}`, {
+    const response = await fetch(`${this.baseUrl}/api/chat/critique/cancel/${encodeURIComponent(photoId)}`, {
       method: 'POST'
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to cancel photo critique");
-      throw new Error(err);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to cancel photo critique");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async getCritiques(sortBy?: 'recent' | 'overall_score' | 'iaa_score'): Promise<CritiqueItem[]> {
     const url = sortBy ? `${this.baseUrl}/api/chat/critiques?sort_by=${sortBy}` : `${this.baseUrl}/api/chat/critiques`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to fetch critiques");
-      throw new Error(err);
+    const response = await fetch(url);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to fetch critiques");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async deleteCritique(photoId: string): Promise<CritiqueDeleteResponse> {
-    const res = await fetch(`${this.baseUrl}/api/chat/critique/${encodeURIComponent(photoId)}`, {
+    const response = await fetch(`${this.baseUrl}/api/chat/critique/${encodeURIComponent(photoId)}`, {
       method: 'DELETE'
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to delete critique");
-      throw new Error(err);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to delete critique");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async getCritiqueSummary(photoIds?: string[]): Promise<CritiqueSummaryResponse> {
-    const res = await fetch(`${this.baseUrl}/api/chat/critique-summary`, {
+    const response = await fetch(`${this.baseUrl}/api/chat/critique-summary`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ photo_ids: photoIds || null })
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to generate critique summary");
-      throw new Error(err);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to generate critique summary");
+      throw new Error(errorMessage);
     }
-    return res.json();
+    return response.json();
   }
 
   async getCritiqueStatus(photoId: string, signal?: AbortSignal): Promise<CritiqueStatus> {
@@ -335,25 +335,25 @@ class ApiClient {
 
 
   async reindexPhoto(id: string): Promise<PhotoDetail> {
-    const res = await fetch(`${this.baseUrl}/api/photos/${id}/reindex`, {
+    const response = await fetch(`${this.baseUrl}/api/photos/${id}/reindex`, {
       method: 'POST'
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to reindex photo");
-      throw new Error(`Failed to reindex photo: ${err}`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to reindex photo");
+      throw new Error(`Failed to reindex photo: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   async toggleFavorite(id: string): Promise<{ id: string, is_favorite: boolean }> {
-    const res = await fetch(`${this.baseUrl}/api/photos/${id}/favorite`, {
+    const response = await fetch(`${this.baseUrl}/api/photos/${id}/favorite`, {
       method: 'POST'
     });
-    if (!res.ok) {
-      const err = await this.parseError(res, "Failed to toggle favorite");
-      throw new Error(`Failed to toggle favorite: ${err}`);
+    if (!response.ok) {
+      const errorMessage = await this.parseError(response, "Failed to toggle favorite");
+      throw new Error(`Failed to toggle favorite: ${errorMessage}`);
     }
-    return res.json();
+    return response.json();
   }
 
   getPhotoThumbnailUrl(id: string): string {
@@ -365,23 +365,23 @@ class ApiClient {
   }
 
   async getAnalyticsStats(): Promise<GearStats> {
-    const res = await fetch(`${this.baseUrl}/api/analytics/stats`);
-    if (!res.ok) throw new Error("Failed to fetch analytics stats");
-    return res.json();
+    const response = await fetch(`${this.baseUrl}/api/analytics/stats`);
+    if (!response.ok) throw new Error("Failed to fetch analytics stats");
+    return response.json();
   }
 
   async getModelDownloadStatus(): Promise<ModelDownloadStatusResponse> {
-    const res = await fetch(`${this.baseUrl}/api/system/models/status`);
-    if (!res.ok) throw new Error("Failed to fetch model download status");
-    return res.json();
+    const response = await fetch(`${this.baseUrl}/api/system/models/status`);
+    if (!response.ok) throw new Error("Failed to fetch model download status");
+    return response.json();
   }
 
   async triggerModelDownload(): Promise<TriggerModelDownloadResponse> {
-    const res = await fetch(`${this.baseUrl}/api/system/models/download`, {
+    const response = await fetch(`${this.baseUrl}/api/system/models/download`, {
       method: 'POST',
     });
-    if (!res.ok) throw new Error("Failed to trigger model download");
-    return res.json();
+    if (!response.ok) throw new Error("Failed to trigger model download");
+    return response.json();
   }
 }
 

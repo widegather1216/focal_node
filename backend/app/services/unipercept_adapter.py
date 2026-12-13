@@ -573,7 +573,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     def _validate_vr_inputs(self, image_path: str, pil_img: Any) -> None:
         if self.model is None:
             raise RuntimeError("UniPercept model is not loaded for VR scoring.")
-        if pil_img is None and not os.path.exists(image_path) and not hasattr(self.model, "chat"):
+        if pil_img is None and not os.path.exists(image_path):
             raise FileNotFoundError(f"Image not found at path: {image_path}")
 
     @staticmethod
@@ -622,7 +622,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
     def generate_vr_scores(
         self, image_path: str, metadata: Optional[Dict[str, Any]] = None, photo_id: Optional[str] = None,
-        max_retries: int = 3, f_number: Optional[float] = None, iso: Optional[float] = None,
+        f_number: Optional[float] = None, iso: Optional[float] = None,
         pil_img: Optional[Any] = None, pixel_values: Optional[Any] = None,
         run_id: Optional[int] = None, vit_embeds: Optional[Any] = None, **kwargs: Any,
     ) -> Dict[str, Any]:
@@ -740,7 +740,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
     @staticmethod
     def _build_vqa_gen_kwargs(generation_config: dict, eos_token_id: Any) -> dict[str, Any]:
-        gen_kwargs = {k: v for k, v in (generation_config or {}).items() if k != "return_dict"}
+        gen_kwargs = {key: value for key, value in (generation_config or {}).items() if key != "return_dict"}
         gen_kwargs.setdefault("eos_token_id", eos_token_id)
         gen_kwargs.setdefault("pad_token_id", eos_token_id)
         gen_kwargs.setdefault("use_cache", True)
@@ -825,9 +825,9 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             )
 
     def _validate_vqa_inputs(self, image_path: str, pil_img: Any) -> None:
-        if self.model is None and not hasattr(self, "_mock_vqa_mode"):
+        if self.model is None:
             raise RuntimeError("UniPercept model is not loaded for VQA analysis.")
-        if pil_img is None and not os.path.exists(image_path) and not hasattr(self.model, "chat"):
+        if pil_img is None and not os.path.exists(image_path):
             raise FileNotFoundError(f"Image not found at path: {image_path}")
 
     def _prepare_vqa_inputs_and_prompt(
@@ -901,7 +901,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         eff_iso = iso if iso is not None else (metadata or {}).get("iso")
         vr_result = invoke_with_optional_kwargs(
             self.generate_vr_scores, image_path, optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
-            metadata=metadata, photo_id=photo_id, max_retries=3, f_number=eff_f, iso=eff_iso,
+            metadata=metadata, photo_id=photo_id, f_number=eff_f, iso=eff_iso,
             pil_img=pil_img, pixel_values=pixel_values,
         )
         if photo_id:

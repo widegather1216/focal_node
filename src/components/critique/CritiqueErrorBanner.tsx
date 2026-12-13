@@ -21,15 +21,15 @@ export const CritiqueErrorBanner: React.FC<CritiqueErrorBannerProps> = ({
         padding: '8px 10px',
         marginBottom: '10px',
         borderRadius: '6px',
-        border: '1px solid rgba(239, 68, 68, 0.4)',
-        backgroundColor: 'rgba(239, 68, 68, 0.1)',
-        color: '#fca5a5',
+        border: '1px solid var(--status-danger-border)',
+        backgroundColor: 'var(--status-danger-subtle)',
+        color: 'var(--status-danger-text)',
         fontSize: '11.5px',
         lineHeight: 1.4,
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
-        <AlertTriangle size={13} color="#ef4444" style={{ flexShrink: 0 }} />
+        <AlertTriangle size={13} color="var(--status-danger)" style={{ flexShrink: 0 }} />
         <span style={{ wordBreak: 'break-word' }}>{message}</span>
       </div>
       {onDismiss && (
@@ -40,7 +40,7 @@ export const CritiqueErrorBanner: React.FC<CritiqueErrorBannerProps> = ({
           style={{
             background: 'none',
             border: 'none',
-            color: '#fca5a5',
+            color: 'var(--status-danger-text)',
             cursor: 'pointer',
             padding: '2px',
             display: 'flex',

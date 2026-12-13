@@ -26,7 +26,7 @@ interface CritiqueToastCardProps {
 
 function CritiqueToastIcon({ phase }: { phase: CritiqueToastPhase }) {
   if (phase === 'completed') return <Sparkles size={13} color="var(--accent-focal)" />;
-  if (phase === 'error') return <AlertCircle size={13} color="#ef4444" />;
+  if (phase === 'error') return <AlertCircle size={13} color="var(--status-danger)" />;
   if (phase === 'cancelled') return <XCircle size={13} color="var(--text-muted)" />;
   return <Loader2 size={13} color="var(--accent-focal)" className="spin" />;
 }
@@ -56,7 +56,7 @@ const CritiqueToastCard: React.FC<CritiqueToastCardProps> = ({
           style={{
             fontSize: '12px',
             fontWeight: 600,
-            color: toastView.phase === 'error' ? '#fca5a5' : 'var(--text-primary)',
+            color: toastView.phase === 'error' ? 'var(--status-danger-text)' : 'var(--text-primary)',
             whiteSpace: 'nowrap',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -76,7 +76,7 @@ const CritiqueToastCard: React.FC<CritiqueToastCardProps> = ({
           style={{
             background: 'none',
             border: 'none',
-            color: toastView.isTerminal ? 'var(--text-muted)' : '#f87171',
+            color: toastView.isTerminal ? 'var(--text-muted)' : 'var(--status-danger-light)',
             cursor: 'pointer',
             padding: '2px',
             display: 'flex',
@@ -126,7 +126,7 @@ const CritiqueToastCard: React.FC<CritiqueToastCardProps> = ({
       </div>
     )}
 
-    <div style={{ height: '4px', backgroundColor: 'rgba(255, 255, 255, 0.08)', borderRadius: '2px', overflow: 'hidden' }}>
+    <div style={{ height: '4px', backgroundColor: 'var(--bg-track)', borderRadius: '2px', overflow: 'hidden' }}>
       <motion.div
         initial={{ width: '0%' }}
         animate={{ width: `${toastView.progress}%` }}
@@ -147,7 +147,7 @@ const toastCardStyle: React.CSSProperties = {
   border: '1px solid var(--border-subtle)',
   borderRadius: '10px',
   padding: '12px 14px',
-  boxShadow: '0 12px 32px rgba(0, 0, 0, 0.65)',
+  boxShadow: 'var(--shadow-overlay)',
   backdropFilter: 'blur(16px)',
   color: 'var(--text-primary)',
   cursor: 'pointer',

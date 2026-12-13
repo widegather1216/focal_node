@@ -57,7 +57,7 @@ def _link_subfolder_safetensors(model_id: str) -> None:
         model_dir = model_id if os.path.exists(model_id) else snapshot_download(repo_id=model_id, local_files_only=True)
         ensure_nested_safetensors_linked(model_dir)
     except Exception as link_err:
-        print(f"[GemmaAdapter] Subfolder safetensors link warning: {link_err}", flush=True)
+        logger.warning("[GemmaAdapter] Subfolder safetensors link warning: %s", link_err)
 
 
 def _get_loaded_unipercept_peer() -> Optional[BaseKeepAliveModel]:
@@ -503,12 +503,10 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raw_output = self._run_mlx_vlm_generation(messages, image_input=image_input)
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM or RuntimeError during inference: %s", err)
-            print(f"[GemmaAdapter] MLX OOM or RuntimeError during inference: {err}. Recovering...", flush=True)
             _clear_mlx_cache_locked()
             raise
         except Exception as err:
             logger.error("[GemmaAdapter] Unexpected inference error: %s", err, exc_info=True)
-            print(f"[GemmaAdapter] Unexpected inference error: {err}", flush=True)
             raise
         finally:
             self._release_model_request()
@@ -544,7 +542,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
-            print(f"[GemmaAdapter] MLX OOM or RuntimeError during deep critique: {err}. Recovering...", flush=True)
+            logger.error("[GemmaAdapter] MLX OOM or RuntimeError during deep critique: %s", err)
             _clear_mlx_cache_locked()
             raise
 
@@ -619,11 +617,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
-            print(f"[GemmaAdapter] MLX OOM during perceptual critique: {err}. Recovering...", flush=True)
+            logger.error("[GemmaAdapter] MLX OOM during perceptual critique: %s", err)
             _clear_mlx_cache_locked()
             raise
         except Exception as err:
-            print(f"[GemmaAdapter] Unexpected perceptual critique inference error: {err}", flush=True)
+            logger.error("[GemmaAdapter] Unexpected perceptual critique inference error: %s", err, exc_info=True)
             raise
 
     def generate_perceptual_critique(
@@ -681,11 +679,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         try:
             output = self._run_mlx_vlm_generation(messages, max_tokens=1024)
         except RuntimeError as err:
-            print(f"[GemmaAdapter] MLX OOM during critique summary: {err}. Recovering...", flush=True)
+            logger.error("[GemmaAdapter] MLX OOM during critique summary: %s", err)
             _clear_mlx_cache_locked()
             raise
         except Exception as err:
-            print(f"[GemmaAdapter] Unexpected critique summary error: {err}", flush=True)
+            logger.error("[GemmaAdapter] Unexpected critique summary error: %s", err, exc_info=True)
             raise
         finally:
             self._release_model_request()
@@ -748,11 +746,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
-            print(f"[GemmaAdapter] MLX OOM during document structuring: {err}. Falling back to draft...", flush=True)
+            logger.warning("[GemmaAdapter] MLX OOM during document structuring: %s. Falling back to draft...", err)
             _clear_mlx_cache_locked()
             return critique_draft
         except Exception as err:
-            print(f"[GemmaAdapter] Unexpected document structuring error: {err}. Falling back to draft...", flush=True)
+            logger.warning("[GemmaAdapter] Unexpected document structuring error: %s. Falling back to draft...", err)
             return critique_draft
 
     def format_and_structure_critique(

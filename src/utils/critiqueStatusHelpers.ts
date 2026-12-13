@@ -235,7 +235,7 @@ export function resolveCritiqueToastViewState(
       isTerminal: true,
       title: critiqueStatus.message || '비평 생성 중 오류가 발생했습니다.',
       progress: 0,
-      accentColor: '#ef4444',
+      accentColor: 'var(--status-danger)',
       closeButtonTitle: '닫기',
     };
   }
