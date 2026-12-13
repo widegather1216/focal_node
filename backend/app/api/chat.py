@@ -6,7 +6,7 @@ import models
 import schemas
 from database import get_db
 from repositories.photo_repository import PhotoRepository
-from services.chat_service import ChatService
+from services.chat_service import ChatService, PhotoNotFoundError
 
 router = APIRouter(prefix="/api/chat", tags=["chat"])
 
@@ -17,7 +17,7 @@ async def get_photo_critique(payload: schemas.CritiqueRequest):
     """
     try:
         return await ChatService.generate_photo_critique(payload)
-    except ValueError as e:
+    except PhotoNotFoundError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to generate critique: {str(e)}")

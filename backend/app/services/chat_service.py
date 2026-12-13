@@ -11,6 +11,7 @@ from database import SessionLocal
 from services.ai_factory import get_gemma_adapter
 from services.base_model import GPU_LOCK, clear_mlx_cache, clear_mps_cache
 from services.critique_db_helpers import (
+    PhotoNotFoundError,
     extract_score_floats,
     fetch_critiques_with_session,
     get_photo_and_metadata_with_session,
@@ -409,10 +410,10 @@ async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str
 
     try:
         return await asyncio.to_thread(_get_photo_and_metadata, photo_id)
-    except ValueError:
+    except ValueError as err:
         if critique_status_manager.is_active_run(photo_id, run_id):
             critique_status_manager.clear(photo_id)
-        raise
+        raise err if isinstance(err, PhotoNotFoundError) else PhotoNotFoundError(str(err)) from err
 
 
 async def _run_critique_pipeline(
@@ -447,7 +448,7 @@ async def _run_critique_pipeline(
             raise
         await _handle_pipeline_cancellation(payload.photo_id, effective_run_id)
         return _build_cancelled_response(engine_used)
-    except ValueError:
+    except PhotoNotFoundError:
         raise
     except Exception as err:
         critique_status_manager.update(

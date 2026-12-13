@@ -7,6 +7,10 @@ from typing import Any, Callable, Dict, List, Optional
 from repositories.photo_repository import PhotoRepository
 
 
+class PhotoNotFoundError(ValueError):
+    """Raised when the requested photo ID does not exist in the database."""
+
+
 def _coerce_score_float(score_val: Any) -> Optional[float]:
     if score_val is None or score_val == "" or isinstance(score_val, bool):
         return None
@@ -83,7 +87,7 @@ def get_photo_and_metadata_with_session(session_factory: Callable[[], Any], phot
     with session_factory() as db:
         img = PhotoRepository(db).get_by_id(photo_id)
         if not img:
-            raise ValueError("Photo not found")
+            raise PhotoNotFoundError("Photo not found")
         return img.file_path, build_metadata_dict(img.metadata_rel)
 
 
