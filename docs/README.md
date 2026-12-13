@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-13 (by `clean-code-auditor` — `03_ai_critique` 전수 클린코드 품질 감사 완료 및 `REFACTOR-09~14` 발행)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-09` 해결 완료)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 6`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique 클린코드 감사 REFACTOR-09~14 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) 3계층 병렬 클린코드 품질 감사 완료 (`tsc --noEmit` `PASS` · `src/` `any` `0건` · `pytest` `289 passed` · `node --test` `123 passed` · `REFACTOR-09` 🔴 Must Fix 1건, `REFACTOR-10~13` 🟡 Should Fix 4건, `REFACTOR-14` 🟢 Nitpick 1건 발행)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 5`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-10~14 해결 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-09` (`🔴 Must Fix`) 해결 완료 (`PhotoCritiqueView` `runKey` 전달 · `useCritiqueStatusPolling` `!enabled || !photoId` 시 `setStatusEntry(null)` 및 `pollerKeyRef.current === activeKey` 가드 · `critiqueStatusHelpers` `normalizeCritiqueProgress` `0..100` 정수 클램핑 · `node --test` `126 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 REFACTOR-09 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-10 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 6` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / clean-code-auditor / 03_ai_critique 전수 클린코드 품질 감사... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 5` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / REFACTOR-09 (🔴 Must Fix) 해결... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-09` (`🔴 Must Fix`) 해결 완료 (`PhotoCritiqueView.tsx`가 `activeCritiqueJob.runKey`를 `photoId` 조건부로 `useCritiqueStatusPolling`에 전달하도록 보강하고, `useCritiqueStatusPolling.ts`에서 `!enabled || !photoId` 시 `setStatusEntry(null)` 초기화 및 `prevInFlightRef`(`{ key, inFlight }`)·`pollerKeyRef.current === activeKey` 가드로 `photoId` 전환(`A->B`)·`isRequestInFlight` 해제 동시 발생 시 오폴링을 차단했으며, `critiqueStatusHelpers.ts`에 `normalizeCritiqueProgress` 공유 헬퍼를 신설해 `resolveCritiqueToastViewState`의 `NaN`/`Infinity`/음수/`>100` `progress`를 `0..100` 정수로 안전 클램핑함 · `REFACTOR-09.1~09.3` Red ➔ Green · `node --test` `126 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`).
 
 - **`[2026-12-13]` `[clean-code-auditor]` [`03_ai_critique`]**: 3계층(Backend Core·Runtime / Adapters·Orchestration·BE Tests / Frontend Types·Hooks·UI·FE Tests) 전수 클린코드 품질 감사 완료 및 `REFACTOR-09~14` 발행 (`🔴 Must Fix` `REFACTOR-09` 재분석 시 `useCritiqueStatusPolling`/`PhotoCritiqueView` 스탈 폴링 플래시·`photoId` 전환 오폴링·`resolveCritiqueToastViewState` 비유한/초과 `progress` 가드 누락; `🟡 Should Fix` `REFACTOR-10` 토스트 중복 폴링/`3500ms` vs `4000ms` 타이머 경합/`AnimatePresence` exit/API `getCritiqueStatus` 인코딩·`AbortSignal`/삭제 오류 미노출, `REFACTOR-11` `except TypeError: pass`·비유한 점수·`"Z"` UTC·`low_cpu_mem_usage`·`HF_HUB_CACHE`·`BaseKeepAliveModel` 언로드 안전성, `REFACTOR-12` `engine_used`·빈 출력 조기 거부·어댑터 수명주기/스코어보드 중복·>30줄 함수 통합 리팩토링, `REFACTOR-13` `test_critique_cancellation.py` 데드 스파이/과모킹·프론트엔드 정적 문자열 검사 실실행 전환; `🟢 Nitpick` `REFACTOR-14` 네이밍·데드 프롭/플래그·CSS 토큰 정리 · `tsc --noEmit` `PASS` · `src/` `any` `0건` · `pytest` `289 passed` · `node --test` `123 passed`).
 

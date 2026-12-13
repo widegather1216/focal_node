@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 6건)`
+- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 5건)`
 - **인수 조건 통과율**: `36 / 36 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 6건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
 
 ---
 
@@ -162,17 +162,11 @@
 - **현재 상태**: 🟢 RESOLVED (`clear_mps_cache` 가드·SRP 분할 151 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
 
 ### [REFACTOR-09] 프론트엔드 재분석 시 스탈 폴링 상태 플래시·`photoId` 전환 오폴링 및 토스트 `progress` 비유한/초과 가드 누락 교정
-- **심각도**: 🔴 Must Fix (즉시 조치·QA 진입 차단)
-- **위치**: [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L95-L97) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L146-L214) · [`critiqueStatusHelpers.ts :: resolveCritiqueToastViewState`](../../../src/utils/critiqueStatusHelpers.ts#L215-L259)
-- **위반 규칙**: Lifecycle State Isolation / Effect Ordering / Defensive Numeric Bounds
-- **발견된 문제**:
-  - `PhotoCritiqueView`가 `runKey`를 전달하지 않고 `useCritiqueStatusPolling`이 `!enabled || !photoId` 시 `statusEntry`를 비우지 않아 재분석 시 직전 완료(`100%`/구 `live_scores`)가 순간 플래시되며, `photoId` 전환(`A->B`)과 `isRequestInFlight` 해제가 같은 렌더에 겹치면 Effect 1(`#L158-L165`)이 구 `A` 폴러에 `notifyRequestSettled()`를 호출함. `resolveCritiqueToastViewState`는 `Number.isFinite` 및 `<= 100` 클램핑이 누락됨.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // useCritiqueStatusPolling: !enabled || !photoId 시 setStatusEntry(null) & activeKey ref로 notifyRequestSettled 가드; PhotoCritiqueView에 runKey 전달
-  // resolveCritiqueToastViewState: normalizeCritiqueProgress(progress, fallback) 공유 헬퍼로 isFiniteNumber + Math.min(100, Math.round(...)) 적용
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L88-L103) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L148-L228) · [`critiqueStatusHelpers.ts :: normalizeCritiqueProgress, resolveCritiqueToastViewState`](../../../src/utils/critiqueStatusHelpers.ts#L35-L275)
+  - **원인 및 조치**: `PhotoCritiqueView`가 `activeCritiqueJob.runKey`를 `photoId` 일치 조건부로 읽어 `useCritiqueStatusPolling`에 전달하고, `useCritiqueStatusPolling`이 `!enabled || !photoId` 시 `setStatusEntry(null)`·`pollerKeyRef.current = null`로 직전 완료 스탈 플래시를 차단하며, `prevInFlightRef`(`{ key, inFlight }`) 및 `pollerKeyRef.current === activeKey` 가드로 `photoId` 전환(`A->B`)·`isRequestInFlight` 해제 중첩 시 오폴링/누락을 방지함. 또한 `normalizeCritiqueProgress` 공유 헬퍼로 `Number.isFinite` 및 `0..100` 정수 클램핑을 적용해 `NaN`/`Infinity`/음수/`>100` 방어.
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`126 passed`, [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) `REFACTOR-09.1` · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-09.2~09.3` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
 
 ### [REFACTOR-10] 토스트 중복 400ms 폴링·정리 타이머 경합(`3500ms` vs `4000ms`), `AnimatePresence` exit 무효화, `api.getCritiqueStatus` 인코딩/`AbortSignal` 및 삭제 오류 미노출 정비
 - **심각도**: 🟡 Should Fix (권장 조치)
