@@ -472,3 +472,215 @@ def test_tc_crt_28_ema_store_progress_clamping_and_milestone_detector(tmp_path):
     assert throttler.should_emit(force=True) is True
     throttler.reset()
     assert throttler.should_emit() is True
+
+
+def test_tc_crt_35_defect_16_vr_failures_do_not_publish_fake_70_live_scores(monkeypatch):
+    """
+    TC-CRT-35 / DEFECT-16 (Red -> Green):
+    - 1/3 partial VR fallback keeps 70.0 for overall math but must NOT publish fake 70.0 in live_scores.
+    - 2/3 VR failure must raise RuntimeError before publishing fake 70.0 to live_scores.
+    """
+    from PIL import Image
+
+    def _run_vr_with_failures(photo_id: str, fail_domains: set[str]):
+        run_id = critique_status_manager.start_run(photo_id)
+        recorded_updates: list[tuple[int, str, dict]] = []
+        orig_update = critique_status_manager.update
+
+        def spy_update(pid, step, total_steps, message, progress, status="processing", **extra):
+            if pid == photo_id:
+                recorded_updates.append((progress, message, dict(extra)))
+            return orig_update(pid, step, total_steps, message, progress, status=status, **extra)
+
+        monkeypatch.setattr(critique_status_manager, "update", spy_update)
+
+        adapter = UniPerceptAdapter()
+        adapter.device = "cpu"
+        adapter.model = type("DummyModel", (), {"chat": lambda *a, **kw: "ok"})()
+        adapter.tokenizer = object()
+        monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda img, **kw: None)
+        monkeypatch.setattr(adapter, "_safe_load_pil_image", lambda p: Image.new("RGB", (64, 64)))
+
+        def fake_vr_score(pv, desc, **kw):
+            if desc in fail_domains:
+                raise RuntimeError(f"VR error in {desc}")
+            return 84.2 if desc == "aesthetics" else (81.0 if desc == "quality" else 80.0)
+
+        monkeypatch.setattr(adapter, "compute_official_vr_score", fake_vr_score)
+        return adapter, run_id, recorded_updates
+
+    # 1. 1/3 partial failure: iqa fails -> overall still computes with 70.0, but live_scores omits fake iqa=70.0
+    photo_partial = "tc_crt_35_partial_1_of_3"
+    adapter_partial, run_partial, updates_partial = _run_vr_with_failures(photo_partial, {"quality"})
+    try:
+        partial_res = adapter_partial.generate_vr_scores("/fake/img.jpg", photo_id=photo_partial, run_id=run_partial)
+        assert partial_res["iaa"] == 84.2
+        assert partial_res["iqa"] == 70.0
+        assert partial_res["ista"] == 80.0
+
+        published_live = [u[2]["live_scores"] for u in updates_partial if "live_scores" in u[2] and u[2]["live_scores"]]
+        assert all("iqa" not in ls for ls in published_live)
+        assert all(70.0 not in ls.values() for ls in published_live)
+
+        final_live = critique_status_manager.get(photo_partial)["live_scores"]
+        assert final_live is not None
+        assert final_live["iaa"] == 84.2
+        assert final_live["ista"] == 80.0
+        assert "iqa" not in final_live
+        assert "overall" in final_live
+    finally:
+        critique_status_manager.clear(photo_partial)
+
+    # 2. 2/3 failure: iaa=84.2 succeeds, iqa & ista fail -> raises RuntimeError and never emits 70.0
+    photo_majority = "tc_crt_35_majority_2_of_3"
+    adapter_majority, run_majority, updates_majority = _run_vr_with_failures(
+        photo_majority, {"quality", "structure and texture richness"}
+    )
+    try:
+        with pytest.raises(RuntimeError, match="VR scoring failed"):
+            adapter_majority.generate_vr_scores("/fake/img.jpg", photo_id=photo_majority, run_id=run_majority)
+
+        published_live = [u[2]["live_scores"] for u in updates_majority if "live_scores" in u[2] and u[2]["live_scores"]]
+        assert published_live == [{"iaa": 84.2}]
+        assert critique_status_manager.get(photo_majority)["live_scores"] == {"iaa": 84.2}
+    finally:
+        critique_status_manager.clear(photo_majority)
+
+
+@pytest.mark.asyncio
+async def test_tc_crt_35_defect_16_gemma_fallback_clears_stale_live_scores(db_session, monkeypatch, tmp_path):
+    """
+    TC-CRT-35 / DEFECT-16 (Red -> Green):
+    When UniPercept fails mid-VR (2/3) or after VR (VQA failure) and falls back to Gemma 4 standalone
+    (scores_dict=None), _execute_gemma_critique_pipeline entry and _finalize_critique_success (saving/completed)
+    must explicitly clear live_scores to None so stale/fake UniPercept scores never remain in completed status.
+    """
+    from contextlib import contextmanager
+    import shutil
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock, patch
+    import models
+    import schemas
+    from services.chat_service import ChatService
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    fixture_path = os.path.join(os.path.dirname(__file__), "fixtures", "test_scenic.jpg")
+    if not os.path.exists(fixture_path):
+        fixture_path = os.path.abspath("backend/tests/fixtures/test_scenic.jpg")
+
+    def _seed_photo(photo_id: str) -> str:
+        target = tmp_path / f"{photo_id}.jpg"
+        shutil.copyfile(fixture_path, target)
+        db_session.add(
+            models.Image(
+                id=photo_id,
+                parent_dir=str(tmp_path),
+                file_path=str(target),
+                file_name=target.name,
+                file_size=1024,
+                file_mtime=1.0,
+                mime_type="image/jpeg",
+            )
+        )
+        db_session.commit()
+        return str(target)
+
+    class SpyGemmaAdapter:
+        active_requests = 0
+
+        def generate_deep_critique(self, file_path, meta_data, photo_id=None, run_id=None):
+            # Immediately on entering Gemma generation after fallback, live_scores must already be cleared
+            assert critique_status_manager.get(photo_id)["live_scores"] is None
+            return "Gemma 4 자율 비평 초안"
+
+        def format_and_structure_critique(self, text, meta_data, photo_id=None, run_id=None):
+            return (
+                "> **한 줄 총평**: Gemma 4 단독 폴백 비평입니다.\n\n"
+                "## 1. [시각적 미학 및 EXIF 광학 진단]\n- 안정적인 구도입니다.\n\n"
+                "## 2. [구도 및 화질 결함과 왜곡 위치 지적]\n- 양호합니다.\n\n"
+                "## 3. [현장 재촬영 및 보정 실전 기술 조언]\n- 현행 유지."
+            )
+
+        def unload_model(self):
+            pass
+
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: SpyGemmaAdapter())
+
+    # Case 1: VR 2/3 failure -> Gemma fallback
+    photo_vr_fail = "tc_crt_35_vr_fail_fallback"
+    _seed_photo(photo_vr_fail)
+    captured_vr_fail: list[dict] = []
+    orig_update = critique_status_manager.update
+
+    def spy_update(pid, step, total_steps, message, progress, status="processing", **extra):
+        if pid in (photo_vr_fail, "tc_crt_35_vqa_fail_fallback"):
+            captured_vr_fail.append({"photo_id": pid, "progress": progress, "status": status, "extra": dict(extra)})
+        return orig_update(pid, step, total_steps, message, progress, status=status, **extra)
+
+    monkeypatch.setattr(critique_status_manager, "update", spy_update)
+
+    uni_vr_fail = UniPerceptAdapter()
+    uni_vr_fail.device = "cpu"
+    uni_vr_fail.model = type("DummyModel", (), {"chat": lambda *a, **kw: "ok"})()
+    uni_vr_fail.tokenizer = object()
+    monkeypatch.setattr(uni_vr_fail, "_prepare_pixel_values", lambda img, **kw: None)
+    monkeypatch.setattr(uni_vr_fail, "_extract_shared_visual_embeddings", lambda pv, **kw: None)
+    monkeypatch.setattr(
+        uni_vr_fail,
+        "compute_official_vr_score",
+        lambda pv, desc, **kw: 84.2 if desc == "aesthetics" else (_ for _ in ()).throw(RuntimeError(f"fail {desc}")),
+    )
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: uni_vr_fail)
+
+    res_vr_fail = await ChatService.generate_photo_critique(
+        schemas.CritiqueRequest(photo_id=photo_vr_fail, engine="unipercept")
+    )
+    assert res_vr_fail["status"] == "completed"
+    assert res_vr_fail["overall_score"] is None
+    assert critique_status_manager.get(photo_vr_fail)["live_scores"] is None
+    vr_fail_updates = [u for u in captured_vr_fail if u["photo_id"] == photo_vr_fail]
+    for upd in vr_fail_updates:
+        ls = upd["extra"].get("live_scores")
+        if ls:
+            assert 70.0 not in ls.values()
+    assert vr_fail_updates[-2]["extra"].get("live_scores") is None and "live_scores" in vr_fail_updates[-2]["extra"]
+    assert vr_fail_updates[-1]["extra"].get("live_scores") is None and "live_scores" in vr_fail_updates[-1]["extra"]
+    critique_status_manager.clear(photo_vr_fail)
+
+    # Case 2: VR succeeds (sets live_scores), then VQA fails -> Gemma fallback clears stale live_scores
+    photo_vqa_fail = "tc_crt_35_vqa_fail_fallback"
+    _seed_photo(photo_vqa_fail)
+
+    uni_vqa_fail = UniPerceptAdapter()
+    uni_vqa_fail.device = "cpu"
+    uni_vqa_fail.model = type("DummyModel", (), {"chat": lambda *a, **kw: "ok"})()
+    uni_vqa_fail.tokenizer = object()
+    monkeypatch.setattr(uni_vqa_fail, "_prepare_pixel_values", lambda img, **kw: None)
+    monkeypatch.setattr(uni_vqa_fail, "_extract_shared_visual_embeddings", lambda pv, **kw: None)
+    monkeypatch.setattr(uni_vqa_fail, "compute_official_vr_score", lambda pv, desc, **kw: 88.0)
+    monkeypatch.setattr(
+        uni_vqa_fail,
+        "generate_perceptual_anchor_vqa",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("VQA OOM")),
+    )
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: uni_vqa_fail)
+
+    res_vqa_fail = await ChatService.generate_photo_critique(
+        schemas.CritiqueRequest(photo_id=photo_vqa_fail, engine="unipercept")
+    )
+    assert res_vqa_fail["status"] == "completed"
+    assert res_vqa_fail["overall_score"] is None
+    final_snap = critique_status_manager.get(photo_vqa_fail)
+    assert final_snap["status"] == "completed"
+    assert final_snap["live_scores"] is None
+    vqa_fail_updates = [u for u in captured_vr_fail if u["photo_id"] == photo_vqa_fail]
+    gemma_entry = [u for u in vqa_fail_updates if u["progress"] == 50]
+    assert gemma_entry and "live_scores" in gemma_entry[0]["extra"] and gemma_entry[0]["extra"]["live_scores"] is None
+    assert "live_scores" in vqa_fail_updates[-2]["extra"] and vqa_fail_updates[-2]["extra"]["live_scores"] is None
+    assert "live_scores" in vqa_fail_updates[-1]["extra"] and vqa_fail_updates[-1]["extra"]["live_scores"] is None
+    critique_status_manager.clear(photo_vqa_fail)
