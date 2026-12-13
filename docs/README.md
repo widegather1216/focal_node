@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `DEFECT-15` (P1) 해결 완료 · `DEFECT-16~17` 2건 잔여)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `DEFECT-16` (P1) 해결 완료 · `DEFECT-17` 1건 잔여)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `03_ai_critique` `DEFECT 2건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-15 해결 완료 ➔ P1 DEFECT-16 순차 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-15` (P1) 해결 완료 (`mlx_adapters.py` `_execute_perceptual_critique_generation`·`chat_service.py` `_run_gemma_perceptual_stage` 스코어보드 전치 전 빈 출력 검증 `RuntimeError`/`raw_en` 폴백 복구 및 `_execute_document_structuring_generation` `len(output) <= 30` 선검증으로 `critique_draft` 보존 · `TC-CRT-34` Red ➔ Green · `pytest` `286 passed` · `node --test` `123 passed`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `03_ai_critique` `DEFECT 1건`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-16 해결 완료 ➔ P1 DEFECT-17 최종 해결 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-16` (P1) 해결 완료 (`unipercept_adapter.py` `_run_vr_domains`/`_report_vr_domain_done`/`_report_vr_overall_done` 실패 임계치 선검사·가짜 `70.0` `live_scores` 발행 차단 및 `chat_service.py` `_execute_gemma_critique_pipeline`·`_finalize_critique_success` `live_scores=None` 초기화 · `TC-CRT-35` Red ➔ Green · `pytest` `288 passed` · `node --test` `123 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-16 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 DEFECT-17 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `34/36 (94%)` | `2 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / DEFECT-15 (P1) 해결 완료 — mlx_... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `35/36 (97%)` | `1 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / DEFECT-16 (P1) 해결 완료 — unip... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-16` (P1) 해결 완료 (`unipercept_adapter.py` `_run_vr_domains`·`_report_vr_domain_done`·`_report_vr_overall_done`에서 `failed_reason` 임계치 검사를 선행하고 실패 도메인(`1/3` 부분 실패 포함)의 가짜 `70.0` `live_scores` 발행을 차단했으며, `chat_service.py` `_execute_gemma_critique_pipeline` 진입 및 `_finalize_critique_success`(`scores_dict is None` `saving`/`completed`)에서 `live_scores=None`을 명시 전달해 폐기된 점수 잔류를 제거함 · `TC-CRT-35` Red ➔ Green · `pytest` `288 passed` · `node --test` `123 passed`).
 
 - **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-15` (P1) 해결 완료 (`mlx_adapters.py` `_execute_perceptual_critique_generation`·`chat_service.py` `_run_gemma_perceptual_stage`에서 스코어보드 헤더 전치 전 빈/공백 출력 검증으로 `RuntimeError`/`raw_en` 폴백 및 `status="error"` 전파를 복구하고, `_execute_document_structuring_generation`에서 `_preserve_scoreboard_header` 전 `len(output) <= 30` 가드로 `critique_draft` 본문 보존을 확정함 · `TC-CRT-34` Red ➔ Green · `pytest` `286 passed` · `node --test` `123 passed`).
 

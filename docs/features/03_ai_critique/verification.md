@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 2건)`
-- **인수 조건 통과율**: `34 / 36 (94%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (딥버그 헌팅 완료 · Open DEFECT 1건)`
+- **인수 조건 통과율**: `35 / 36 (97%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -96,7 +96,7 @@
 | `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `PASS (Fixed in DEFECT-13)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1269-L1723) |
 | `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `PASS (Fixed in DEFECT-14)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1717-L1899) |
 | `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `PASS (Fixed in DEFECT-15)` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L442-L577) |
-| `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `FAIL (DEFECT-16)` | `DEFECT-16` |
+| `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `PASS (Fixed in DEFECT-16)` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L477-L686) |
 | `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `FAIL (DEFECT-17)` | `DEFECT-17` |
 
 ---
@@ -132,10 +132,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`286 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-16] UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기된 `live_scores`가 `completed`까지 잔류 오염
-- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Stale Telemetry / Cross-Stage State Poisoning` | **실증**: `✅ Empirical Probe Reproduced`
-- **발생 위치**: [`unipercept_adapter.py :: _run_vr_domains`](../../../backend/app/services/unipercept_adapter.py#L536-L582) · [`critique_status.py :: _resolve_live_scores_locked`](../../../backend/app/services/critique_status.py#L291-L307) · [`chat_service.py :: _execute_gemma_critique_pipeline, _finalize_critique_success`](../../../backend/app/services/chat_service.py#L275-L332)
-- **원인 및 실증**: `_run_vr_domains`가 `len(failed_domains) >= 2` 실패 판정 전에 실패 도메인의 가짜 `70.0`을 `live_scores`에 발행하고, Gemma 단독 폴백 진입 및 `scores_dict=None` 완료 시 `live_scores=None`을 전달하지 않아 이전 점수가 `overall_score=None` 완료 상태까지 잔류함(`P5_STALE_LIVE_SCORES: {'iaa': 84.2, 'iqa': 70.0, 'ista': 70.0}`).
-- **최소 수정 방향**: 실패 도메인(`failed_reason is not None`)은 `live_scores` 발행을 건너뛰고 임계치 체크를 선행하며, Gemma 단독 폴백 진입 및 `scores_dict is None` 완료 시 `live_scores=None`을 명시 전달.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`unipercept_adapter.py :: _report_vr_domain_done, _run_vr_domains, _report_vr_overall_done, generate_vr_scores`](../../../backend/app/services/unipercept_adapter.py#L488-L674) · [`chat_service.py :: _execute_gemma_critique_pipeline, _finalize_critique_success`](../../../backend/app/services/chat_service.py#L268-L355)
+  - **원인 및 조치**: (1) `_run_vr_domains`에서 `failed_reason is not None`일 때 `failed_keys` 등록과 `len(failed_domains) >= 2` 임계치 `RuntimeError` 검사를 `_report_vr_domain_done`보다 선행하고, 실패 도메인은 `score_val=None`으로 전달해 진행률/완료 아이템 문구만 갱신하고 가짜 `70.0` `live_scores` 발행을 차단함(1/3 부분 실패 시 VR 연산용 `70.0`만 유지하고 `_report_vr_overall_done`에서도 `failed_keys`를 `live_scores`에서 제외). (2) `_execute_gemma_critique_pipeline` 진입 `50%` 업데이트와 `_finalize_critique_success`의 `scores_dict is None` 경로(`98%` `saving`·`100%` `completed`)에서 `live_scores=None`을 명시 전달해 이전 UniPercept 점수를 즉시 초기화함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`288 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`)
 
 ### [DEFECT-17] 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·강제 언로드 누락 및 52.5초 좀비 복구 폴링 유발
 - **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Silent State Hang / Seam Contract Break` | **실증**: `✅ Empirical Probe Reproduced`
