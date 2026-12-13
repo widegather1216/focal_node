@@ -231,6 +231,8 @@ async def _run_gemma_perceptual_stage(
             run_id,
         )
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
+        if not critique_text or not critique_text.strip():
+            raise RuntimeError("Gemma perceptual critique returned empty output.")
         if scores_dict and "앙상블 비평 스코어보드" not in critique_text:
             critique_text = f"{_build_scoreboard_header(scores_dict)}{critique_text}"
         return critique_text, scores_dict, raw_en

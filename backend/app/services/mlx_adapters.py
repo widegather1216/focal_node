@@ -613,6 +613,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
                 progress_cap=96,
                 initial_message="비평 작성 준비 중",
             ).strip()
+            if not output:
+                raise RuntimeError("Gemma perceptual critique returned empty output.")
             if scores_dict and "앙상블 비평 스코어보드" not in output:
                 return f"{format_score_info_text(scores_dict)}{output}"
             return output
@@ -745,10 +747,11 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
                 progress_cap=96,
                 initial_message="리포트 문서 양식 다듬는 중...",
             ).strip()
+            if not output or len(output) <= 30:
+                return critique_draft
             elapsed = time.time() - started_at
             print(f"[GemmaAdapter] ✅ [Gemma Document Polish] 문서 양식 정돈 완료 ({len(output)}자, 소요시간: {elapsed:.2f}초)", flush=True)
-            output = self._preserve_scoreboard_header(critique_draft, output)
-            return output if output and len(output) > 30 else critique_draft
+            return self._preserve_scoreboard_header(critique_draft, output)
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
