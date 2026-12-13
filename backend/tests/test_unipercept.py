@@ -1040,6 +1040,83 @@ def test_defect_09_cached_snapshot_uses_local_files_only_and_retries_on_incomple
     assert no_exist_calls == [False]
 
 
+def test_refactor_11_fallback_uses_low_cpu_mem_usage_and_conv_template_respects_hf_hub_cache(monkeypatch, tmp_path):
+    """
+    REFACTOR-11 (Red -> Green):
+    - Fallback float32 AutoModel.from_pretrained must include low_cpu_mem_usage=True.
+    - resolve_conversation_template must honor HF_HUB_CACHE / HF_HOME instead of hardcoded ~/.cache/huggingface/hub.
+    """
+    import builtins
+    import sys
+    import transformers
+    from services.unipercept_runtime import load_unipercept_components, resolve_conversation_template
+
+    recorded_kwargs = []
+
+    class DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    def fake_model_loader(model_id, *args, **kwargs):
+        recorded_kwargs.append(dict(kwargs))
+        if len(recorded_kwargs) == 1:
+            raise OSError("Primary bfloat16 load failed")
+        return DummyModel()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", fake_model_loader)
+    monkeypatch.setattr("services.unipercept_runtime._has_cached_model_snapshot", lambda *a: False)
+
+    load_unipercept_components("widegather/unipercept-mirror", "cpu", "bfloat16", False)
+    assert len(recorded_kwargs) == 2
+    assert recorded_kwargs[0].get("low_cpu_mem_usage") is True
+    assert recorded_kwargs[1].get("low_cpu_mem_usage") is True
+
+    # Redirect HOME to an empty dir so ~/.cache fallback would fail, and point HF_HUB_CACHE to tmp_path
+    empty_home = tmp_path / "empty_home"
+    empty_home.mkdir()
+    monkeypatch.setenv("HOME", str(empty_home))
+
+    custom_hub = tmp_path / "custom_hf_hub"
+    snapshot_dir = custom_hub / "models--widegather--unipercept-mirror" / "snapshots" / "rev1"
+    snapshot_dir.mkdir(parents=True)
+    (snapshot_dir / "conversation.py").write_text(
+        "def get_conv_template(name):\n    return {'template_name': name, 'source': 'hf_hub_cache'}\n"
+    )
+    monkeypatch.setenv("HF_HUB_CACHE", str(custom_hub))
+
+    orig_import = builtins.__import__
+
+    def block_transformers_modules(name, globals=None, locals=None, fromlist=(), level=0):
+        if name.startswith("transformers_modules"):
+            raise ImportError("Simulated missing transformers_modules")
+        return orig_import(name, globals, locals, fromlist, level)
+
+    monkeypatch.setattr(builtins, "__import__", block_transformers_modules)
+    sys.modules.pop("transformers_modules.widegather.unipercept_hyphen_mirror.conversation", None)
+
+    dummy_cfg_model = type("CfgModel", (), {"config": type("Cfg", (), {"template": "internvl2_5"})()})()
+    resolved_tpl = resolve_conversation_template(dummy_cfg_model)
+    assert resolved_tpl == {"template_name": "internvl2_5", "source": "hf_hub_cache"}
+
+    # Also verify HF_HOME fallback when HF_HUB_CACHE is unset
+    monkeypatch.delenv("HF_HUB_CACHE", raising=False)
+    custom_hf_home = tmp_path / "custom_hf_home"
+    home_snapshot = custom_hf_home / "hub" / "models--widegather--unipercept-mirror" / "snapshots" / "rev2"
+    home_snapshot.mkdir(parents=True)
+    (home_snapshot / "conversation.py").write_text(
+        "def get_conv_template(name):\n    return {'template_name': name, 'source': 'hf_home'}\n"
+    )
+    monkeypatch.setenv("HF_HOME", str(custom_hf_home))
+
+    resolved_home_tpl = resolve_conversation_template(dummy_cfg_model)
+    assert resolved_home_tpl == {"template_name": "internvl2_5", "source": "hf_home"}
+
+
 
 
 

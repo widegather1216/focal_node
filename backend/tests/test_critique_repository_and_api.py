@@ -571,4 +571,23 @@ def test_tc_crt_36_inference_value_error_sets_error_status_unloads_and_returns_5
         critique_status_manager.clear(photo_id)
 
 
+def test_refactor_11_normalize_updated_at_parses_utc_z_suffix():
+    """
+    REFACTOR-11 (Red -> Green):
+    Python 3.10 datetime.fromisoformat does not accept trailing 'Z', so normalize_updated_at
+    must convert trailing 'Z'/'z' to '+00:00' and parse into UTC datetime.
+    """
+    from services.critique_db_helpers import normalize_updated_at
+
+    parsed_upper = normalize_updated_at("2026-12-13T10:00:00Z")
+    assert isinstance(parsed_upper, datetime)
+    assert parsed_upper == datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc)
+
+    parsed_lower = normalize_updated_at(" 2026-12-13T10:00:00.123456z ")
+    assert isinstance(parsed_lower, datetime)
+    assert parsed_lower.tzinfo == timezone.utc
+
+    assert normalize_updated_at("not-a-timestamp") == "not-a-timestamp"
+
+
 

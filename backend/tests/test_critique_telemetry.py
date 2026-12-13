@@ -684,3 +684,60 @@ async def test_tc_crt_35_defect_16_gemma_fallback_clears_stale_live_scores(db_se
     assert "live_scores" in vqa_fail_updates[-2]["extra"] and vqa_fail_updates[-2]["extra"]["live_scores"] is None
     assert "live_scores" in vqa_fail_updates[-1]["extra"] and vqa_fail_updates[-1]["extra"]["live_scores"] is None
     critique_status_manager.clear(photo_vqa_fail)
+
+
+def test_refactor_11_tqdm_proxy_handles_non_finite_increment_and_logs_len_typeerror(caplog):
+    """
+    REFACTOR-11 (Red -> Green):
+    - _TqdmTelemetryProxy.update must guard non-finite increments (NaN/Inf/-Inf) without OverflowError/ValueError.
+    - _resolve_tqdm_total must log at DEBUG level instead of silently ignoring TypeError from __len__.
+    """
+    import logging
+    from services.critique_telemetry import _TqdmTelemetryProxy
+
+    class BadLenIterable:
+        def __len__(self):
+            raise TypeError("object has no dynamic len")
+
+        def __iter__(self):
+            return iter([])
+
+    class DummyInner:
+        def __init__(self, *args, **kwargs):
+            self.total = kwargs.get("total", 0)
+            self.desc = kwargs.get("desc", "")
+            self.updates = []
+
+        def update(self, increment=1):
+            self.updates.append(increment)
+            return True
+
+    events = []
+    clock = [0.0]
+    with caplog.at_level(logging.DEBUG, logger="focal_node.critique_telemetry"):
+        proxy = _TqdmTelemetryProxy(
+            DummyInner,
+            (BadLenIterable(),),
+            {"total": 10, "desc": "Weights"},
+            on_progress=lambda loaded, total, desc: events.append((loaded, total, desc)),
+            interval_sec=0.0,
+            clock=lambda: clock[0],
+        )
+        # Trigger __len__ TypeError path when total kwarg is omitted
+        _TqdmTelemetryProxy(
+            DummyInner,
+            (BadLenIterable(),),
+            {},
+            on_progress=lambda *a: None,
+            interval_sec=0.0,
+            clock=lambda: clock[0],
+        )
+
+    assert any("TypeError" in rec.message or "len" in rec.message.lower() for rec in caplog.records)
+
+    proxy.update(float("nan"))
+    proxy.update(float("inf"))
+    proxy.update(float("-inf"))
+    proxy.update(2)
+    assert events == [(2, 10, "Weights")]
+    assert proxy._inner.updates == [2]

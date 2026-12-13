@@ -747,5 +747,39 @@ async def test_tc_cf_13_chat_service_does_not_freeze_event_loop_when_locks_are_h
     assert max_tick_lag < 0.1, f"Event loop frozen for {max_tick_lag:.3f}s during get_gemma_adapter()"
 
 
+def test_refactor_11_base_keep_alive_unload_hook_failure_and_timer_loop_cleanup(monkeypatch):
+    """
+    REFACTOR-11 (Red -> Green):
+    - _unload_model_locked must isolate _on_unload() exceptions so model/processor/tokenizer/flags still reset.
+    - _keep_alive_loop must reset timer_active=False in finally even if an unexpected exception aborts the loop.
+    """
+    class FailingHookModel(BaseKeepAliveModel):
+        def __init__(self):
+            super().__init__("FailingHookModel", keep_alive_timeout=1.0)
+            self.model = object()
+            self.processor = object()
+            self.tokenizer = object()
+            self.timer_active = True
+            self.pending_unload = True
+
+        def _on_unload(self):
+            raise RuntimeError("custom unload hook boom")
+
+    instance = FailingHookModel()
+    instance.unload_model()
+    assert instance.model is None
+    assert instance.processor is None
+    assert instance.tokenizer is None
+    assert instance.timer_active is False
+    assert instance.pending_unload is False
+
+    loop_instance = DummyModel()
+    loop_instance.timer_active = True
+    monkeypatch.setattr("services.base_model.time.sleep", lambda _sec: (_ for _ in ()).throw(RuntimeError("sleep failed")))
+    with pytest.raises(RuntimeError, match="sleep failed"):
+        loop_instance._keep_alive_loop()
+    assert loop_instance.timer_active is False
+
+
 
 

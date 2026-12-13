@@ -456,3 +456,114 @@ async def test_tc_crt_31_start_run_eliminates_db_fallback_gap_while_preserving_r
         )
     assert critique_status_manager.get(missing_id)["status"] == "idle"
     critique_status_manager.clear(photo_id)
+
+
+def test_refactor_11_status_manager_max_history_guard_and_score_sanitization(client, monkeypatch):
+    """
+    REFACTOR-11 (Red -> Green):
+    - CritiqueStatusManager(max_history <= 0) must clamp to >= 1 and never raise StopIteration.
+    - Non-finite scores in update() or DB fallback must be sanitized to None before CritiqueStatusResponse.
+    """
+    from types import SimpleNamespace
+
+    zero_mgr = CritiqueStatusManager(max_history=0)
+    run_id = zero_mgr.start_run("p_zero")
+    zero_mgr.update("p_zero", 1, 4, "진행 중", 10, run_id=run_id)
+    assert zero_mgr.get("p_zero")["status"] == "processing"
+
+    neg_mgr = CritiqueStatusManager(max_history=-5)
+    neg_mgr.update("p_neg", 4, 4, "완료", 100, status="completed")
+    assert neg_mgr.get("p_neg")["status"] == "completed"
+
+    # Non-finite scores in update() must sanitize to None
+    pid = "refactor_11_nan_status"
+    rid = critique_status_manager.start_run(pid)
+    try:
+        critique_status_manager.update(
+            pid,
+            4,
+            4,
+            "완료",
+            100,
+            status="completed",
+            run_id=rid,
+            critique="본문",
+            overall_score=float("nan"),
+            iaa_score=float("inf"),
+            iqa_score=float("-inf"),
+            ista_score=True,
+        )
+        snap = critique_status_manager.get(pid)
+        assert snap["overall_score"] is None
+        assert snap["iaa_score"] is None
+        assert snap["iqa_score"] is None
+        assert snap["ista_score"] is None
+        resp = client.get(f"/api/chat/critique/status/{pid}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["overall_score"] is None
+    finally:
+        critique_status_manager.clear(pid)
+
+    # DB fallback with corrupted non-finite floats must also sanitize to None
+    fake_row = SimpleNamespace(
+        critique="DB 본문",
+        critique_en=None,
+        overall_score=float("nan"),
+        iaa_score=float("inf"),
+        iqa_score=float("-inf"),
+        ista_score=82.5,
+        critique_updated_at=None,
+    )
+    monkeypatch.setattr(
+        "repositories.photo_repository.PhotoRepository.get_ai_analysis",
+        lambda self, photo_id: fake_row,
+    )
+    fallback_snap = zero_mgr.get("db_nan_photo")
+    assert fallback_snap["overall_score"] is None
+    assert fallback_snap["iaa_score"] is None
+    assert fallback_snap["iqa_score"] is None
+    assert fallback_snap["ista_score"] == 82.5
+
+
+def test_refactor_11_schemas_reject_non_finite_scores_and_invalid_engine(client):
+    """
+    REFACTOR-11 (Red -> Green):
+    - AIAnalysisSchema, CritiqueResponse, CritiqueItemResponse, CritiqueStatusResponse
+      must reject NaN/Inf/-Inf on overall/iaa/iqa/ista score fields.
+    - CritiqueRequest.engine accepts 'unipercept', 'gemma4', 'gemma', None and rejects invalid engines with 422.
+    """
+    for bad_score in (float("nan"), float("inf"), float("-inf")):
+        for field_name in ("overall_score", "iaa_score", "iqa_score", "ista_score"):
+            with pytest.raises(ValidationError):
+                schemas.AIAnalysisSchema(**{field_name: bad_score})
+            with pytest.raises(ValidationError):
+                schemas.CritiqueResponse(critique="ok", **{field_name: bad_score})
+            with pytest.raises(ValidationError):
+                schemas.CritiqueItemResponse(
+                    photo_id="p1",
+                    file_name="a.jpg",
+                    file_path="/a.jpg",
+                    critique="ok",
+                    **{field_name: bad_score},
+                )
+            with pytest.raises(ValidationError):
+                schemas.CritiqueStatusResponse(
+                    photo_id="p1",
+                    step=4,
+                    total_steps=4,
+                    message="완료",
+                    progress=100,
+                    status="completed",
+                    **{field_name: bad_score},
+                )
+
+    for valid_engine in ("unipercept", "gemma4", "gemma", None):
+        req = schemas.CritiqueRequest(photo_id="p1", engine=valid_engine)
+        assert req.engine == valid_engine
+
+    with pytest.raises(ValidationError):
+        schemas.CritiqueRequest(photo_id="p1", engine="unknown_engine")
+
+    resp = client.post("/api/chat/critique", json={"photo_id": "p1", "engine": "unknown_engine"})
+    assert resp.status_code == 422
