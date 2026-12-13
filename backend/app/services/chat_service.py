@@ -276,7 +276,7 @@ async def _execute_gemma_critique_pipeline(
 
     print("[ChatService] Starting Gemma 4 VLM direct critique generation...", flush=True)
     critique_status_manager.update(
-        photo_id, 3, 4, "Gemma 4 비평 준비 중...", 50, run_id=run_id, model_name=GEMMA_DISPLAY_NAME
+        photo_id, 3, 4, "Gemma 4 비평 준비 중...", 50, run_id=run_id, model_name=GEMMA_DISPLAY_NAME, live_scores=None
     )
     critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, meta_data, photo_id, run_id)
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
@@ -322,16 +322,36 @@ async def _finalize_critique_success(
     critique_en = raw_en.strip() if (raw_en and isinstance(raw_en, str) and raw_en.strip()) else None
     updated_iso = models.utcnow().isoformat()
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
+    live_scores_reset_kwargs = {"live_scores": None} if scores_dict is None else {}
     critique_status_manager.update(
-        payload.photo_id, 4, 4, "비평 결과 저장 중...", 98, status="processing", run_id=run_id, sub_phase="saving"
+        payload.photo_id,
+        4,
+        4,
+        "비평 결과 저장 중...",
+        98,
+        status="processing",
+        run_id=run_id,
+        sub_phase="saving",
+        **live_scores_reset_kwargs,
     )
     await asyncio.to_thread(_save_critique_to_db, payload.photo_id, critique_text, updated_iso, scores_dict, raw_en)
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
     critique_status_manager.update(
-        payload.photo_id, 4, 4, "비평 완료", 100, status="completed", run_id=run_id,
-        critique=critique_text, critique_en=critique_en,
-        overall_score=overall_score, iaa_score=iaa_score, iqa_score=iqa_score, ista_score=ista_score,
+        payload.photo_id,
+        4,
+        4,
+        "비평 완료",
+        100,
+        status="completed",
+        run_id=run_id,
+        critique=critique_text,
+        critique_en=critique_en,
+        overall_score=overall_score,
+        iaa_score=iaa_score,
+        iqa_score=iqa_score,
+        ista_score=ista_score,
         critique_updated_at=updated_iso,
+        **live_scores_reset_kwargs,
     )
     return {
         "critique": critique_text, "critique_en": critique_en,

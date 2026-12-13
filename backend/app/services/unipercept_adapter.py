@@ -492,13 +492,14 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         key: str,
         label: str,
         done_pct: int,
-        score_val: float,
+        score_val: Optional[float],
     ) -> None:
         if not photo_id:
             return
         from services.critique_status import critique_status_manager
         from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME
 
+        live_scores_kwargs = {"live_scores": {key: score_val}} if score_val is not None else {}
         critique_status_manager.update(
             photo_id,
             1,
@@ -510,7 +511,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             model_name=UNIPERCEPT_DISPLAY_NAME,
             loaded_items=step_idx,
             total_items=3,
-            live_scores={key: score_val},
+            **live_scores_kwargs,
         )
 
     def _compute_single_vr_domain_score(
@@ -556,6 +557,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         photo_id: Optional[str],
         run_id: Optional[int] = None,
         vit_embeds: Optional[Any] = None,
+        failed_keys: Optional[set[str]] = None,
     ) -> tuple[dict[str, float], dict[str, float]]:
         domains = (
             ("iaa", "aesthetics", "미학 점수 (IAA)", 1, 18, 22),
@@ -578,14 +580,16 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             )
             scores[key] = score_val
             timings[key] = elapsed
-            self._report_vr_domain_done(photo_id, run_id, step_idx, key, label, done_pct, score_val)
-            if failed_reason is None:
-                continue
-            failed_domains.append(f"{key}: {failed_reason}")
-            if len(failed_domains) >= 2:
-                raise RuntimeError(
-                    f"UniPercept VR scoring failed for {len(failed_domains)}/3 domains ({'; '.join(failed_domains)})"
-                )
+            if failed_reason is not None:
+                if failed_keys is not None:
+                    failed_keys.add(key)
+                failed_domains.append(f"{key}: {failed_reason}")
+                if len(failed_domains) >= 2:
+                    raise RuntimeError(
+                        f"UniPercept VR scoring failed for {len(failed_domains)}/3 domains ({'; '.join(failed_domains)})"
+                    )
+            reported_score = score_val if failed_reason is None else None
+            self._report_vr_domain_done(photo_id, run_id, step_idx, key, label, done_pct, reported_score)
         return scores, timings
 
     def _assemble_vr_result(
@@ -620,20 +624,21 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         run_id: Optional[int],
         scores: dict[str, float],
         overall_val: Any,
+        failed_keys: Optional[set[str]] = None,
     ) -> None:
         if not photo_id:
             return
         from services.critique_status import critique_status_manager
         from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME
 
+        excluded_keys = failed_keys or set()
+        live_scores = {key: scores[key] for key in ("iaa", "iqa", "ista") if key not in excluded_keys}
+        live_scores["overall"] = float(overall_val)
         critique_status_manager.update(
             photo_id, 1, 4, "3-Way 지각 점수 산출 완료", 30, run_id=run_id,
             sub_phase="scoring", model_name=UNIPERCEPT_DISPLAY_NAME,
             loaded_items=3, total_items=3,
-            live_scores={
-                "iaa": scores["iaa"], "iqa": scores["iqa"],
-                "ista": scores["ista"], "overall": float(overall_val),
-            },
+            live_scores=live_scores,
         )
 
     def generate_vr_scores(
@@ -660,12 +665,13 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             if pixel_values is None:
                 pixel_values = self._safe_prepare_pixel_values(pil_img, photo_id=photo_id, run_id=effective_run_id)
                 should_release_pixels = True
+            failed_keys: set[str] = set()
             scores, timings = invoke_with_optional_kwargs(
                 self._run_vr_domains, pixel_values, photo_id,
-                optional_kwargs={"run_id": effective_run_id, "vit_embeds": vit_embeds},
+                optional_kwargs={"run_id": effective_run_id, "vit_embeds": vit_embeds, "failed_keys": failed_keys},
             )
             result = self._assemble_vr_result(scores, timings, metadata, f_number, iso, started_at)
-            self._report_vr_overall_done(photo_id, effective_run_id, scores, result["overall"])
+            self._report_vr_overall_done(photo_id, effective_run_id, scores, result["overall"], failed_keys=failed_keys)
             return result
         finally:
             if should_release_pixels:
