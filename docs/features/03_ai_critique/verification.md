@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 5건)`
+- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 3건)`
 - **인수 조건 통과율**: `36 / 36 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
 
 ---
 
@@ -176,17 +176,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`130 passed`, [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-10.1~10.2` · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs) `REFACTOR-10.4~10.5` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
 
 ### [REFACTOR-11] 백엔드 텔레메트리·DB 헬퍼·런타임 방어코딩(`except TypeError: pass`, 비유한 점수, `"Z"` UTC 파싱, `low_cpu_mem_usage`, `HF_HUB_CACHE`, `BaseKeepAliveModel` 언로드) 보강
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py#L256-L312) · [`schemas.py`](../../../backend/app/schemas.py#L153-L228) · [`critique_status.py`](../../../backend/app/services/critique_status.py#L197-L387) · [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L74-L82) · [`base_model.py`](../../../backend/app/services/base_model.py#L158-L198) · [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L59-L183)
-- **위반 규칙**: Silent Fail 금지(`Rule 4.3`) / Defensive Coding / Resource Lifecycle & Spec Contract
-- **발견된 문제**:
-  - `critique_telemetry.py`: `_resolve_tqdm_total` `except TypeError: pass` 및 `_TqdmTelemetryProxy.update` 비유한 `increment` 미검사(`OverflowError` 위험). `schemas.py`/`critique_status.py`: 4종 평점 `allow_inf_nan=False`·`_sanitize_finite_float` 누락, `max_history < 1` `StopIteration`, `CritiqueRequest.engine` 느슨함(`"gemma"` 레거시 테스트 고려). `critique_db_helpers.py`: Python 3.10 `"Z"` UTC 파싱 실패. `base_model.py`: `_on_unload()` 예외 시 `timer_active=True` 고착. `unipercept_runtime.py`: 폴백 `float32` `low_cpu_mem_usage=True` 누락 및 하드코딩 `~/.cache/huggingface/hub` 경로.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // _TqdmTelemetryProxy.update: math.isfinite(float(increment)) 가드; _resolve_tqdm_total: logger.debug 로깅; normalize_updated_at: "Z" -> "+00:00"
-  // base_model.py: _on_unload try/except 격리 및 _keep_alive_loop try/finally timer_active=False; unipercept_runtime: low_cpu_mem_usage=True & HF_HUB_CACHE 탐색
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critique_telemetry.py :: _resolve_tqdm_total, _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L259-L320) · [`schemas.py :: AIAnalysisSchema, CritiqueRequest, CritiqueResponse, CritiqueItemResponse, CritiqueStatusResponse`](../../../backend/app/schemas.py#L60-L240) · [`critique_status.py :: _query_db_critique_fallback, CritiqueStatusManager`](../../../backend/app/services/critique_status.py#L144-L387) · [`critique_db_helpers.py :: normalize_updated_at`](../../../backend/app/services/critique_db_helpers.py#L74-L85) · [`base_model.py :: BaseKeepAliveModel`](../../../backend/app/services/base_model.py#L158-L214) · [`unipercept_runtime.py :: _load_fallback_unipercept, _resolve_hf_hub_cache_dir, resolve_conversation_template`](../../../backend/app/services/unipercept_runtime.py#L59-L206)
+  - **원인 및 조치**: `_resolve_tqdm_total`의 `except TypeError: pass`를 `logger.debug`로 전환하고 `_TqdmTelemetryProxy.update`에 `math.isfinite(float(increment))` 선행 가드를 적용해 `NaN`/`Inf` 크래시를 차단함. `schemas.py` 4종 평점에 `allow_inf_nan=False` 및 `CritiqueRequest.engine` `Optional[Literal["unipercept", "gemma4", "gemma"]]` 제약을 적용하고 `CritiqueStatusManager`에 `max(1, max_history)`와 `update()`/`_query_db_critique_fallback()` `_sanitize_finite_float` 정제를 추가함. `normalize_updated_at`의 `"Z"`/`"z"` 접미사를 `"+00:00"`으로 정규화해 Python 3.10 UTC 파싱을 복구하고, `BaseKeepAliveModel._unload_model_locked`의 `_on_unload()` 예외 격리·`_keep_alive_loop` `try...finally` `timer_active=False` 보장(`GOTCHA-04` 준수) 및 `unipercept_runtime.py` 폴백 `low_cpu_mem_usage=True`·`HF_HUB_CACHE`/`HF_HOME` 기반 탐색을 적용함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`295 passed`, `REFACTOR-11` 6종 Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`130 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-12] 백엔드 `engine_used`·빈 출력 계약 정합화 및 어댑터 수명주기·스코어보드 중복·장문 함수(`Rule 4.1`) 통합 리팩토링
 - **심각도**: 🟡 Should Fix (권장 조치)
