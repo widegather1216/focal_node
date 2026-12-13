@@ -2,8 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api, configureApiPortProvider } from '../../src/services/api.ts';
+import { useAppStore } from '../../src/store/useAppStore.ts';
 import {
   abortCritiqueControllerForPhoto,
+  activeCritiqueCleanupTimers,
   clearAllPhotoJobCleanupTimers,
   clearCritiqueError,
   clearPhotoDetailCritiqueCache,
@@ -18,6 +28,183 @@ import {
   recoverInterruptedCritique,
   syncCritiquesOnWakeUp,
 } from '../../src/utils/critiqueStatusHelpers.ts';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !path.extname(specifier)) {
+      const parentDir = context.parentURL
+        ? path.dirname(fileURLToPath(context.parentURL))
+        : process.cwd();
+      for (const ext of ['.tsx', '.ts']) {
+        const candidate = path.resolve(parentDir, specifier + ext);
+        if (fs.existsSync(candidate)) {
+          return { url: pathToFileURL(candidate).href, shortCircuit: true };
+        }
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.tsx') || url.endsWith('.ts')) {
+      const filePath = fileURLToPath(url);
+      const source = fs.readFileSync(filePath, 'utf8');
+      const { outputText } = ts.transpileModule(source, {
+        fileName: filePath,
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.ReactJSX,
+        },
+      });
+      return { format: 'module', source: outputText, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { PhotoCritiqueView } = await import('../../src/components/detail/PhotoCritiqueView.tsx');
+const { DetailPanel } = await import('../../src/components/DetailPanel.tsx');
+const { CritiqueView } = await import('../../src/components/CritiqueView.tsx');
+const { usePhotoDetail } = await import('../../src/hooks/usePhotoDetail.ts');
+
+function createMinimalReactDomEnv() {
+  const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const noop = () => {};
+  class FakeIFrame {}
+  const fakeWindow = {
+    addEventListener: noop,
+    removeEventListener: noop,
+    HTMLIFrameElement: FakeIFrame,
+  };
+  let fakeDocument;
+  const makeNode = (tag) => {
+    const attributes = new Map();
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      style: {},
+      attributes,
+      children: [],
+      childNodes: [],
+      parentNode: null,
+      ownerDocument: null,
+      focus: noop,
+      blur: noop,
+      appendChild(child) {
+        if (child.parentNode && child.parentNode !== node) child.parentNode.removeChild(child);
+        child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        node.childNodes.push(child);
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
+          node.children.push(child);
+        }
+        return child;
+      },
+      removeChild(child) {
+        child.parentNode = null;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        node.children = node.children.filter((item) => item !== child);
+        return child;
+      },
+      insertBefore(child, before) {
+        if (child.parentNode && child.parentNode !== node) child.parentNode.removeChild(child);
+        child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        const idx = before ? node.childNodes.indexOf(before) : -1;
+        if (idx >= 0) node.childNodes.splice(idx, 0, child);
+        else node.childNodes.push(child);
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
+          node.children.push(child);
+        }
+        return child;
+      },
+      addEventListener: noop,
+      removeEventListener: noop,
+      setAttribute(name, value) {
+        attributes.set(name, String(value));
+      },
+      removeAttribute(name) {
+        attributes.delete(name);
+      },
+      getAttribute(name) {
+        return attributes.get(name) ?? null;
+      },
+    };
+    return node;
+  };
+  fakeDocument = {
+    nodeType: 9,
+    visibilityState: 'visible',
+    defaultView: fakeWindow,
+    activeElement: null,
+    body: makeNode('BODY'),
+    addEventListener: noop,
+    removeEventListener: noop,
+    createElement: (tag) => {
+      const node = makeNode(tag);
+      node.ownerDocument = fakeDocument;
+      return node;
+    },
+    createElementNS: (_ns, tag) => {
+      const node = makeNode(tag);
+      node.ownerDocument = fakeDocument;
+      return node;
+    },
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), nodeValue: String(text) }),
+    createComment: (text) => ({ nodeType: 8, textContent: String(text) }),
+  };
+  fakeDocument.body.ownerDocument = fakeDocument;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.document = fakeDocument;
+  globalThis.window = fakeWindow;
+  const rootContainer = makeNode('DIV');
+  rootContainer.ownerDocument = fakeDocument;
+  rootContainer.HTMLIFrameElement = FakeIFrame;
+  const collectTextFromNode = (node) => {
+    if (!node) return '';
+    if (node.nodeType === 3) return node.nodeValue ?? node.textContent ?? '';
+    if (!node.childNodes || node.childNodes.length === 0) {
+      return typeof node.textContent === 'string' ? node.textContent : '';
+    }
+    return node.childNodes.map(collectTextFromNode).join('');
+  };
+  const findFirst = (predicate, node = rootContainer) => {
+    if (predicate(node)) return node;
+    for (const child of node.children ?? []) {
+      const match = findFirst(predicate, child);
+      if (match) return match;
+    }
+    return null;
+  };
+  const triggerClick = (node) => {
+    const propsKey = Object.keys(node).find((key) => key.startsWith('__reactProps$'));
+    const handler = propsKey ? node[propsKey]?.onClick : null;
+    if (typeof handler !== 'function') {
+      throw new Error(`No React onClick handler found on <${node.tagName}>`);
+    }
+    return handler({
+      stopPropagation() {},
+      preventDefault() {},
+      currentTarget: node,
+      target: node,
+    });
+  };
+  return {
+    rootContainer,
+    collectText: (node = rootContainer) => collectTextFromNode(node),
+    findByAttribute: (attr, val) => findFirst((node) => node.getAttribute?.(attr) === val),
+    triggerClick,
+    restore: () => {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    },
+  };
+}
 
 function createDeferred() {
   let resolve;
@@ -90,50 +277,242 @@ function makePhotoDetail(id, critiqueText) {
   };
 }
 
-test('TC-CRT-23.1: usePhotoDetail, PhotoCritiqueView, DetailPanel, CritiqueView, and useAppStore wire DEFECT-11 fixes cleanly', () => {
-  const hookSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/usePhotoDetail.ts'),
-    'utf8',
+test('TC-CRT-23.1: PhotoCritiqueView, DetailPanel, usePhotoDetail, CritiqueView, and useAppStore execute DEFECT-11 fixes cleanly', async (t) => {
+  // 1. PhotoCritiqueView + CritiqueErrorBanner SSR renders alert banner alongside existing critique
+  const ssrMarkup = renderToStaticMarkup(
+    React.createElement(PhotoCritiqueView, {
+      photoId: 'p-ssr-23',
+      critique: '기존 비평 본문',
+      critiqueError: '비평 생성 실패',
+      loadingCritique: false,
+      onRequestCritique: () => {},
+      onDismissCritiqueError: () => {},
+    }),
   );
-  const critiqueViewSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/CritiqueView.tsx'),
-    'utf8',
-  );
-  const photoCritiqueViewSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/detail/PhotoCritiqueView.tsx'),
-    'utf8',
-  );
-  const bannerSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/critique/CritiqueErrorBanner.tsx'),
-    'utf8',
-  );
-  const detailPanelSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/DetailPanel.tsx'),
-    'utf8',
-  );
-  const critiqueSliceSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/store/slices/critiqueSlice.ts'),
-    'utf8',
-  );
+  assert.equal(ssrMarkup.includes('role="alert"'), true);
+  assert.equal(ssrMarkup.includes('비평 생성 실패'), true);
+  assert.equal(ssrMarkup.includes('title="오류 닫기"'), true);
+  assert.equal(ssrMarkup.includes('전체 비평 읽기'), true);
 
-  assert.equal(hookSource.includes('useRef<AbortController | null>(null)'), false);
-  assert.equal(hookSource.includes('setCritique("비평을 생성하는 도중 오류가 발생했습니다.")'), false);
-  assert.equal(hookSource.includes('critiqueAbortControllersRef'), true);
-  assert.equal(hookSource.includes('critiqueError'), true);
-  assert.equal(hookSource.includes('dismissCritiqueError'), true);
+  const domEnv = createMinimalReactDomEnv();
+  const origGetPhotoDetail = api.getPhotoDetail;
+  const origGetPhotoCritique = api.getPhotoCritique;
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origCancelCritique = api.cancelCritique;
+  const origGetCritiques = api.getCritiques;
+  const origDeleteCritique = api.deleteCritique;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origConfirm = globalThis.confirm;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const initialState = useAppStore.getState();
 
-  assert.equal(critiqueViewSource.includes('clearPhotoDetailCritiqueCache(queryClient, photoId)'), true);
-  assert.equal(critiqueViewSource.includes("['photos']"), true);
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
 
-  assert.equal(photoCritiqueViewSource.includes('critiqueError'), true);
-  assert.equal(photoCritiqueViewSource.includes('CritiqueErrorBanner'), true);
-  assert.equal(bannerSource.includes('role="alert"'), true);
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    clearAllPhotoJobCleanupTimers(activeCritiqueCleanupTimers);
+    api.getPhotoDetail = origGetPhotoDetail;
+    api.getPhotoCritique = origGetPhotoCritique;
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    api.cancelCritique = origCancelCritique;
+    api.getCritiques = origGetCritiques;
+    api.deleteCritique = origDeleteCritique;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    globalThis.confirm = origConfirm;
+    console.warn = origWarn;
+    console.error = origError;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({
+      apiPort: initialState.apiPort,
+      selectedPhotoId: initialState.selectedPhotoId,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  });
 
-  assert.equal(detailPanelSource.includes('critiqueError={critiqueError}'), true);
-  assert.equal(detailPanelSource.includes('onDismissCritiqueError={dismissCritiqueError}'), true);
+  // 2. DetailPanel wires critiqueError & onDismissCritiqueError into PhotoCritiqueView
+  configureApiPortProvider(() => 43210);
+  console.warn = () => {};
+  console.error = () => {};
+  api.getPhotoDetail = async (id) => makePhotoDetail(id, 'Saved critique A');
+  api.getPhotoCritique = async () => {
+    throw new Error('HTTP 500');
+  };
+  api.getCritiqueStatus = async (id) => ({
+    photo_id: id,
+    step: 0,
+    total_steps: 4,
+    message: '오류 발생: GPU timeout',
+    progress: 0,
+    status: 'error',
+  });
 
-  assert.equal(critiqueSliceSource.includes('executeCritiqueCancellation'), true);
-  assert.equal(critiqueSliceSource.includes('activeCritiqueAbortControllers'), true);
+  await React.act(async () => {
+    useAppStore.setState({
+      apiPort: 43210,
+      selectedPhotoId: 'photo-dp-23',
+      activeCritiqueJob: null,
+      generatingCritiquePhotoIds: new Set(),
+    });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(DetailPanel)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  const reanalyzeBtn = domEnv.findByAttribute('title', 'AI 비평 다시 분석');
+  assert.ok(reanalyzeBtn, 'Expected DetailPanel PhotoCritiqueView reanalyze button');
+  await React.act(async () => {
+    await domEnv.triggerClick(reanalyzeBtn);
+  });
+
+  const dpAlert = domEnv.findByAttribute('role', 'alert');
+  assert.ok(dpAlert, 'Expected CritiqueErrorBanner inside DetailPanel after failure');
+  assert.equal(domEnv.collectText(dpAlert).includes(DEFAULT_CRITIQUE_ERROR_MESSAGE), true);
+  assert.equal(domEnv.collectText().includes('전체 비평 읽기'), true);
+
+  const dismissBtn = domEnv.findByAttribute('title', '오류 닫기');
+  assert.ok(dismissBtn);
+  await React.act(async () => {
+    domEnv.triggerClick(dismissBtn);
+  });
+  assert.equal(domEnv.findByAttribute('role', 'alert'), null);
+
+  // 3. usePhotoDetail isolates AbortController per photoId and useAppStore.cancelActiveCritique aborts only target photo
+  const signalsByPhoto = {};
+  const deferredByPhoto = {
+    'photo-iso-a': createDeferred(),
+    'photo-iso-b': createDeferred(),
+  };
+  const cancelledIds = [];
+  api.getPhotoCritique = (id, signal) => {
+    signalsByPhoto[id] = signal;
+    return deferredByPhoto[id].promise;
+  };
+  api.cancelCritique = async (id) => {
+    cancelledIds.push(id);
+    return { photo_id: id, status: 'cancelled', message: 'cancelled' };
+  };
+
+  let latestHook = null;
+  function HookProbe() {
+    latestHook = usePhotoDetail();
+    return null;
+  }
+
+  await React.act(async () => {
+    useAppStore.setState({
+      selectedPhotoId: 'photo-iso-a',
+      activeCritiqueJob: null,
+      generatingCritiquePhotoIds: new Set(),
+    });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(HookProbe)),
+    );
+  });
+  let reqIsoA;
+  await React.act(async () => {
+    reqIsoA = latestHook.handleRequestCritique();
+  });
+
+  await React.act(async () => {
+    useAppStore.setState({ selectedPhotoId: 'photo-iso-b' });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(HookProbe)),
+    );
+  });
+  let reqIsoB;
+  await React.act(async () => {
+    reqIsoB = latestHook.handleRequestCritique();
+  });
+
+  assert.equal(signalsByPhoto['photo-iso-a'].aborted, false);
+  assert.equal(signalsByPhoto['photo-iso-b'].aborted, false);
+
+  await React.act(async () => {
+    await useAppStore.getState().cancelActiveCritique('photo-iso-a');
+  });
+  assert.equal(signalsByPhoto['photo-iso-a'].aborted, true);
+  assert.equal(signalsByPhoto['photo-iso-b'].aborted, false);
+  assert.deepEqual(cancelledIds, ['photo-iso-a']);
+
+  const abortErr = new Error('Aborted');
+  abortErr.name = 'AbortError';
+  deferredByPhoto['photo-iso-a'].reject(abortErr);
+  deferredByPhoto['photo-iso-b'].resolve({
+    status: 'completed',
+    critique: 'Done B',
+    critique_updated_at: '2026-12-13T10:00:00Z',
+  });
+  await React.act(async () => {
+    await Promise.all([reqIsoA, reqIsoB]);
+  });
+
+  // 4. CritiqueView deletion clears ['photoDetail', id] cache and invalidates ['photos']
+  queryClient.setQueryData(['photoDetail', 'photo-cv-del'], makePhotoDetail('photo-cv-del', 'Old critique'));
+  const invalidatedKeys = [];
+  const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
+  queryClient.invalidateQueries = (opts) => {
+    invalidatedKeys.push(JSON.stringify(opts?.queryKey));
+    return origInvalidate(opts);
+  };
+  api.getCritiques = async () => [
+    {
+      photo_id: 'photo-cv-del',
+      file_name: 'del.jpg',
+      file_path: '/photos/del.jpg',
+      critique: 'Old critique',
+      critique_updated_at: '2026-12-13T10:00:00Z',
+      overall_score: 85,
+      iaa_score: 88,
+      iqa_score: 82,
+      ista_score: 84,
+    },
+  ];
+  api.deleteCritique = async (id) => ({ status: 'ok', photo_id: id });
+  globalThis.confirm = () => true;
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CritiqueView)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  const cvDeleteBtn = domEnv.findByAttribute('title', '비평 삭제');
+  assert.ok(cvDeleteBtn);
+  await React.act(async () => {
+    domEnv.triggerClick(cvDeleteBtn);
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  const updatedDetail = queryClient.getQueryData(['photoDetail', 'photo-cv-del']);
+  assert.equal(updatedDetail.ai_analysis.critique, null);
+  assert.equal(invalidatedKeys.includes(JSON.stringify(['photos'])), true);
+
+  await React.act(async () => {
+    root.unmount();
+  });
+  configureApiPortProvider(() => useAppStore.getState().apiPort);
+  useAppStore.setState({ apiPort: initialState.apiPort });
 });
 
 test('TC-CRT-23.2: requesting critique for photo B while photo A is generating preserves A signal and isolates active critique text', async () => {

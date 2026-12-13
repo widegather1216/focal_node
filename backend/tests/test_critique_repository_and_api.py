@@ -590,4 +590,62 @@ def test_refactor_11_normalize_updated_at_parses_utc_z_suffix():
     assert normalize_updated_at("not-a-timestamp") == "not-a-timestamp"
 
 
+def test_refactor_13_utc_z_save_roundtrip_and_engine_none_api_route(client, db_session, monkeypatch):
+    """
+    REFACTOR-13 boundary coverage:
+    - save_critique_with_session persists trailing 'Z' UTC strings cleanly for GET /api/chat/critiques.
+    - POST /api/chat/critique with engine=None or omitted engine normalizes engine_used to 'unipercept'.
+    """
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+    from services.critique_db_helpers import save_critique_with_session
+    from services.critique_status import critique_status_manager
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    photo_z = "ref13_utc_z_roundtrip"
+    _create_test_photo(db_session, photo_z, "utc_z.jpg")
+    db_session.commit()
+
+    save_critique_with_session(
+        mock_session_scope,
+        photo_id=photo_z,
+        critique_text="> **한 줄 총평**: UTC Z 저장 검증.",
+        updated_at="2026-12-13T10:00:00Z",
+        scores_dict={"overall": 86.0, "iaa": 88.0, "iqa": 84.0, "ista": 85.0},
+    )
+    critiques_resp = client.get("/api/chat/critiques?sort_by=recent")
+    assert critiques_resp.status_code == 200
+    matching = [item for item in critiques_resp.json() if item["photo_id"] == photo_z]
+    assert len(matching) == 1
+    assert matching[0]["critique_updated_at"].startswith("2026-12-13T10:00:00")
+
+    # POST /api/chat/critique with explicit engine=None and omitted engine
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+    mock_uni = MagicMock()
+    mock_uni.generate_full_ensemble_critique.return_value = {
+        "critique": "Clean architectural lines.",
+        "scores": {"overall": 85.0, "iaa": 88.0, "iqa": 82.0, "ista": 84.0},
+        "quality_score": 85.0,
+    }
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+    mock_gemma = MagicMock()
+    mock_gemma.generate_perceptual_critique.return_value = "## 1. [시각적 미학 및 EXIF 광학 진단]\n- 우수합니다."
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    for suffix, payload in (("null", {"photo_id": "ref13_eng_null", "engine": None}), ("omit", {"photo_id": "ref13_eng_omit"})):
+        pid = payload["photo_id"]
+        _create_test_photo(db_session, pid, f"{suffix}.jpg")
+        db_session.commit()
+        critique_status_manager.reset(pid)
+        try:
+            resp = client.post("/api/chat/critique", json=payload)
+            assert resp.status_code == 200
+            assert resp.json()["engine_used"] == "unipercept"
+        finally:
+            critique_status_manager.clear(pid)
+
+
 

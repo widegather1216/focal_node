@@ -2,6 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api, configureApiPortProvider } from '../../src/services/api.ts';
+import { useAppStore } from '../../src/store/useAppStore.ts';
 import {
   CritiqueRecoveryError,
   isTerminalCritiqueStatus,
@@ -10,6 +18,169 @@ import {
   recoverInterruptedCritique,
   resolveCritiqueToastViewState,
 } from '../../src/utils/critiqueStatusHelpers.ts';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !path.extname(specifier)) {
+      const parentDir = context.parentURL
+        ? path.dirname(fileURLToPath(context.parentURL))
+        : process.cwd();
+      for (const ext of ['.tsx', '.ts']) {
+        const candidate = path.resolve(parentDir, specifier + ext);
+        if (fs.existsSync(candidate)) {
+          return { url: pathToFileURL(candidate).href, shortCircuit: true };
+        }
+      }
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url.endsWith('.tsx') || url.endsWith('.ts')) {
+      const filePath = fileURLToPath(url);
+      const source = fs.readFileSync(filePath, 'utf8');
+      const { outputText } = ts.transpileModule(source, {
+        fileName: filePath,
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.ReactJSX,
+        },
+      });
+      return { format: 'module', source: outputText, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { pollAndRecoverCritique } = await import('../../src/hooks/useCritiqueStatusPolling.ts');
+const { GlobalCritiqueToast } = await import('../../src/components/critique/GlobalCritiqueToast.tsx');
+const { usePhotoDetail } = await import('../../src/hooks/usePhotoDetail.ts');
+const helpers = await import('../../src/utils/critiqueRequestHelpers.ts');
+
+function createMinimalReactDomEnv() {
+  const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const noop = () => {};
+  class FakeIFrame {}
+  const fakeWindow = {
+    addEventListener: noop,
+    removeEventListener: noop,
+    HTMLIFrameElement: FakeIFrame,
+  };
+  let fakeDocument;
+  const makeNode = (tag) => {
+    const attributes = new Map();
+    const node = {
+      nodeType: 1,
+      tagName: tag.toUpperCase(),
+      style: {},
+      attributes,
+      children: [],
+      childNodes: [],
+      parentNode: null,
+      ownerDocument: null,
+      focus: noop,
+      blur: noop,
+      appendChild(child) {
+        if (child.parentNode && child.parentNode !== node) child.parentNode.removeChild(child);
+        child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        node.childNodes.push(child);
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
+          node.children.push(child);
+        }
+        return child;
+      },
+      removeChild(child) {
+        child.parentNode = null;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        node.children = node.children.filter((item) => item !== child);
+        return child;
+      },
+      insertBefore(child, before) {
+        if (child.parentNode && child.parentNode !== node) child.parentNode.removeChild(child);
+        child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
+        const idx = before ? node.childNodes.indexOf(before) : -1;
+        if (idx >= 0) node.childNodes.splice(idx, 0, child);
+        else node.childNodes.push(child);
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
+          node.children.push(child);
+        }
+        return child;
+      },
+      addEventListener: noop,
+      removeEventListener: noop,
+      setAttribute(name, value) {
+        attributes.set(name, String(value));
+      },
+      removeAttribute(name) {
+        attributes.delete(name);
+      },
+      getAttribute(name) {
+        return attributes.get(name) ?? null;
+      },
+    };
+    return node;
+  };
+  fakeDocument = {
+    nodeType: 9,
+    visibilityState: 'visible',
+    defaultView: fakeWindow,
+    activeElement: null,
+    body: makeNode('BODY'),
+    addEventListener: noop,
+    removeEventListener: noop,
+    createElement: (tag) => {
+      const node = makeNode(tag);
+      node.ownerDocument = fakeDocument;
+      return node;
+    },
+    createElementNS: (_ns, tag) => {
+      const node = makeNode(tag);
+      node.ownerDocument = fakeDocument;
+      return node;
+    },
+    createTextNode: (text) => ({ nodeType: 3, textContent: String(text), nodeValue: String(text) }),
+    createComment: (text) => ({ nodeType: 8, textContent: String(text) }),
+  };
+  fakeDocument.body.ownerDocument = fakeDocument;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.document = fakeDocument;
+  globalThis.window = fakeWindow;
+  const rootContainer = makeNode('DIV');
+  rootContainer.ownerDocument = fakeDocument;
+  rootContainer.HTMLIFrameElement = FakeIFrame;
+  const collectTextFromNode = (node) => {
+    if (!node) return '';
+    if (node.nodeType === 3) return node.nodeValue ?? node.textContent ?? '';
+    if (!node.childNodes || node.childNodes.length === 0) {
+      return typeof node.textContent === 'string' ? node.textContent : '';
+    }
+    return node.childNodes.map(collectTextFromNode).join('');
+  };
+  const findFirst = (predicate, node = rootContainer) => {
+    if (predicate(node)) return node;
+    for (const child of node.children ?? []) {
+      const match = findFirst(predicate, child);
+      if (match) return match;
+    }
+    return null;
+  };
+  return {
+    rootContainer,
+    collectText: (node = rootContainer) => collectTextFromNode(node),
+    findByAttribute: (attr, val) => findFirst((node) => node.getAttribute?.(attr) === val),
+    restore: () => {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+    },
+  };
+}
 
 test('TC-CRT-19.1: resolveCritiqueToastViewState separates completed, error, cancelled, and processing without fake completion', () => {
   const errorStatus = {
@@ -311,28 +482,200 @@ test('TC-CRT-19.3: recoverInterruptedCritique preserves existing critique on can
   assert.equal(currentCritique, '복구된 신규 비평');
 });
 
-test('TC-CRT-19.4: GlobalCritiqueToast, useCritiqueStatusPolling, and usePhotoDetail wire DEFECT-07 helpers cleanly', () => {
-  const toastSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/critique/GlobalCritiqueToast.tsx'),
-    'utf8',
-  );
-  const pollingSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
-    'utf8',
-  );
-  const detailSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/usePhotoDetail.ts'),
-    'utf8',
-  );
+test('TC-CRT-19.4: GlobalCritiqueToast, pollAndRecoverCritique, and usePhotoDetail wire DEFECT-07 helpers in real execution', async (t) => {
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origGetPhotoDetail = api.getPhotoDetail;
+  const origGetPhotoCritique = api.getPhotoCritique;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const initialState = useAppStore.getState();
 
-  assert.equal(toastSource.includes('resolveCritiqueToastViewState'), true);
-  assert.equal(toastSource.includes('!toastView.isTerminal'), true);
-  assert.equal(toastSource.includes('isCompleted ?'), false);
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
 
-  assert.equal(pollingSource.includes('pollAndRecoverCritiqueWith'), true);
-  assert.equal(pollingSource.includes('비평 생성 오류'), false);
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    helpers.clearAllPhotoJobCleanupTimers(helpers.activeCritiqueCleanupTimers);
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    api.getPhotoDetail = origGetPhotoDetail;
+    api.getPhotoCritique = origGetPhotoCritique;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    console.warn = origWarn;
+    console.error = origError;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      selectedPhotoId: initialState.selectedPhotoId,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+      apiPort: initialState.apiPort,
+    });
+    domEnv.restore();
+  });
 
-  assert.equal(detailSource.includes('recoverInterruptedCritique'), true);
+  // 1. GlobalCritiqueToast renders 'error', 'cancelled', and 'processing' states via resolveCritiqueToastViewState
+  const cases = [
+    {
+      runKey: 101,
+      payload: { photo_id: 'p-toast-19', step: 0, total_steps: 4, message: '오류 발생: CUDA Out of Memory', progress: 0, status: 'error' },
+      expectedText: '오류 발생: CUDA Out of Memory',
+      expectedTitle: '닫기',
+      forbiddenText: '비평 생성 완료',
+    },
+    {
+      runKey: 102,
+      payload: { photo_id: 'p-toast-19', step: 0, total_steps: 4, message: '비평 생성이 사용자에 의해 중단되었습니다.', progress: 0, status: 'cancelled' },
+      expectedText: '비평 생성이 사용자에 의해 중단되었습니다.',
+      expectedTitle: '닫기',
+      forbiddenText: '비평 생성 완료',
+    },
+    {
+      runKey: 103,
+      payload: { photo_id: 'p-toast-19', step: 2, total_steps: 4, message: '비평 작성 중', progress: 50, status: 'processing' },
+      expectedText: '비평 작성 중',
+      expectedTitle: '비평 중단',
+      forbiddenText: '비평 생성 완료',
+    },
+  ];
+
+  for (const item of cases) {
+    api.getCritiqueStatus = async () => item.payload;
+    await React.act(async () => {
+      useAppStore.setState({
+        selectedPhotoId: null,
+        activeCritiqueJob: { photoId: 'p-toast-19', fileName: 'toast19.jpg', runKey: item.runKey },
+        generatingCritiquePhotoIds: item.payload.status === 'processing' ? new Set(['p-toast-19']) : new Set(),
+      });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(GlobalCritiqueToast, { key: `toast-${item.runKey}` }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    const renderedText = domEnv.collectText();
+    assert.equal(renderedText.includes(item.expectedText), true);
+    assert.equal(renderedText.includes(item.forbiddenText), false);
+    assert.ok(domEnv.findByAttribute('title', item.expectedTitle));
+  }
+
+  // 2. pollAndRecoverCritique propagates backend error immediately without hardcoded '비평 생성 오류'
+  let hookRecoveryCalls = 0;
+  api.getCritiqueStatus = async (photoId) => {
+    hookRecoveryCalls += 1;
+    return {
+      photo_id: photoId,
+      step: 0,
+      total_steps: 4,
+      message: '오류 발생: OOM',
+      progress: 0,
+      status: 'error',
+    };
+  };
+  await assert.rejects(
+    () => pollAndRecoverCritique('p-hook-err', new AbortController().signal),
+    (err) => err instanceof CritiqueRecoveryError && err.message === '오류 발생: OOM',
+  );
+  assert.equal(hookRecoveryCalls, 1);
+
+  // 3. usePhotoDetail wires recoverInterruptedCritique cleanly on 'cancelled' vs 'error'
+  configureApiPortProvider(() => 43210);
+  console.warn = () => {};
+  console.error = () => {};
+
+  api.getPhotoDetail = async (id) => ({
+    id,
+    file_name: 'recover19.jpg',
+    file_path: '/photos/recover19.jpg',
+    file_size: 1024,
+    mime_type: 'image/jpeg',
+    is_favorite: false,
+    metadata: null,
+    ai_analysis: {
+      caption: 'Existing caption',
+      tags: ['street'],
+      aesthetic_tags: [],
+      is_user_edited: false,
+      critique: '기존 저장된 비평 본문입니다.',
+      critique_en: null,
+      overall_score: 85,
+      iaa_score: 86,
+      iqa_score: 84,
+      ista_score: 85,
+      critique_updated_at: '2026-12-13T10:00:00Z',
+    },
+  });
+
+  let latestDetail = null;
+  function DetailProbe() {
+    latestDetail = usePhotoDetail();
+    return null;
+  }
+
+  await React.act(async () => {
+    useAppStore.setState({
+      apiPort: 43210,
+      selectedPhotoId: 'photo-19-recover',
+      activeCritiqueJob: null,
+      generatingCritiquePhotoIds: new Set(),
+    });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(DetailProbe)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  assert.equal(latestDetail?.critique, '기존 저장된 비평 본문입니다.');
+
+  // Backend cancelled during network drop -> preserves existing critique, no error set
+  api.getPhotoCritique = async () => {
+    throw new Error('Network dropped');
+  };
+  api.getCritiqueStatus = async (id) => ({
+    photo_id: id,
+    step: 0,
+    total_steps: 4,
+    message: '비평 생성이 사용자에 의해 중단되었습니다.',
+    progress: 0,
+    status: 'cancelled',
+  });
+  await React.act(async () => {
+    await latestDetail.handleRequestCritique();
+  });
+  assert.equal(latestDetail.critique, '기존 저장된 비평 본문입니다.');
+  assert.equal(latestDetail.critiqueError, null);
+
+  // Backend error during network drop -> preserves existing critique and sets critiqueError
+  api.getCritiqueStatus = async (id) => ({
+    photo_id: id,
+    step: 0,
+    total_steps: 4,
+    message: '오류 발생: GPU timeout',
+    progress: 0,
+    status: 'error',
+  });
+  await React.act(async () => {
+    await latestDetail.handleRequestCritique();
+  });
+  assert.equal(latestDetail.critique, '기존 저장된 비평 본문입니다.');
+  assert.equal(latestDetail.critiqueError, '비평을 생성하는 도중 오류가 발생했습니다.');
+
+  await React.act(async () => {
+    root.unmount();
+  });
 });
 
 test('REFACTOR-09.1: normalizeCritiqueProgress and resolveCritiqueToastViewState clamp non-finite, negative, and >100 progress values to 0..100 integers', () => {

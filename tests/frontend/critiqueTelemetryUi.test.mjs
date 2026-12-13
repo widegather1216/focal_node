@@ -61,26 +61,211 @@ const { CritiqueProgressWidget } = await import(
 const { PhotoCritiqueView } = await import(
   '../../src/components/detail/PhotoCritiqueView.tsx'
 );
+const { GlobalCritiqueToast } = await import(
+  '../../src/components/critique/GlobalCritiqueToast.tsx'
+);
+const { CritiqueView } = await import(
+  '../../src/components/CritiqueView.tsx'
+);
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
-test('TC-CRT-29.1: useCritiqueStatusPolling uses 400ms default interval while preserving timer, inFlight, visibility, and terminal guards', () => {
+test('TC-CRT-29.1: useCritiqueStatusPolling uses 400ms default interval, preserves timer/inFlight/visibility/terminal guards, and GlobalCritiqueToast renders telemetry summary', async (t) => {
   assert.equal(DEFAULT_CRITIQUE_POLL_INTERVAL_MS, 400);
 
-  const pollingSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
-    'utf8',
-  );
-  assert.equal(pollingSource.includes('options?.intervalMs ?? DEFAULT_CRITIQUE_POLL_INTERVAL_MS'), true);
-  assert.equal(pollingSource.includes('clearScheduledTimer'), true);
-  assert.equal(pollingSource.includes('inFlight'), true);
-  assert.equal(pollingSource.includes("document.visibilityState === 'hidden'"), true);
-  assert.equal(pollingSource.includes('isTerminalCritiqueStatus'), true);
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const initialStoreState = useAppStore.getState();
 
-  const toastSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/critique/GlobalCritiqueToast.tsx'),
-    'utf8',
-  );
-  assert.equal(toastSource.includes('data-testid="toast-telemetry-summary"'), true);
-  assert.equal(toastSource.includes("toastView.phase === 'processing' && toastView.telemetrySummary"), true);
+  globalThis.requestAnimationFrame = (cb) => origSetTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => origClearTimeout(id);
+
+  const scheduledTimeouts = [];
+  let nextTimeoutId = 1;
+  globalThis.setTimeout = (fn, delay = 0, ...args) => {
+    if (delay < 100) {
+      return origSetTimeout(fn, delay, ...args);
+    }
+    const id = nextTimeoutId++;
+    scheduledTimeouts.push({ id, fn, delay, cleared: false });
+    return { __mockTimerId: id };
+  };
+  globalThis.clearTimeout = (handle) => {
+    if (handle && typeof handle === 'object' && '__mockTimerId' in handle) {
+      const entry = scheduledTimeouts.find((item) => item.id === handle.__mockTimerId);
+      if (entry) entry.cleared = true;
+      return;
+    }
+    origClearTimeout(handle);
+  };
+
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const helpers = await import('../../src/utils/critiqueRequestHelpers.ts');
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    helpers.clearAllPhotoJobCleanupTimers(helpers.activeCritiqueCleanupTimers);
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    useAppStore.setState({
+      activeCritiqueJob: initialStoreState.activeCritiqueJob,
+      selectedPhotoId: initialStoreState.selectedPhotoId,
+      generatingCritiquePhotoIds: initialStoreState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  });
+
+  let pollCallCount = 0;
+  let resolvePendingPoll = null;
+  let nextPollResponse = {
+    photo_id: 'photo-29',
+    step: 1,
+    total_steps: 4,
+    message: '점수 산출 중',
+    progress: 15,
+    status: 'processing',
+  };
+
+  api.getCritiqueStatus = async () => {
+    pollCallCount += 1;
+    if (pollCallCount === 2) {
+      return new Promise((resolve) => {
+        resolvePendingPoll = resolve;
+      });
+    }
+    return nextPollResponse;
+  };
+
+  function PollingProbe({ photoId, enabled }) {
+    useCritiqueStatusPolling(photoId, enabled);
+    return null;
+  }
+
+  // 1. Default interval (no options) schedules 400ms timer after poll #1
+  await React.act(async () => {
+    root.render(React.createElement(PollingProbe, { photoId: 'photo-29', enabled: true }));
+  });
+  assert.equal(pollCallCount, 1);
+  assert.equal(scheduledTimeouts.length, 1);
+  assert.equal(scheduledTimeouts[0].delay, 400);
+
+  // 2. While poll #2 is inFlight, wake-up focus event must NOT fire duplicate concurrent poll
+  await React.act(async () => {
+    scheduledTimeouts[0].fn();
+    await Promise.resolve();
+  });
+  assert.equal(pollCallCount, 2);
+  await React.act(async () => {
+    domEnv.dispatchWindowEvent('focus');
+    await Promise.resolve();
+  });
+  assert.equal(pollCallCount, 2);
+
+  // Complete poll #2 -> schedules another 400ms timer
+  await React.act(async () => {
+    resolvePendingPoll(nextPollResponse);
+    await Promise.resolve();
+  });
+  assert.equal(scheduledTimeouts.length, 2);
+  assert.equal(scheduledTimeouts[1].delay, 400);
+
+  // 3. Hidden document ignores visibilitychange/focus; visible document wakes & fetches
+  domEnv.document.visibilityState = 'hidden';
+  await React.act(async () => {
+    domEnv.dispatchDocumentEvent('visibilitychange');
+    domEnv.dispatchWindowEvent('focus');
+    await Promise.resolve();
+  });
+  assert.equal(pollCallCount, 2);
+
+  // 4. Visible wake-up receiving terminal status clears timer and stops further polling
+  domEnv.document.visibilityState = 'visible';
+  nextPollResponse = {
+    photo_id: 'photo-29',
+    step: 4,
+    total_steps: 4,
+    message: '비평 완료',
+    progress: 100,
+    status: 'completed',
+  };
+  const timeoutCountBeforeTerminal = scheduledTimeouts.length;
+  await React.act(async () => {
+    domEnv.dispatchDocumentEvent('visibilitychange');
+    await Promise.resolve();
+  });
+  assert.equal(pollCallCount, 3);
+  assert.equal(scheduledTimeouts[1].cleared, true);
+  assert.equal(scheduledTimeouts.length, timeoutCountBeforeTerminal);
+
+  // 5. GlobalCritiqueToast renders toast-telemetry-summary during processing and hides it on error
+  globalThis.setTimeout = origSetTimeout;
+  globalThis.clearTimeout = origClearTimeout;
+
+  api.getCritiqueStatus = async (photoId) => ({
+    photo_id: photoId,
+    step: 3,
+    total_steps: 4,
+    message: '심층 비평 작성 중',
+    progress: 70,
+    status: 'processing',
+    sub_phase: 'generating',
+    generated_tokens: 190,
+    tokens_per_sec: 42.5,
+    elapsed_sec: 9,
+  });
+  await React.act(async () => {
+    useAppStore.setState({
+      selectedPhotoId: null,
+      activeCritiqueJob: { photoId: 'photo-toast-29', fileName: 'toast29.jpg', runKey: 1 },
+      generatingCritiquePhotoIds: new Set(['photo-toast-29']),
+    });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(GlobalCritiqueToast)),
+    );
+    await Promise.resolve();
+  });
+  const summaryNode = domEnv.findByTestId('toast-telemetry-summary');
+  assert.ok(summaryNode);
+  assert.equal(domEnv.collectText(summaryNode), '42.5 tok/s · 00:09');
+
+  api.getCritiqueStatus = async (photoId) => ({
+    photo_id: photoId,
+    step: 3,
+    total_steps: 4,
+    message: '오류 발생: GPU fault',
+    progress: 0,
+    status: 'error',
+    tokens_per_sec: 42.5,
+    elapsed_sec: 9,
+  });
+  await React.act(async () => {
+    useAppStore.setState({
+      selectedPhotoId: null,
+      activeCritiqueJob: { photoId: 'photo-toast-29-err', fileName: 'toast29err.jpg', runKey: 2 },
+      generatingCritiquePhotoIds: new Set(),
+    });
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(GlobalCritiqueToast, { key: 'err-toast' }),
+      ),
+    );
+    await Promise.resolve();
+  });
+  assert.equal(domEnv.findByTestId('toast-telemetry-summary'), null);
 });
 
 test('TC-CRT-29.2: telemetry formatters handle all 6 sub_phases, finite-number guards, live_scores chips, and toast priority', () => {
@@ -424,6 +609,30 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
   assert.equal(gemmaStandaloneHtml.includes('data-testid="critique-live-scores"'), false);
   assert.equal(gemmaStandaloneHtml.includes('NaN'), false);
   assert.equal(gemmaStandaloneHtml.includes('undefined'), false);
+
+  for (const [rawProgress, expectedLabel] of [
+    [Number.NaN, '(5%)'],
+    [Number.POSITIVE_INFINITY, '(5%)'],
+    [-10, '(5%)'],
+    [150, '(100%)'],
+  ]) {
+    const boundedHtml = renderToStaticMarkup(
+      React.createElement(CritiqueProgressWidget, {
+        photoId: 'photo-bounds',
+        status: {
+          photo_id: 'photo-bounds',
+          step: 2,
+          total_steps: 4,
+          message: '경계값 테스트',
+          progress: rawProgress,
+          status: 'processing',
+        },
+      }),
+    );
+    assert.equal(boundedHtml.includes(expectedLabel), true);
+    assert.equal(boundedHtml.includes('NaN'), false);
+    assert.equal(boundedHtml.includes('Infinity'), false);
+  }
 });
 
 test('TC-CRT-31.1: executeCritiqueRequest assigns distinct runKey per run and scopes isCritiquePostPending strictly to HTTP POST lifetime', async () => {
@@ -589,24 +798,171 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
   assert.equal(case2Statuses[0].status, 'error');
   assert.equal(case2Terminals[0].status, 'error');
 
-  // Case 3: Component wiring checks for runKey, isCritiquePostPending, and render-time key scoping
-  const toastSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/critique/GlobalCritiqueToast.tsx'),
-    'utf8',
-  );
-  const viewSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/detail/PhotoCritiqueView.tsx'),
-    'utf8',
-  );
-  const pollingSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
-    'utf8',
-  );
-  assert.equal(toastSource.includes('runKey: activeJobRunKey'), true);
-  assert.equal(toastSource.includes('isRequestInFlight'), true);
-  assert.equal(viewSource.includes('isRequestInFlight'), true);
-  assert.equal(pollingSource.includes('createCritiqueStatusPoller'), true);
-  assert.equal(pollingSource.includes('statusEntry?.key === activeKey'), true);
+  // Case 3: Mounted PhotoCritiqueView + GlobalCritiqueToast enforce runKey, isCritiquePostPending, and activeKey scoping
+  const helpers = await import('../../src/utils/critiqueRequestHelpers.ts');
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const initialStoreState = useAppStore.getState();
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+
+  const controllersByPhoto = new Map();
+  const timersByPhoto = new Map();
+  let resolvePost = null;
+  let reqPromise = null;
+  let currentStatusPayload = {
+    photo_id: 'photo-wiring',
+    step: 4,
+    total_steps: 4,
+    message: '이전 비평 완료',
+    progress: 100,
+    status: 'completed',
+    critique: 'STALE',
+  };
+
+  try {
+    api.getCritiqueStatus = async (photoId) => ({ ...currentStatusPayload, photo_id: photoId });
+
+    const generatingIds = new Set();
+    let activeJob = null;
+    reqPromise = helpers.executeCritiqueRequest({
+      photoId: 'photo-wiring',
+      fileName: 'wiring.jpg',
+      controllersByPhoto,
+      timersByPhoto,
+      isGenerating: (id) => generatingIds.has(id),
+      isMounted: () => true,
+      getSelectedPhotoId: () => useAppStore.getState().selectedPhotoId,
+      requestCritique: () =>
+        new Promise((resolve) => {
+          resolvePost = resolve;
+        }),
+      recoverCritique: async () => ({ status: 'aborted', critique: null }),
+      recoverInterruptedCritique: async () => {},
+      addGeneratingPhotoId: (id) => {
+        generatingIds.add(id);
+        useAppStore.setState({ generatingCritiquePhotoIds: new Set(generatingIds) });
+      },
+      removeGeneratingPhotoId: (id) => {
+        generatingIds.delete(id);
+        useAppStore.setState({ generatingCritiquePhotoIds: new Set(generatingIds) });
+      },
+      setActiveCritiqueJob: (job) => {
+        activeJob = job;
+        useAppStore.setState({ activeCritiqueJob: job });
+      },
+      getActiveCritiqueJob: () => activeJob,
+      getActiveCritiqueJobPhotoId: () => activeJob?.photoId ?? null,
+      onSetActiveCritiqueText: () => {},
+      onSetError: () => {},
+      onClearError: () => {},
+      invalidateCritiqueQueries: () => {},
+    });
+
+    useAppStore.setState({ selectedPhotoId: 'photo-wiring' });
+    await React.act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(PhotoCritiqueView, {
+            photoId: 'photo-wiring',
+            critique: null,
+            loadingCritique: true,
+            onRequestCritique: () => {},
+          }),
+          React.createElement(GlobalCritiqueToast),
+        ),
+      );
+    });
+
+    // While POST is pending, stale 'completed' MUST be ignored -> widget shows fallback '(5%)'
+    const textDuringStale = domEnv.collectText();
+    assert.equal(textDuringStale.includes('이전 비평 완료'), false);
+    assert.equal(textDuringStale.includes('(5%)'), true);
+
+    // Close detail panel while POST is still pending -> GlobalCritiqueToast stays in processing ('비평 중단')
+    await React.act(async () => {
+      useAppStore.setState({ selectedPhotoId: null });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(GlobalCritiqueToast),
+        ),
+      );
+    });
+    assert.equal(domEnv.collectText().includes('비평 생성 완료'), false);
+    assert.ok(domEnv.findByAttribute('title', '비평 중단'));
+
+    // Switching to another photo with pending poll must NOT flash previous photo's status
+    currentStatusPayload = {
+      photo_id: 'photo-wiring',
+      step: 2,
+      total_steps: 4,
+      message: '실측 진행 중',
+      progress: 44,
+      status: 'processing',
+    };
+    await React.act(async () => {
+      useAppStore.setState({ selectedPhotoId: 'photo-wiring' });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(PhotoCritiqueView, {
+            photoId: 'photo-wiring',
+            critique: null,
+            loadingCritique: true,
+            onRequestCritique: () => {},
+          }),
+        ),
+      );
+    });
+    assert.equal(domEnv.collectText().includes('실측 진행 중'), true);
+
+    api.getCritiqueStatus = () => new Promise(() => {});
+    await React.act(async () => {
+      useAppStore.setState({ selectedPhotoId: 'photo-other' });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(PhotoCritiqueView, {
+            photoId: 'photo-other',
+            critique: null,
+            loadingCritique: true,
+            onRequestCritique: () => {},
+          }),
+        ),
+      );
+    });
+    assert.equal(domEnv.collectText().includes('실측 진행 중'), false);
+    assert.equal(domEnv.collectText().includes('(5%)'), true);
+  } finally {
+    await React.act(async () => {
+      resolvePost?.({ status: 'completed', critique: 'DONE' });
+      await reqPromise;
+      root.unmount();
+    });
+    queryClient.clear();
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    helpers.clearAllPhotoJobCleanupTimers(timersByPhoto);
+    useAppStore.setState({
+      activeCritiqueJob: initialStoreState.activeCritiqueJob,
+      selectedPhotoId: initialStoreState.selectedPhotoId,
+      generatingCritiquePhotoIds: initialStoreState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  }
 });
 
 function createMinimalReactDomEnv() {
@@ -614,26 +970,49 @@ function createMinimalReactDomEnv() {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const noop = () => {};
+  const winListeners = new Map();
+  const docListeners = new Map();
+  const addListener = (store, type, fn) => {
+    if (!store.has(type)) store.set(type, new Set());
+    store.get(type).add(fn);
+  };
+  const removeListener = (store, type, fn) => {
+    store.get(type)?.delete(fn);
+  };
+  const dispatchFrom = (store, type) => {
+    for (const fn of store.get(type) ?? []) fn({ type });
+  };
   class FakeIFrame {}
   const fakeWindow = {
-    addEventListener: noop,
-    removeEventListener: noop,
+    addEventListener: (type, fn) => addListener(winListeners, type, fn),
+    removeEventListener: (type, fn) => removeListener(winListeners, type, fn),
     HTMLIFrameElement: FakeIFrame,
   };
   let fakeDocument;
   const makeNode = (tag) => {
+    const attributes = new Map();
     const node = {
       nodeType: 1,
       tagName: tag.toUpperCase(),
       style: {},
+      attributes,
       children: [],
       childNodes: [],
       parentNode: null,
       ownerDocument: null,
+      focus: noop,
+      blur: noop,
       appendChild(child) {
+        if (child.parentNode && child.parentNode !== node) {
+          child.parentNode.removeChild(child);
+        }
         child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
         node.childNodes.push(child);
-        if (child.nodeType === 1) node.children.push(child);
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
+          node.children.push(child);
+        }
         return child;
       },
       removeChild(child) {
@@ -643,23 +1022,34 @@ function createMinimalReactDomEnv() {
         return child;
       },
       insertBefore(child, before) {
+        if (child.parentNode && child.parentNode !== node) {
+          child.parentNode.removeChild(child);
+        }
         child.parentNode = node;
+        node.childNodes = node.childNodes.filter((item) => item !== child);
         const idx = before ? node.childNodes.indexOf(before) : -1;
         if (idx >= 0) {
           node.childNodes.splice(idx, 0, child);
         } else {
           node.childNodes.push(child);
         }
-        if (child.nodeType === 1 && !node.children.includes(child)) {
+        if (child.nodeType === 1) {
+          node.children = node.children.filter((item) => item !== child);
           node.children.push(child);
         }
         return child;
       },
       addEventListener: noop,
       removeEventListener: noop,
-      setAttribute: noop,
-      removeAttribute: noop,
-      getAttribute: () => null,
+      setAttribute(name, value) {
+        attributes.set(name, String(value));
+      },
+      removeAttribute(name) {
+        attributes.delete(name);
+      },
+      getAttribute(name) {
+        return attributes.get(name) ?? null;
+      },
     };
     return node;
   };
@@ -668,8 +1058,9 @@ function createMinimalReactDomEnv() {
     visibilityState: 'visible',
     defaultView: fakeWindow,
     activeElement: null,
-    addEventListener: noop,
-    removeEventListener: noop,
+    body: makeNode('BODY'),
+    addEventListener: (type, fn) => addListener(docListeners, type, fn),
+    removeEventListener: (type, fn) => removeListener(docListeners, type, fn),
     createElement: (tag) => {
       const node = makeNode(tag);
       node.ownerDocument = fakeDocument;
@@ -683,6 +1074,7 @@ function createMinimalReactDomEnv() {
     createTextNode: (text) => ({ nodeType: 3, textContent: String(text), nodeValue: String(text) }),
     createComment: (text) => ({ nodeType: 8, textContent: String(text) }),
   };
+  fakeDocument.body.ownerDocument = fakeDocument;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.document = fakeDocument;
   globalThis.window = fakeWindow;
@@ -697,9 +1089,36 @@ function createMinimalReactDomEnv() {
     }
     return node.childNodes.map(collectTextFromNode).join('');
   };
+  const findFirst = (predicate, node = rootContainer) => {
+    if (predicate(node)) return node;
+    for (const child of node.children ?? []) {
+      const match = findFirst(predicate, child);
+      if (match) return match;
+    }
+    return null;
+  };
+  const triggerClick = (node) => {
+    const propsKey = Object.keys(node).find((key) => key.startsWith('__reactProps$'));
+    const handler = propsKey ? node[propsKey]?.onClick : null;
+    if (typeof handler !== 'function') {
+      throw new Error(`No React onClick handler found on <${node.tagName}>`);
+    }
+    return handler({
+      stopPropagation() {},
+      preventDefault() {},
+      currentTarget: node,
+      target: node,
+    });
+  };
   return {
     rootContainer,
+    document: fakeDocument,
     collectText: (node = rootContainer) => collectTextFromNode(node),
+    findByAttribute: (attr, val) => findFirst((node) => node.getAttribute?.(attr) === val),
+    findByTestId: (testId) => findFirst((node) => node.getAttribute?.('data-testid') === testId),
+    dispatchWindowEvent: (type) => dispatchFrom(winListeners, type),
+    dispatchDocumentEvent: (type) => dispatchFrom(docListeners, type),
+    triggerClick,
     restore: () => {
       globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
       globalThis.document = prevDoc;
@@ -801,26 +1220,81 @@ test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disa
   });
   assert.equal(latestStatus?.progress, 10);
 
-  // Verify PhotoCritiqueView wires activeCritiqueJob.runKey scoped by photoId
-  useAppStore.setState({
-    activeCritiqueJob: { photoId: 'photo-reanalyze', fileName: 'a.jpg', runKey: 42 },
-  });
-  const viewMarkup = renderToStaticMarkup(
-    React.createElement(PhotoCritiqueView, {
-      photoId: 'photo-reanalyze',
-      critique: null,
-      loadingCritique: true,
-      onRequestCritique: () => {},
-    }),
-  );
-  assert.equal(viewMarkup.includes('AI 사진 비평'), true);
+  // Verify PhotoCritiqueView scopes activeCritiqueJob.runKey by photoId in live DOM renders
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  try {
+    api.getCritiqueStatus = async (photoId) => {
+      if (pollCall === 2) {
+        pollCall += 1;
+        return {
+          photo_id: photoId,
+          step: 4,
+          total_steps: 4,
+          message: '1회차 완료',
+          progress: 100,
+          status: 'completed',
+        };
+      }
+      return new Promise(() => {});
+    };
+    pollCall = 2;
+    await React.act(async () => {
+      useAppStore.setState({
+        activeCritiqueJob: { photoId: 'photo-reanalyze-view', fileName: 'a.jpg', runKey: 42 },
+      });
+      root.render(
+        React.createElement(PhotoCritiqueView, {
+          photoId: 'photo-reanalyze-view',
+          critique: null,
+          loadingCritique: true,
+          onRequestCritique: () => {},
+        }),
+      );
+      await Promise.resolve();
+    });
+    assert.equal(domEnv.collectText().includes('1회차 완료'), true);
 
-  const viewSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/detail/PhotoCritiqueView.tsx'),
-    'utf8',
-  );
-  assert.equal(viewSource.includes('runKey:'), true);
-  assert.equal(viewSource.includes('activeCritiqueJob?.photoId === photoId'), true);
+    // An unrelated activeCritiqueJob must NOT leak its runKey onto another photo, and a new runKey
+    // on the same photo must clear the previous cached 100% status while run 2 is still pending.
+    await React.act(async () => {
+      useAppStore.setState({
+        activeCritiqueJob: { photoId: 'photo-other-view', fileName: 'other.jpg', runKey: 99 },
+      });
+      root.render(
+        React.createElement(PhotoCritiqueView, {
+          photoId: 'photo-reanalyze-view',
+          critique: null,
+          loadingCritique: true,
+          onRequestCritique: () => {},
+        }),
+      );
+      await Promise.resolve();
+    });
+    assert.equal(domEnv.collectText().includes('1회차 완료'), false);
+
+    await React.act(async () => {
+      useAppStore.setState({
+        activeCritiqueJob: { photoId: 'photo-reanalyze-view', fileName: 'a.jpg', runKey: 43 },
+      });
+      root.render(
+        React.createElement(PhotoCritiqueView, {
+          photoId: 'photo-reanalyze-view',
+          critique: null,
+          loadingCritique: true,
+          onRequestCritique: () => {},
+        }),
+      );
+      await Promise.resolve();
+    });
+    assert.equal(domEnv.collectText().includes('1회차 완료'), false);
+    assert.equal(domEnv.collectText().includes('(5%)'), true);
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+  }
 });
 
 test('REFACTOR-09.3: useCritiqueStatusPolling guards notifyRequestSettled across photoId A->B switch and enables settlement for new photo B', async (t) => {
@@ -922,12 +1396,30 @@ test('REFACTOR-09.3: useCritiqueStatusPolling guards notifyRequestSettled across
   });
   assert.equal(pollCountsByPhoto['photo-C'], 2);
 
-  // Verify activeKey / pollerKeyRef guard exists in useCritiqueStatusPolling
-  const pollingSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/hooks/useCritiqueStatusPolling.ts'),
-    'utf8',
-  );
-  assert.equal(pollingSource.includes('pollerKeyRef.current === activeKey'), true);
+  // 3. Same photoId with runKey change (3 -> 4) + inFlight true -> false in the same render:
+  // pollerKeyRef.current !== activeKey must block notifyRequestSettled on the superseded poller.
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-C',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 4, isRequestInFlight: true },
+      }),
+    );
+  });
+  assert.equal(pollCountsByPhoto['photo-C'], 3);
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(PollingProbe, {
+        photoId: 'photo-C',
+        enabled: true,
+        options: { intervalMs: 5000, runKey: 5, isRequestInFlight: false },
+      }),
+    );
+  });
+  // Only runKey 5's initial poll runs (4), NOT an extra notifyRequestSettled poll on runKey 4!
+  assert.equal(pollCountsByPhoto['photo-C'], 4);
 });
 
 test('REFACTOR-10.1: api.getCritiqueStatus encodes photoId, forwards AbortSignal, and useCritiqueStatusPolling aborts in-flight fetch on stop', async (t) => {
@@ -1011,12 +1503,15 @@ test('REFACTOR-10.2: GlobalCritiqueToast gates polling when DetailPanel is open,
   globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
   const initialState = useAppStore.getState();
   const root = createRoot(domEnv.rootContainer);
-  const queryClient = new QueryClient();
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
 
   t.after(async () => {
     await React.act(async () => {
       root.unmount();
     });
+    queryClient.clear();
     api.getCritiqueStatus = origGetCritiqueStatus;
     globalThis.requestAnimationFrame = origRaf;
     globalThis.cancelAnimationFrame = origCancelRaf;
@@ -1096,22 +1591,86 @@ test('REFACTOR-10.2: GlobalCritiqueToast gates polling when DetailPanel is open,
   assert.equal(renderedToastText.includes('100%'), true);
   assert.equal(renderedToastText.includes('비평 생성 진행 중'), false);
 
-  // Verify AnimatePresence wraps conditional rendering internally (not short-circuited by `if (!activeCritiqueJob) return null;`)
-  const toastSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/critique/GlobalCritiqueToast.tsx'),
-    'utf8',
-  );
-  const animateIdx = toastSource.indexOf('<AnimatePresence>');
-  const earlyReturnIdx = toastSource.indexOf('if (!activeCritiqueJob) return null;');
-  assert.equal(animateIdx !== -1, true);
-  assert.equal(earlyReturnIdx === -1 || earlyReturnIdx > animateIdx, true);
-  assert.equal(toastSource.includes('!isDetailOpen'), true);
+  // Verify AnimatePresence wraps conditional rendering internally: transitioning activeCritiqueJob -> null
+  // keeps CritiqueToastCard mounted while exit frames are pending, rather than short-circuiting immediately.
+  const queuedRafs = [];
+  globalThis.requestAnimationFrame = (cb) => {
+    queuedRafs.push(cb);
+    return queuedRafs.length;
+  };
+  await React.act(async () => {
+    useAppStore.setState({ activeCritiqueJob: null });
+    root.render(
+      React.createElement(Harness, {
+        selectedPhotoId: null,
+        activeJob: null,
+      }),
+    );
+  });
+  assert.equal(domEnv.collectText().includes('비평 생성 완료'), true);
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
 
-  // Verify CritiqueView renders CritiqueErrorBanner for deletion errors outside the scroll body
-  const critiqueViewSource = fs.readFileSync(
-    path.resolve(process.cwd(), 'src/components/CritiqueView.tsx'),
-    'utf8',
-  );
-  assert.equal(critiqueViewSource.includes('CritiqueErrorBanner'), true);
-  assert.equal(critiqueViewSource.includes('deleteError'), true);
+  // Verify CritiqueView renders CritiqueErrorBanner outside scroll body when deletion fails
+  const origGetCritiques = api.getCritiques;
+  const origDeleteCritique = api.deleteCritique;
+  const origConfirm = globalThis.confirm;
+  const origConsoleError = console.error;
+  configureApiPortProvider(() => 43210);
+  try {
+    api.getCritiques = async () => [
+      {
+        photo_id: 'photo-cv-err',
+        file_name: 'cv_err.jpg',
+        file_path: '/photos/cv_err.jpg',
+        critique: '기존 비평 본문',
+        critique_updated_at: '2026-12-13T10:00:00Z',
+        overall_score: 88,
+        iaa_score: 90,
+        iqa_score: 85,
+        ista_score: 87,
+      },
+    ];
+    api.deleteCritique = async () => {
+      throw new Error('DB locked');
+    };
+    globalThis.confirm = () => true;
+    console.error = () => {};
+
+    await React.act(async () => {
+      useAppStore.setState({ apiPort: 43210 });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(CritiqueView),
+        ),
+      );
+    });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const deleteBtn = domEnv.findByAttribute('title', '비평 삭제');
+    assert.ok(deleteBtn, 'Expected CritiqueView delete button to render');
+    await React.act(async () => {
+      domEnv.triggerClick(deleteBtn);
+    });
+    await React.act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+
+    const alertBanner = domEnv.findByAttribute('role', 'alert');
+    assert.ok(alertBanner, 'Expected CritiqueErrorBanner role="alert" on deletion failure');
+    assert.equal(domEnv.collectText(alertBanner).includes('비평 삭제 실패: DB locked'), true);
+  } finally {
+    await React.act(async () => {
+      root.unmount();
+    });
+    api.getCritiques = origGetCritiques;
+    api.deleteCritique = origDeleteCritique;
+    globalThis.confirm = origConfirm;
+    console.error = origConsoleError;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({ apiPort: initialState.apiPort });
+  }
 });
