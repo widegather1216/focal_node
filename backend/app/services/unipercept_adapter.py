@@ -206,6 +206,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         """Acquires GPU_LOCK -> self.lock after unloading idle peer and checking cancellation."""
         from services.critique_status import critique_status_manager
 
+        self._wait_for_peer_handoff(photo_id=photo_id, run_id=run_id)
         with acquire_gpu_excluding_peer(_get_loaded_gemma_peer, photo_id=photo_id, run_id=run_id):
             with self.lock:
                 if photo_id:
@@ -223,6 +224,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
                 if self.active_requests == 0:
                     self.pending_unload = False
                 self.active_requests += 1
+                self._adjust_thread_request_depth(1)
 
     def _release_model_for_request(self, photo_id: Optional[str] = None, run_id: Optional[int] = None) -> None:
         """Decrements active_requests and unloads model if cancelled or unload was deferred."""
@@ -230,6 +232,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         with self.lock:
             self.last_used_time = time.time()
             self.active_requests = max(0, self.active_requests - 1)
+            self._adjust_thread_request_depth(-1)
             is_cancelled = False
             if photo_id:
                 from services.critique_status import critique_status_manager
@@ -238,6 +241,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             if self.active_requests > 0 and is_cancelled:
                 self.pending_unload = True
             should_unload = self.active_requests == 0 and (self.pending_unload or is_cancelled)
+            if self.active_requests == 0:
+                self._notify_state_changed_locked()
         if should_unload:
             self.unload_model()
 
