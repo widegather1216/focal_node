@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 4건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,9 +46,8 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-09 (🔴 Must Fix) 해결 완료` — `PhotoCritiqueView.tsx` `activeCritiqueJob.runKey` 전달, `useCritiqueStatusPolling.ts` `!enabled || !photoId` 시 `setStatusEntry(null)` 및 `prevInFlightRef`/`pollerKeyRef.current === activeKey` 가드 적용, `critiqueStatusHelpers.ts` `normalizeCritiqueProgress` 도입 및 `resolveCritiqueToastViewState` `0..100` 정수 클램핑을 적용하고 `REFACTOR-09.1~09.3` Red ➔ Green 회귀 검증을 마침.
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-10 (🟡 Should Fix) 해결 완료` — `GlobalCritiqueToast` `isDetailOpen` 폴링 게이팅·`<AnimatePresence>` 내부 렌더링·`CritiqueToastCard` 분리, `useCritiqueStatusPolling` `runKey` 상태 캐시 공유 및 `stop()` `AbortController` 중단, `critiqueRequestHelpers` `activeCritiqueCleanupTimers`(4000ms)·`scheduleOwnedPhotoJobCleanupTimer`·`isOwnedCritiqueJob`·`executeCritiqueDeletion` 오류 전파(`usePhotoDetail`/`CritiqueView` `CritiqueErrorBanner`), `api.getCritiqueStatus` `encodeURIComponent`/`AbortSignal` 적용 후 `REFACTOR-10.1~10.5` Red ➔ Green 회귀 검증을 마침.
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `REFACTOR-10` (`🟡 Should Fix`): `GlobalCritiqueToast` 중복 400ms 폴링·`3500ms` vs `4000ms` 타이머 경합·`AnimatePresence` exit 무효화, `api.getCritiqueStatus` 인코딩/`AbortSignal` 및 삭제 오류 미노출
   - `REFACTOR-11` (`🟡 Should Fix`): 백엔드 `except TypeError: pass` 제거·비유한 점수/평점 가드·`"Z"` UTC 파싱·`low_cpu_mem_usage`·`HF_HUB_CACHE`·`BaseKeepAliveModel` 언로드 안전성 보강
   - `REFACTOR-12` (`🟡 Should Fix`): `engine_used` 누락/폴백 정합화, `generate_deep_critique` 빈 출력 조기 거부, 어댑터 수명주기·스코어보드 중복 및 >30줄 함수(`Rule 4.1`) 통합 리팩토링
   - `REFACTOR-13` (`🟡 Should Fix`): `test_critique_cancellation.py` 데드 스파이/과모킹 해소 및 프론트엔드 `.includes(...)` 정적 문자열 검사 실실행 전환
@@ -56,6 +55,6 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 - **기존 검증 기준 명령어**:
   - `npx tsc --noEmit && npm run build` (`PASS`) · `grep -rnE ":\s*any\b|\bas\s+any\b" src/` (`0건`)
   - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`289 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`126 passed`)
+  - `node --test tests/frontend/*.test.mjs` (`130 passed`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 REFACTOR-10 티켓 해결해줘"`
+  - `"03_ai_critique 도메인의 REFACTOR-11 티켓 해결해줘"`

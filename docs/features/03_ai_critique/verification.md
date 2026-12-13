@@ -169,17 +169,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`126 passed`, [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) `REFACTOR-09.1` · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-09.2~09.3` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
 
 ### [REFACTOR-10] 토스트 중복 400ms 폴링·정리 타이머 경합(`3500ms` vs `4000ms`), `AnimatePresence` exit 무효화, `api.getCritiqueStatus` 인코딩/`AbortSignal` 및 삭제 오류 미노출 정비
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L76-L103) · [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L6-L348) · [`api.ts :: getCritiqueStatus`](../../../src/services/api.ts#L324-L331)
-- **위반 규칙**: Lifecycle Timer Ownership / Framer Motion Exit Contract / API Client Consistency
-- **발견된 문제**:
-  - `GlobalCritiqueToast`가 `isDetailOpen` 상태에서도 400ms 폴링을 중복 실행하고 `if (!activeCritiqueJob) return null;`이 `<AnimatePresence>` 외부에 있어 종료 애니메이션이 생략됨. `finalizeCritiqueRequest`의 `3500ms` 정리 타이머가 토스트 `4000ms` 타이머보다 먼저 `activeCritiqueJob`을 `runKey` 검증 없이 지우며 훅 로컬 `timersByPhoto`가 언마운트 시 고아화됨. `getCritiqueStatus`는 `encodeURIComponent`·`AbortSignal`이 없고 `executeCritiqueDeletion`은 오류를 UI로 전파하지 않음.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // GlobalCritiqueToast: Boolean(activeJobPhotoId && !isDetailOpen) 폴링 게이팅 및 <AnimatePresence>{isVisible && activeCritiqueJob && ...}</AnimatePresence>
-  // critiqueRequestHelpers: activeCritiqueJob 해제는 토스트/스토어 runKey 검증으로 일원화; api.getCritiqueStatus에 encodeURIComponent(photoId) + signal 추가
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L171-L288) · [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L1-L445) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L23-L270) · [`api.ts :: getCritiqueStatus`](../../../src/services/api.ts#L324-L334) · [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts#L42-L60) · [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L195-L246) · [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L35-L140)
+  - **원인 및 조치**: `GlobalCritiqueToast` 폴링을 `Boolean(activeJobPhotoId && !isDetailOpen)`로 게이팅하고 `useCritiqueStatusPolling`의 `runKey` 기반 `cachedStatusByRunKey` 공유로 패널 닫힘 직후 `5%` 가짜 플래시·중복 폴링을 제거했으며, `<AnimatePresence>` 내부 조건부 렌더링(`key` 포함)과 `CritiqueToastCard` 분리로 `exit` 애니메이션을 복원함. 또한 `activeCritiqueCleanupTimers` + `CRITIQUE_JOB_CLEANUP_DELAY_MS(4000ms)` + `scheduleOwnedPhotoJobCleanupTimer`/`isOwnedCritiqueJob`으로 `3500ms` vs `4000ms` 경합 및 `runKey` 소유권 위반을 일원화 해소하고, `api.getCritiqueStatus`에 `encodeURIComponent(photoId)`·`AbortSignal`(폴러 `stop()` 중단 연동)을 적용하며, `executeCritiqueDeletion`(`onSetError`) 및 `CritiqueView`(`deleteError` + `CritiqueErrorBanner`)로 삭제 오류를 UI에 노출함.
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`130 passed`, [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-10.1~10.2` · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs) `REFACTOR-10.4~10.5` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
 
 ### [REFACTOR-11] 백엔드 텔레메트리·DB 헬퍼·런타임 방어코딩(`except TypeError: pass`, 비유한 점수, `"Z"` UTC 파싱, `low_cpu_mem_usage`, `HF_HUB_CACHE`, `BaseKeepAliveModel` 언로드) 보강
 - **심각도**: 🟡 Should Fix (권장 조치)

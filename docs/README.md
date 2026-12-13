@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-09` 해결 완료)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-10` 해결 완료)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 5`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-10~14 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-09` (`🔴 Must Fix`) 해결 완료 (`PhotoCritiqueView` `runKey` 전달 · `useCritiqueStatusPolling` `!enabled || !photoId` 시 `setStatusEntry(null)` 및 `pollerKeyRef.current === activeKey` 가드 · `critiqueStatusHelpers` `normalizeCritiqueProgress` `0..100` 정수 클램핑 · `node --test` `126 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 4`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-11~14 해결 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-10` (`🟡 Should Fix`) 해결 완료 (`GlobalCritiqueToast` `isDetailOpen` 폴링 게이팅·`<AnimatePresence>` 내부 렌더링 · `useCritiqueStatusPolling` `runKey` 캐시 공유/중단 `AbortSignal` · `critiqueRequestHelpers` `activeCritiqueCleanupTimers`(4000ms)/`runKey` 소유권 일원화 · `api.getCritiqueStatus` `encodeURIComponent`/`AbortSignal` · `executeCritiqueDeletion`/`CritiqueView` 삭제 오류 `CritiqueErrorBanner` 노출 · `node --test` `130 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 REFACTOR-10 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-11 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 5` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / REFACTOR-09 (🔴 Must Fix) 해결... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 4` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | - |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-10` (`🟡 Should Fix`) 해결 완료 (`GlobalCritiqueToast.tsx` 폴링을 `Boolean(activeJobPhotoId && !isDetailOpen)`로 게이팅하고 `<AnimatePresence>` 내부 조건부 렌더링(`key` 포함)·`CritiqueToastCard` 분리로 `exit` 애니메이션을 복원했으며, `useCritiqueStatusPolling.ts`에 `runKey` 기반 `cachedStatusByRunKey` 공유 및 `stop()` `AbortController` 중단을 추가해 패널 닫힘 직후 `5%` 가짜 플래시·비행중 폴링 누수를 차단함; `critiqueRequestHelpers.ts`에 `activeCritiqueCleanupTimers`(4000ms)·`scheduleOwnedPhotoJobCleanupTimer`·`isOwnedCritiqueJob`을 신설해 `usePhotoDetail.ts`/`critiqueSlice.ts`/`GlobalCritiqueToast.tsx` 정리 타이머 소유권과 `runKey` 검증을 일원화하고 `executeCritiqueDeletion`·`CritiqueView.tsx` 삭제 오류를 `CritiqueErrorBanner`로 전파했으며, `api.ts :: getCritiqueStatus`에 `encodeURIComponent(photoId)` 및 선택적 `AbortSignal`을 적용함 · `REFACTOR-10.1~10.5` Red ➔ Green · `node --test` `130 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`).
 
 - **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-09` (`🔴 Must Fix`) 해결 완료 (`PhotoCritiqueView.tsx`가 `activeCritiqueJob.runKey`를 `photoId` 조건부로 `useCritiqueStatusPolling`에 전달하도록 보강하고, `useCritiqueStatusPolling.ts`에서 `!enabled || !photoId` 시 `setStatusEntry(null)` 초기화 및 `prevInFlightRef`(`{ key, inFlight }`)·`pollerKeyRef.current === activeKey` 가드로 `photoId` 전환(`A->B`)·`isRequestInFlight` 해제 동시 발생 시 오폴링을 차단했으며, `critiqueStatusHelpers.ts`에 `normalizeCritiqueProgress` 공유 헬퍼를 신설해 `resolveCritiqueToastViewState`의 `NaN`/`Infinity`/음수/`>100` `progress`를 `0..100` 정수로 안전 클램핑함 · `REFACTOR-09.1~09.3` Red ➔ Green · `node --test` `126 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건` · `pytest` `289 passed`).
 
