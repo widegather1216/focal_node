@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: debugging
+status: sign-off
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `36/36 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -46,12 +46,12 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-13 (🟡 Should Fix) 해결 완료` — `test_critique_cancellation.py` `DEFECT-02` Case 3 `PIL.Image(8x8)` 실실행/취소 언로드 검증 및 `DEFECT-05` 데드 스파이 제거·`worker1_resurrected`/`gemma_loads` 실단언 적용, `test_critique_repository_and_api.py` `"Z"` UTC 라운드트립 및 `engine=None`/생략 API 테스트 추가, 프론트엔드 `critiqueTelemetryUi.test.mjs`·`critiqueStatusAndToast.test.mjs`·`critiqueDetailLifecycle.test.mjs`의 `.includes(...)` 정적 문자열 검사를 React SSR 및 실마운트 훅/컴포넌트 실행 단언(`PhotoCritiqueView`·`GlobalCritiqueToast`·`CritiqueView`·`DetailPanel`·`useCritiqueStatusPolling`·`usePhotoDetail`·`useAppStore`)과 `CritiqueProgressWidget` `progress` 경계값 테스트로 전면 전환함(`src/` 무변경).
+- **직전 완료 작업**: `2026-12-13 / systematic-debugger / REFACTOR-14 (🟢 Nitpick) 해결 완료 및 03_ai_critique 🟢 Sign-Off 달성` — `CritiqueProgressWidget` 미사용 `photoId` 제거 및 `normalizeCritiqueProgress` 정수 반올림, `App.css` 신규 토큰 기반 비평 UI/헬퍼 CSS 변수 일원화, `api.ts`(`response`/`errorMessage`)·`PhotoCritiqueView`(`event`)·`unipercept_adapter.py`(`{key: value}`) 네이밍 정제, 데드 `_mock_vqa_mode`·`max_retries`·`.chat` 파일 가드 우회 제거 및 임시 파일 테스트 정합화, `mlx_adapters.py` `logger` 통합 및 비평 테스트 `critique_status_manager.clear()` 자동 정리 보강 완료.
 - **남은 Open 티켓 요약 (`verification.md` 참조)**:
-  - `REFACTOR-14` (`🟢 Nitpick`): `res`/`err`/`e`/`k`/`v` 네이밍, 데드 `photoId`/`_mock_vqa_mode`/`max_retries` 제거 및 CSS 디자인 토큰 일원화
+  - 없음 (`0 / 0` open · `36/36 (100%)` AC/TC `PASS`)
 - **기존 검증 기준 명령어**:
   - `npx tsc --noEmit && npm run build` (`PASS`) · `grep -rnE ":\s*any\b|\bas\s+any\b" src/` (`0건`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`299 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`300 passed`)
   - `node --test tests/frontend/*.test.mjs` (`132 passed`)
 - **다음 세션 포커스 및 추천 실행 프롬프트**:
-  - `"03_ai_critique 도메인의 REFACTOR-14 티켓 해결해줘"`
+  - `03_ai_critique` `🟢 Sign-Off` 완료. 다음 Active 도메인 개발 재개: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"` (또는 `"02_search_curation 도메인 Step 1 개발 진행해줘"`)

@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · Open 1건)`
+- **검증 상태**: `🟢 Sign-Off (전수 검증 & 클린코드 감사 완료 · Open 0건)`
 - **인수 조건 통과율**: `36 / 36 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -197,13 +197,8 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`299 passed`) · `node --test tests/frontend/*.test.mjs` (`132 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
 
 ### [REFACTOR-14] `03_ai_critique` 코드 위생(`res`/`err`/`e`/`k`/`v` 네이밍, 데드 프롭/플래그, CSS 디자인 토큰 일원화)
-- **심각도**: 🟢 Nitpick (사소함 - 단독 존재 시 선택적 조치)
-- **위치**: [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx#L11-L254) · [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L90-L237) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L119-L266) · [`api.ts`](../../../src/services/api.ts#L265-L331) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L646-L847) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L508-L597)
-- **위반 규칙**: Rule 4.2 Naming / Dead Code / Design Tokens
-- **발견된 문제**:
-  - `CritiqueProgressWidget` 미사용 `photoId` 프롭·소수 `progress` 미반올림, UI/헬퍼 하드코딩 색상(`#ef4444`/`#f87171`/`rgba(...)` → `var(--status-danger)`/`--bg-hover` 등), `api.ts` `res`/`err`·UI `e`·`unipercept_adapter.py#L791` `{k: v}`, 데드 `_mock_vqa_mode`·미사용 `max_retries`·`not hasattr(self.model, "chat")` 파일 가드 우회, `mlx_adapters.py` 중복 `logger`+`print` 및 테스트 상태 `clear()` 누락.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // 미사용 photoId/_mock_vqa_mode/max_retries 제거, res/err/e/k/v 정식 네이밍 치환, CSS 변수 치환 및 테스트 정리 보강
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`App.css`](../../../src/App.css) · [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx) · [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx) · [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx) · [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts) · [`api.ts`](../../../src/services/api.ts) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) · [`test_adaptive_scoring.py`](../../../backend/tests/test_adaptive_scoring.py) · [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) · [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py) · [`test_unipercept.py`](../../../backend/tests/test_unipercept.py) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs)
+  - **원인 및 조치**: `CritiqueProgressWidget`의 미사용 `photoId` 프롭을 호출처(`PhotoCritiqueView`, `critiqueTelemetryUi.test.mjs`)와 함께 제거하고 `normalizeCritiqueProgress`로 소수 `progress`를 정수 반올림함. `App.css`에 `--bg-track`·`--status-danger-light/text/subtle/border`·`--text-on-accent` 토큰을 추가해 `CritiqueProgressWidget`·`GlobalCritiqueToast`·`CritiqueErrorBanner`·`PhotoCritiqueView`·`critiqueStatusHelpers`의 하드코딩 색상을 CSS 변수로 일원화하고, `api.ts`(`res`/`err`→`response`/`errorMessage`)·`PhotoCritiqueView`(`e`→`event`)·`unipercept_adapter.py`(`{k: v}`→`{key: value}`) 네이밍을 정제함. `unipercept_adapter.py`의 데드 `_mock_vqa_mode`·미사용 `max_retries`·`not hasattr(self.model, "chat")` 파일 가드 우회를 제거하고 기존 테스트(`test_adaptive_scoring.py`, `test_critique_telemetry.py`, `test_critique_cancellation.py`)를 임시 파일 기반으로 정합화했으며, `mlx_adapters.py` 이중 `logger`+`print` 정리 및 비평 테스트 `critique_status_manager.clear()` 자동 정리를 보강함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`300 passed`) · `node --test tests/frontend/*.test.mjs` (`132 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
