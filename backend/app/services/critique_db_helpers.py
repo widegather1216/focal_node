@@ -72,12 +72,15 @@ def build_metadata_dict(meta: Any) -> dict[str, Any]:
 
 
 def normalize_updated_at(updated_at: Any) -> Any:
-    """Converts ISO datetime string to datetime object if needed."""
+    """Converts ISO datetime string (including trailing 'Z') to datetime object if needed."""
     if not isinstance(updated_at, str):
         return updated_at
+    normalized_iso = updated_at.strip()
+    if normalized_iso.endswith(("Z", "z")):
+        normalized_iso = f"{normalized_iso[:-1]}+00:00"
     try:
-        return datetime.datetime.fromisoformat(updated_at)
-    except Exception as date_err:
+        return datetime.datetime.fromisoformat(normalized_iso)
+    except ValueError as date_err:
         print(f"[ChatService] Failed to parse updated_at string '{updated_at}': {date_err}", flush=True)
         return updated_at
 

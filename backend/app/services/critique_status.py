@@ -160,10 +160,10 @@ def _query_db_critique_fallback(photo_id: str) -> Optional[Dict[str, Any]]:
                 "status": "completed",
                 "critique": ai_row.critique,
                 "critique_en": ai_row.critique_en,
-                "overall_score": ai_row.overall_score,
-                "iaa_score": ai_row.iaa_score,
-                "iqa_score": ai_row.iqa_score,
-                "ista_score": ai_row.ista_score,
+                "overall_score": _sanitize_finite_float(ai_row.overall_score),
+                "iaa_score": _sanitize_finite_float(ai_row.iaa_score),
+                "iqa_score": _sanitize_finite_float(ai_row.iqa_score),
+                "ista_score": _sanitize_finite_float(ai_row.ista_score),
                 "critique_updated_at": updated_at_str,
                 **_empty_telemetry_fields(),
             }
@@ -184,7 +184,7 @@ class CritiqueStatusManager:
         self._explicit_elapsed_photos: Set[str] = set()
         self._run_seq: int = 0
         self._lock = threading.Lock()
-        self._max_history = max_history
+        self._max_history = max(1, max_history)
 
     @staticmethod
     def set_run_context(photo_id: str, run_id: int) -> contextvars.Token:
@@ -378,10 +378,10 @@ class CritiqueStatusManager:
                 "status": status,
                 "critique": extra.get("critique"),
                 "critique_en": extra.get("critique_en"),
-                "overall_score": extra.get("overall_score"),
-                "iaa_score": extra.get("iaa_score"),
-                "iqa_score": extra.get("iqa_score"),
-                "ista_score": extra.get("ista_score"),
+                "overall_score": _sanitize_finite_float(extra.get("overall_score")),
+                "iaa_score": _sanitize_finite_float(extra.get("iaa_score")),
+                "iqa_score": _sanitize_finite_float(extra.get("iqa_score")),
+                "ista_score": _sanitize_finite_float(extra.get("ista_score")),
                 "critique_updated_at": extra.get("critique_updated_at"),
                 **telemetry_fields,
             }

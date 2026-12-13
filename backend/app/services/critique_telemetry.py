@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import math
 import os
 import re
 import threading
 import time
 from typing import Any, Callable, Dict, Optional, Tuple
+
+logger = logging.getLogger("focal_node.critique_telemetry")
 
 UNIPERCEPT_DISPLAY_NAME = "UniPercept 14B"
 GEMMA_DISPLAY_NAME = "Gemma 4 12B"
@@ -262,8 +265,8 @@ def _resolve_tqdm_total(args: Tuple[Any, ...], kwargs: Dict[str, Any], inner: An
             iterable_len = len(args[0])
             if iterable_len > 0:
                 return iterable_len
-        except TypeError:
-            pass
+        except TypeError as len_err:
+            logger.debug("Iterable length unavailable for tqdm total resolution (%s)", len_err)
     inner_total = _resolve_positive_int(getattr(inner, "total", None))
     return inner_total if inner_total is not None else 0
 
@@ -304,9 +307,14 @@ class _TqdmTelemetryProxy:
             yield item
         self._emit(force=True)
 
-    def update(self, increment: int = 1) -> Any:
+    def update(self, increment: int | float = 1) -> Any:
+        is_numeric = not isinstance(increment, bool) and isinstance(increment, (int, float))
+        is_finite_numeric = is_numeric and (isinstance(increment, int) or math.isfinite(float(increment)))
+        if is_numeric and not is_finite_numeric:
+            logger.debug("Ignoring non-finite tqdm update increment: %r", increment)
+            return None
         result = self._inner.update(increment)
-        if not isinstance(increment, bool) and isinstance(increment, (int, float)) and increment > 0:
+        if is_finite_numeric and increment > 0:
             self._loaded += int(increment)
             self._emit()
         return result

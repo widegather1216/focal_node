@@ -75,7 +75,11 @@ def _load_fallback_unipercept(
 
     with hf_tqdm_progress_hook(on_weight_progress):
         loaded_model = AutoModel.from_pretrained(
-            model_id, torch_dtype=torch.float32, trust_remote_code=True, **extra_kwargs
+            model_id,
+            torch_dtype=torch.float32,
+            trust_remote_code=True,
+            low_cpu_mem_usage=True,
+            **extra_kwargs,
         ).to(device)
     if hasattr(loaded_model, "eval"):
         loaded_model.eval()
@@ -157,6 +161,25 @@ def load_unipercept_components(
         )
 
 
+def _resolve_hf_hub_cache_dir() -> str:
+    """Resolves HuggingFace Hub cache directory from env vars or huggingface_hub constants."""
+    env_hub_cache = os.environ.get("HF_HUB_CACHE")
+    if env_hub_cache:
+        return os.path.expanduser(env_hub_cache)
+    env_hf_home = os.environ.get("HF_HOME")
+    if env_hf_home:
+        return os.path.join(os.path.expanduser(env_hf_home), "hub")
+    try:
+        import huggingface_hub.constants as hf_constants
+
+        hub_cache = getattr(hf_constants, "HF_HUB_CACHE", None)
+        if isinstance(hub_cache, str) and hub_cache:
+            return os.path.expanduser(hub_cache)
+    except Exception as hub_err:
+        print(f"[UniPerceptAdapter] HF_HUB_CACHE lookup fallback: {hub_err}", flush=True)
+    return os.path.expanduser("~/.cache/huggingface/hub")
+
+
 def resolve_conversation_template(model: Any) -> Optional[Any]:
     """Dynamically loads conversation template from transformers_modules or HF snapshot cache."""
     template_name = getattr(model.config, "template", "internvl2_5") if hasattr(model, "config") else "internvl2_5"
@@ -170,7 +193,7 @@ def resolve_conversation_template(model: Any) -> Optional[Any]:
     import glob
     import importlib.util
 
-    hf_cache = os.path.expanduser("~/.cache/huggingface/hub/models--widegather--unipercept-mirror")
+    hf_cache = os.path.join(_resolve_hf_hub_cache_dir(), "models--widegather--unipercept-mirror")
     conv_files = glob.glob(os.path.join(hf_cache, "**", "conversation.py"), recursive=True)
     if not conv_files:
         return None

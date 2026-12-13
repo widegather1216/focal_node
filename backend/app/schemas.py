@@ -64,10 +64,10 @@ class AIAnalysisSchema(BaseModel):
     is_user_edited: bool = False
     critique: Optional[str] = None
     critique_en: Optional[str] = None
-    overall_score: Optional[float] = None
-    iaa_score: Optional[float] = None
-    iqa_score: Optional[float] = None
-    ista_score: Optional[float] = None
+    overall_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iaa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iqa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    ista_score: Optional[float] = Field(default=None, allow_inf_nan=False)
     critique_updated_at: Optional[str] = None
 
 class PhotoDetailResponse(BaseModel):
@@ -152,15 +152,15 @@ class SimilarSearchRequest(BaseModel):
 
 class CritiqueRequest(BaseModel):
     photo_id: str
-    engine: Optional[str] = "unipercept"
+    engine: Optional[Literal["unipercept", "gemma4", "gemma"]] = "unipercept"
 
 class CritiqueResponse(BaseModel):
     critique: str
     critique_en: Optional[str] = None
-    overall_score: Optional[float] = None
-    iaa_score: Optional[float] = None
-    iqa_score: Optional[float] = None
-    ista_score: Optional[float] = None
+    overall_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iaa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iqa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    ista_score: Optional[float] = Field(default=None, allow_inf_nan=False)
     critique_updated_at: Optional[str] = None
     engine_used: Optional[str] = "unipercept"
     status: Optional[str] = "completed"
@@ -182,10 +182,10 @@ class CritiqueItemResponse(BaseModel):
     iso: Optional[int] = None
     critique: str
     critique_en: Optional[str] = None
-    overall_score: Optional[float] = None
-    iaa_score: Optional[float] = None
-    iqa_score: Optional[float] = None
-    ista_score: Optional[float] = None
+    overall_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iaa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iqa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    ista_score: Optional[float] = Field(default=None, allow_inf_nan=False)
     critique_updated_at: Optional[str] = None
 
 class CritiqueSummaryRequest(BaseModel):
@@ -222,10 +222,10 @@ class CritiqueStatusResponse(BaseModel):
     status: str
     critique: Optional[str] = None
     critique_en: Optional[str] = None
-    overall_score: Optional[float] = None
-    iaa_score: Optional[float] = None
-    iqa_score: Optional[float] = None
-    ista_score: Optional[float] = None
+    overall_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iaa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    iqa_score: Optional[float] = Field(default=None, allow_inf_nan=False)
+    ista_score: Optional[float] = Field(default=None, allow_inf_nan=False)
     critique_updated_at: Optional[str] = None
     sub_phase: Optional[CritiqueSubPhase] = None
     model_name: Optional[str] = None

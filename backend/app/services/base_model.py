@@ -155,34 +155,49 @@ class BaseKeepAliveModel:
             or self.tokenizer is not None
         )
 
-    def _keep_alive_loop(self):
-        while True:
-            time.sleep(5)
+    def _try_keep_alive_unload(self) -> bool:
+        """Attempts timeout unload under GPU_LOCK -> self.lock; returns True if loop should stop."""
+        with GPU_LOCK:
             with self.lock:
-                if self.active_requests > 0:
-                    continue
                 if not self._has_loaded_components_locked():
                     self.timer_active = False
-                    break
-                elapsed = time.time() - self.last_used_time
-                if elapsed < self.keep_alive_timeout:
-                    continue
+                    return True
+                if self.active_requests > 0:
+                    return False
+                if (time.time() - self.last_used_time) < self.keep_alive_timeout:
+                    return False
+                print(
+                    f"[{self.model_name}] Keep-alive timeout reached ({self.keep_alive_timeout}s). Unloading model...",
+                    flush=True,
+                )
+                self._unload_model_locked()
+                return True
 
-            with GPU_LOCK:
+    def _keep_alive_loop(self):
+        try:
+            while True:
+                time.sleep(5)
                 with self.lock:
-                    if self.active_requests == 0 and self._has_loaded_components_locked():
-                        elapsed = time.time() - self.last_used_time
-                        if elapsed >= self.keep_alive_timeout:
-                            print(f"[{self.model_name}] Keep-alive timeout reached ({self.keep_alive_timeout}s). Unloading model...", flush=True)
-                            self._unload_model_locked()
-                            break
-                    elif not self._has_loaded_components_locked():
+                    if self.active_requests > 0:
+                        continue
+                    if not self._has_loaded_components_locked():
                         self.timer_active = False
                         break
+                    if (time.time() - self.last_used_time) < self.keep_alive_timeout:
+                        continue
+                if self._try_keep_alive_unload():
+                    break
+        finally:
+            with self.lock:
+                if self.timer_thread is None or self.timer_thread is threading.current_thread():
+                    self.timer_active = False
 
     def _unload_model_locked(self):
         """Internal locked method to clear references and trigger memory garbage collection."""
-        self._on_unload()
+        try:
+            self._on_unload()
+        except Exception as unload_err:
+            logger.exception("[%s] Custom _on_unload hook failed during unload: %s", self.model_name, unload_err)
 
         self.model = None
         self.processor = None
