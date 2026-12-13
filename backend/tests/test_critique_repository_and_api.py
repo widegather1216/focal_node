@@ -503,3 +503,72 @@ def test_list_critiques_empty_photo_ids_returns_empty(client, db_session):
     assert "비평 데이터가 존재하지 않습니다" in resp_empty_list.json()["detail"]
 
 
+def test_tc_crt_36_inference_value_error_sets_error_status_unloads_and_returns_500(
+    client, db_session, monkeypatch
+):
+    """
+    DEFECT-17 / TC-CRT-36:
+    1. Non-existent photo_id (and legacy monkeypatched ValueError in _get_photo_and_metadata)
+       must still return HTTP 404 and clear status back to 'idle' (DEFECT-12 contract).
+    2. ValueError raised during inference (after metadata lookup) must transition status to
+       'error', invoke _unload_critique_models(force=True), and return HTTP 500 (never 404
+       and never leave status stuck in 'processing').
+    """
+    from unittest.mock import MagicMock
+    from services.critique_status import critique_status_manager
+
+    # (a-1) Real missing photo_id -> HTTP 404 & idle status
+    missing_id = "tc_crt_36_missing"
+    critique_status_manager.reset(missing_id)
+    resp_missing = client.post("/api/chat/critique", json={"photo_id": missing_id, "engine": "gemma"})
+    assert resp_missing.status_code == 404
+    assert critique_status_manager.get(missing_id)["status"] == "idle"
+
+    # (a-2) Legacy monkeypatched _get_photo_and_metadata raising plain ValueError -> HTTP 404 & idle
+    monkeypatched_missing_id = "tc_crt_36_monkeypatched_missing"
+    critique_status_manager.reset(monkeypatched_missing_id)
+    with monkeypatch.context() as m_ctx:
+        def raise_plain_value_error(_photo_id: str):
+            raise ValueError("Monkeypatched photo not found")
+
+        m_ctx.setattr("services.chat_service._get_photo_and_metadata", raise_plain_value_error)
+        resp_monkey_404 = client.post(
+            "/api/chat/critique", json={"photo_id": monkeypatched_missing_id, "engine": "gemma"}
+        )
+        assert resp_monkey_404.status_code == 404
+        assert critique_status_manager.get(monkeypatched_missing_id)["status"] == "idle"
+
+    # (b) Existing photo + ValueError during inference -> HTTP 500, status='error', force unload
+    photo_id = "tc_crt_36_cmyk_err"
+    _create_test_photo(db_session, photo_id, "cmyk_photo.jpg")
+    db_session.commit()
+    critique_status_manager.reset(photo_id)
+
+    unload_calls = []
+    monkeypatch.setattr(
+        "services.chat_service._unload_critique_models",
+        lambda force=False: unload_calls.append(force),
+    )
+
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.generate_deep_critique.side_effect = ValueError("Unsupported image mode CMYK")
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    try:
+        resp_err = client.post("/api/chat/critique", json={"photo_id": photo_id, "engine": "gemma"})
+        assert resp_err.status_code == 500
+        assert "Unsupported image mode CMYK" in resp_err.json()["detail"]
+
+        status_resp = client.get(f"/api/chat/critique/status/{photo_id}")
+        assert status_resp.status_code == 200
+        status_json = status_resp.json()
+        assert status_json["status"] == "error"
+        assert status_json["progress"] == 0
+        assert "Unsupported image mode CMYK" in status_json["message"]
+        assert unload_calls == [True]
+    finally:
+        critique_status_manager.clear(photo_id)
+
+
+
