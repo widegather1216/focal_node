@@ -58,6 +58,7 @@ flowchart TD
   - `[기존]` [`critiqueExportHelpers.ts`](../../../src/utils/critiqueExportHelpers.ts): Tauri 저장 다이얼로그/IPC, 이미지 디코딩 대기 및 A4 캔버스 PDF 슬라이싱
   - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션
   - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석에 텔레메트리 속도/세부 단계 요약 연동
+  - `[기존]` [`critiqueScoreHelpers.ts`](../../../src/utils/critiqueScoreHelpers.ts): 4종 평점(`overall`/`iaa`/`iqa`/`ista`) 및 영문 원문(`critique_en`) 정규화·선택 공유 헬퍼
   - `[기존]` [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts): `photoId`별 `AbortController`/타이머 격리, 비평 요청/취소/삭제 오케스트레이션 및 에러 맵
   - `[기존]` [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts): 기본 Polling 주기를 `400ms`로 단축(단일 타이머·`inFlight`·`visibility` 가드 유지)
   - `[기존]` [`useCritiqueDocumentModal.ts`](../../../src/hooks/useCritiqueDocumentModal.ts): 문서 뷰어 모달 상태·단축키·내보내기/팝아웃 오케스트레이션 훅

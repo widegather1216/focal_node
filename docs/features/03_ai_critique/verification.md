@@ -183,17 +183,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`295 passed`, `REFACTOR-11` 6종 Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`130 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [REFACTOR-12] 백엔드 `engine_used`·빈 출력 계약 정합화 및 어댑터 수명주기·스코어보드 중복·장문 함수(`Rule 4.1`) 통합 리팩토링
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`chat_service.py`](../../../backend/app/services/chat_service.py#L82-L461) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L314-L795) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L205-L998) · [`base_model.py`](../../../backend/app/services/base_model.py#L158-L348) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L43-L215) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L41-L71)
-- **위반 규칙**: Contract Accuracy / DRY / Rule 4.1 (함수 <= 30줄 · 중첩 <= 2)
-- **발견된 문제**:
-  - `chat_service.py`: `_finalize_critique_success`가 `payload.engine`을 그대로 반환해 `engine=None` 시 `None`, 폴백 시 `"unipercept"` 오보고; `_build_scoreboard_header`가 `format_score_info_text`와 중복. `mlx_adapters.py`: `generate_deep_critique` 빈 출력 조기 검증 및 EMA 기록 전 비공백 가드 누락. `GemmaAdapter`·`UniPerceptAdapter` 요청 획득/해제 상태 머신 중복, `base_model.py` 4~5중 중첩, 다수 >30줄 메서드 및 `PhotoCritiqueView`·`CritiqueContentRenderer` 점수 정규화 중복 존재.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // chat_service: 실제 수행 engine_used 전달 & format_score_info_text 재사용; generate_deep_critique 빈 출력 RuntimeError
-  // BaseKeepAliveModel: _acquire_for_request/_release_from_request 공통화 및 30줄 이하 헬퍼 분할; FE 점수 선택·progress 헬퍼 공유
-  ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`chat_service.py`](../../../backend/app/services/chat_service.py) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) · [`base_model.py`](../../../backend/app/services/base_model.py) · [`critiqueScoreHelpers.ts`](../../../src/utils/critiqueScoreHelpers.ts) · [`CritiqueContentRenderer.tsx`](../../../src/components/critique/CritiqueContentRenderer.tsx) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts)
+  - **원인 및 조치**: `chat_service.py`에서 `engine_outcome` 추적으로 `engine=None` ➔ `"unipercept"` 정규화 및 UniPercept→Gemma 폴백 시 `"gemma4"` 보고를 교정하고 `_build_scoreboard_header`를 제거해 `ai_parser.format_score_info_text`로 통합함. `mlx_adapters.py` `generate_deep_critique` 빈 출력 `RuntimeError` 차단 및 `_finalize_stream_telemetry` 공백 출력 EMA 스킵 가드를 추가함. `BaseKeepAliveModel`에 `_acquire_with_peer_exclusion`/`_release_request_slot`을 추출해 두 어댑터의 중복 수명주기 상태 머신을 통합하고(`GOTCHA-04`/`GOTCHA-13` 및 기존 메서드 시그니처 보존), 백엔드 4개 파일 장문/고중첩 함수를 `Rule 4.1` 기준으로 분할함. 프론트엔드는 `critiqueScoreHelpers.ts :: resolveCritiqueScores, resolveCritiqueEnglishText`로 4종 점수 정규화를 일원화하고 `PhotoCritiqueView`·`useCritiqueStatusPolling`을 소형 헬퍼로 분할함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`298 passed`, [`test_refactor_12_critique_cleanup.py`](../../../backend/tests/test_refactor_12_critique_cleanup.py) Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`132 passed`, [`critiqueScoreHelpers.test.mjs`](../../../tests/frontend/critiqueScoreHelpers.test.mjs) Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
 
 ### [REFACTOR-13] 비평 백엔드·프론트엔드 단위 테스트 실효성 보강(데드 스파이·과모킹 해소 및 정적 문자열 검사 실실행 전환)
 - **심각도**: 🟡 Should Fix (권장 조치)

@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-11` 해결 완료)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-12` 해결 완료)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 3`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-12~14 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-11` (`🟡 Should Fix`) 해결 완료 (`critique_telemetry.py` `logger.debug` 전환·`math.isfinite` 가드 · `schemas.py` 4종 평점 `allow_inf_nan=False`/`CritiqueRequest.engine` `Literal` 제약 · `critique_status.py` `max(1, max_history)`/`_sanitize_finite_float` · `critique_db_helpers.py` `"Z"` UTC 파싱 · `base_model.py` `_on_unload()` 격리/`_keep_alive_loop` `finally` · `unipercept_runtime.py` `low_cpu_mem_usage=True`/`HF_HUB_CACHE` 탐색 · `pytest` `295 passed` · `node --test` `130 passed` · `tsc && vite build` `PASS`)
+- **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 2`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-13~14 해결 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-12` (`🟡 Should Fix`) 해결 완료 (`chat_service.py` `engine_used` 정규화/폴백 교정·`format_score_info_text` 통합 · `mlx_adapters.py` `generate_deep_critique` 빈 출력 차단·공백 EMA 스킵 · `base_model.py` `_acquire_with_peer_exclusion`/`_release_request_slot` 공통화 및 `Rule 4.1` 분할 · `critiqueScoreHelpers.ts` 점수 선택 통합 및 FE 헬퍼 분할 · `pytest` `298 passed` · `node --test` `132 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 REFACTOR-12 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-13 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 3` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / REFACTOR-11 (🟡 Should Fix)... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `36/36 (100%)` | `0 / 2` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / REFACTOR-12 (🟡 Should Fix)... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-12` (`🟡 Should Fix`) 해결 완료 (`chat_service.py`에서 `engine_outcome` 추적으로 `engine=None` ➔ `"unipercept"` 정규화 및 UniPercept→Gemma 폴백 시 `"gemma4"` 보고를 교정하고 `_build_scoreboard_header`를 제거해 `ai_parser.format_score_info_text`로 통합함; `mlx_adapters.py` `generate_deep_critique` 빈 출력 `RuntimeError` 차단 및 `_finalize_stream_telemetry` 공백 출력 EMA 스킵 가드를 적용함; `BaseKeepAliveModel`에 `_acquire_with_peer_exclusion`/`_release_request_slot`을 추출해 `GemmaAdapter`/`UniPerceptAdapter` 수명주기 상태 머신을 통합(`GOTCHA-04`/`GOTCHA-13` 및 기존 시그니처 보존)하고 백엔드 4개 모듈 장문/고중첩 함수를 `Rule 4.1` 기준으로 분할함; 프론트엔드는 `critiqueScoreHelpers.ts`를 신설해 `PhotoCritiqueView`/`CritiqueContentRenderer` 4종 점수 정규화를 통합하고 `PhotoCritiqueView`·`useCritiqueStatusPolling`을 소형 헬퍼로 분할함 · `test_refactor_12_critique_cleanup.py` & `critiqueScoreHelpers.test.mjs` Red ➔ Green · `pytest` `298 passed` · `node --test` `132 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 
 - **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-11` (`🟡 Should Fix`) 해결 완료 (`critique_telemetry.py` `_resolve_tqdm_total` `logger.debug` 전환 및 `_TqdmTelemetryProxy.update` `math.isfinite(float(increment))` 가드 적용; `schemas.py` 4종 평점(`AIAnalysisSchema`/`CritiqueResponse`/`CritiqueItemResponse`/`CritiqueStatusResponse`) `allow_inf_nan=False` 및 `CritiqueRequest.engine` `Optional[Literal["unipercept", "gemma4", "gemma"]]` 제약; `critique_status.py` `max(1, max_history)` 및 `update()`/`_query_db_critique_fallback()` `_sanitize_finite_float` 정제; `critique_db_helpers.py` `normalize_updated_at` `"Z"`/`"z"` -> `"+00:00"` UTC 파싱 보강; `base_model.py` `_unload_model_locked` `_on_unload()` 예외 로깅 격리 및 `_keep_alive_loop` `try...finally` `timer_active=False` 보장; `unipercept_runtime.py` `_load_fallback_unipercept` `low_cpu_mem_usage=True` 및 `HF_HUB_CACHE`/`HF_HOME` 기반 `resolve_conversation_template` 탐색 적용 · `REFACTOR-11` 6종 Red ➔ Green · `pytest` `295 passed` · `node --test` `130 passed` · `tsc && vite build` `PASS`).
 
