@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-11 (by `systematic-debugger` — `03_ai_critique` `DEFECT-12` (P0) 해결 완료 · `DEFECT-13~17` 5건 잔여)
+> **최종 업데이트**: 2026-12-13 (by `systematic-debugger` — `03_ai_critique` `DEFECT-13` (P0) 해결 완료 · `DEFECT-14~17` 4건 잔여)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
-- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `03_ai_critique` `DEFECT 5건`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-12 해결 완료 ➔ P0 DEFECT-13 순차 해결 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-12` (P0) 해결 완료 (`CritiqueStatusManager.start_run()` 원자적 `processing` 선기록 및 `_load_photo_metadata_or_clear` 404 격리; `ActiveCritiqueJob.runKey`·`isCritiquePostPending`·`createCritiqueStatusPoller` Window A 인과 장벽 및 `activeKey` 1프레임 잔류 차단; `TC-CRT-31` Red ➔ Green · `pytest` `277 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`)
+- **Active 도메인**: [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) · [`03_ai_critique`](./features/03_ai_critique/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `03_ai_critique` `DEFECT 4건`)*
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-13 해결 완료 ➔ P1 DEFECT-14 순차 해결 대기)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-13` (P0) 해결 완료 (`base_model.py` `acquire_gpu_excluding_peer` 기본 `timeout_seconds=None` 전환·50ms 슬라이스 취소/락 획득·`_state_cond`/`_peer_waiters` 양보·`pending_unload` 오염 제거·`unload_model()` 슬라이스 탈출 및 `mlx_adapters.py`/`unipercept_adapter.py` `active_requests` 경계 정합화 · `TC-CRT-32` Red ➔ Green · `pytest` `283 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-13 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 DEFECT-14 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `31/36 (86%)` | `5 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-11 / systematic-debugger / DEFECT-12 (P0) 해결 완료 — 백엔드... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `32/36 (89%)` | `4 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-13 / systematic-debugger / DEFECT-13 (P0) 해결 완료 — base... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([전체 과거 이력 아카이브 (2026-10 ~ 2026-11)](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-13]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-13` (P0) 해결 완료 (`base_model.py` `acquire_gpu_excluding_peer` 기본 `timeout_seconds=None` 전환·단일 `try...finally`·50ms 슬라이스 락/취소 체크·`GPU_LOCK` 내 `unload_peer_model_if_idle` 선행 취소 가드 및 `pending_unload` 오염 제거, `BaseKeepAliveModel` `_state_cond`·`_peer_waiters` 양보(재진입 깊이 `0` 전용)·`unload_model()` 슬라이스 탈출 적용 및 `mlx_adapters.py` 비-GPU 전/후처리의 `active_requests` 외부 이전·`unipercept_adapter.py` `_wait_for_peer_handoff` 연동으로 >15s 정상 동시 실행 500/강등 및 인덱싱 기아를 해소함 · `TC-CRT-32` Red ➔ Green · `pytest` `283 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS`).
 
 - **`[2026-12-11]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-12` (P0) 해결 완료 (`critique_status.py` `start_run()`을 `reset()`/`clear()`와 분리해 `self._lock` 하에서 초기 `status="processing"`을 원자적 선기록하고 `chat_service.py` `_load_photo_metadata_or_clear`로 404 `ValueError`만 격리 `clear()` 적용; 프론트엔드 `critiqueSlice.ts` `ActiveCritiqueJob.runKey`·`critiqueRequestHelpers.ts` `isCritiquePostPending`·`useCritiqueStatusPolling.ts` `createCritiqueStatusPoller` 인과 장벽/`activeKey` 렌더 가드/`notifyRequestSettled` 및 `PhotoCritiqueView.tsx`·`GlobalCritiqueToast.tsx` 연동을 통해 선행 폴링 레이스·3.5초 재시도 고착·토스트 `"닫기"` 오동작을 해소함 · `TC-CRT-31` Red ➔ Green · `pytest` `277 passed` · `node --test` `123 passed` · `tsc && vite build` `PASS` · `src/` `any` `0건`).
 

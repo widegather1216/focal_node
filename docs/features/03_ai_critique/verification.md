@@ -93,7 +93,7 @@
 | `TC-CRT-29` | Happy | 프론트엔드 `400ms` 폴링, `CritiqueProgressWidget` 실측 텔레메트리/중간 점수 칩 렌더링 및 `GlobalCritiqueToast` 속도 요약 연동 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) |
 | `TC-CRT-30` | Negative | `engine="gemma4"` 단독 폴백 및 텔레메트리 필드 미포함 구응답 하위 호환 무오류 렌더링 | `AC-06` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
 | `TC-CRT-31` | Boundary | 재분석/재시도 시 `reset()` DB 폴백 공백 및 선행 폴링 레이스 차단 (`400ms` 폴링 유지·토스트 중단 정상) | `AC-06` | `PASS (Fixed in DEFECT-12)` | [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L344-L458) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L423-L604) |
-| `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `FAIL (DEFECT-13)` | `DEFECT-13` |
+| `TC-CRT-32` | Boundary | 다중 비평·인덱싱·종합요약 동시 실행 시 15초 초과 피어 모델 대기 (`acquire_gpu_excluding_peer` 강등/500 차단) | `AC-01` | `PASS (Fixed in DEFECT-13)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L1269-L1723) |
 | `TC-CRT-33` | Boundary | 비평 취소/오류/어댑터 정리 시 `GPU_LOCK` 하의 MPS/MLX 캐시 직렬화 (`SigLIP2` 동시 실행 보호) | `AC-01` | `FAIL (DEFECT-14)` | `DEFECT-14` |
 | `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `FAIL (DEFECT-15)` | `DEFECT-15` |
 | `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `FAIL (DEFECT-16)` | `DEFECT-16` |
@@ -111,10 +111,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`277 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` `0건`
 
 ### [DEFECT-13] `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 UniPercept → Gemma-only 사일런트 강등
-- **현재 상태**: 🟡 OPEN | **심각도/유형**: 🔴 P0 Critical · `Concurrency Race / Silent Degradation` | **실증**: `✅ Empirical Probe Reproduced`
-- **발생 위치**: [`base_model.py :: acquire_gpu_excluding_peer, unload_peer_model_if_idle`](../../../backend/app/services/base_model.py#L174-L217) · [`mlx_adapters.py :: _run_mlx_vlm_stream_generation, generate_perceptual_critique`](../../../backend/app/services/mlx_adapters.py#L464-L648) · [`unipercept_adapter.py :: _acquire_model_for_request, generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L209-L985) · [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L257-L259)
-- **원인 및 실증**: `acquire_gpu_excluding_peer`의 `deadline = monotonic() + 15.0`이 `GPU_LOCK.acquire()` 대기 시간까지 포함하며 정상 30~90초 추론 중 `active_requests == 1` 피어를 15초 만에 `RuntimeError`로 실패시킴(Gemma는 `GPU_LOCK` 해제 후 `finally`에서 `active_requests` 감소). UniPercept 진입 시 Gemma-only로 사일런트 강등, Gemma/인덱싱/종합요약 진입 시 500 크래시 유발(`P2_ACQUIRE_TIMEOUT: Timed out waiting for peer model unload before acquiring GPU_LOCK.`).
-- **최소 수정 방향**: `BaseKeepAliveModel`에 취소 가능한 조건 대기(`Condition`/유휴 전환 대기) 또는 적절한 상한 정책을 도입하고, `GemmaAdapter`의 `GPU_LOCK` 경계와 `active_requests` 해제 순서를 정합화.
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`base_model.py :: BaseKeepAliveModel, unload_peer_model_if_idle, acquire_gpu_excluding_peer`](../../../backend/app/services/base_model.py#L10-L348) · [`mlx_adapters.py :: GemmaAdapter`](../../../backend/app/services/mlx_adapters.py#L323-L785) · [`unipercept_adapter.py :: UniPerceptAdapter`](../../../backend/app/services/unipercept_adapter.py#L205-L247)
+  - **원인 및 조치**: 2-Way 경쟁 가설(Data/State Seam + Timeline/Lifecycle) 및 Devil's Advocate 교차 검증으로 ① `acquire_gpu_excluding_peer`의 15초 데드라인이 `GPU_LOCK.acquire()` 블로킹 시간과 `GemmaAdapter`의 `GPU_LOCK` 해제↔`_release_model_request()` 간극을 삼켜 즉시 `RuntimeError`를 유발하고, ② 타임아웃 없는 `GPU_LOCK.acquire()`/`with cond:`가 취소 즉시 반응과 25s 가중치 적재를 블로킹하며, ③ 다중 Gemma 인덱싱 중 `_peer_waiters` 양보 부재로 기아가 발생함을 규명함. `acquire_gpu_excluding_peer` 기본 `timeout_seconds=None` 전환·단일 `try...finally`·50ms 슬라이스 취소/락 획득·`GPU_LOCK` 획득 직후 `unload_peer_model_if_idle` 선행 취소 가드 및 `pending_unload` 오염 제거, `BaseKeepAliveModel` `_state_cond`·`_peer_waiters` 양보(재진입 깊이 `0`일 때만)·`unload_model()` 슬라이스 탈출, 그리고 `GemmaAdapter` 비-GPU 전/후처리의 `active_requests` 외부 이전을 적용함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`283 passed`) · `node --test tests/frontend/*.test.mjs` (`123 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-14] `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출 (Metal 직렬화 위반)
 - **현재 상태**: 🟡 OPEN | **심각도/유형**: 🟠 P1 High · `Concurrency Race` | **실증**: `✅ Empirical Probe Reproduced`
