@@ -178,6 +178,28 @@ export interface CritiqueItem {
 
 ---
 
-## 🟡 7. [To-Be] 향후 변경 예정 사항
+## 🟡 7. [To-Be] 크리틱 로딩 UI 텔레메트리 고도화 & 스튜디오 디자인 폴리싱 (ADR-08, `REFACTOR-15~17` 통합)
 
-* 현재 예정된 추가 변경사항 없음
+### 7.1. 백엔드 스키마·상태 관리·파이프라인 계약 (`schemas.py`, `critique_status.py`, `chat_service.py`, `mlx_adapters.py`, `src/types/critique.ts`)
+* **`CritiqueSubPhase` `"polishing"` 추가**: Gemma 2차 문서 정돈 패스(`85%–96%`, `chat_service.py` `85%` 및 `mlx_adapters.py` `_run_document_structuring_stream`)가 `"generating"` 대신 `sub_phase="polishing"`을 송출해 Step 3 UI 문구 역행(`REFACTOR-15`)을 원천 차단합니다.
+* **`CritiqueStatusResponse` / `CritiqueStatus` 신규 선택 필드 2종** (구응답·DB 폴백 시 `None`/`undefined`):
+  - `step_durations: Optional[Dict[str, float]] = None` (TS `Record<string, number> | null`): 키 `"1" | "2" | "3"`, 값 유한 비음수 초(소수점 1자리). `CritiqueStatusManager`가 단조 시계로 단계 전환(`1→2`, `2→3`) 및 `completed` 진입 시 자동 산출·유지(방어 복사)하며, `cancelled`/`error`/신규 런 시 `None`으로 초기화합니다.
+  - `model_cache_hit: Optional[bool] = None` (TS `boolean | null`): Gemma 4 60초 Keep-alive 캐시 적중 시 `True`, 콜드 로드 시 `False`를 송출하며 `cancelled`/`error`/신규 런 시 초기화합니다.
+* **`_resolve_active_section` 방어 강화 (`REFACTOR-15`)**: `status in TERMINAL_STATUSES | {"idle"}`, `step != 3`, 또는 원본 `extra.get("sub_phase") is not None and sub_phase != "generating"` 시 무조건 `None`을 반환합니다.
+
+### 7.2. 프론트엔드 타임라인 뷰모델 & SRP 분리 (`src/utils/critiqueTimelineHelpers.ts` [신규], `src/utils/critiqueStatusHelpers.ts` [수정])
+* **SRP 분리 & 데드 코드 제거 (`REFACTOR-16`)**: `critiqueStatusHelpers.ts`(849줄)에서 타임라인 로직을 전용 `src/utils/critiqueTimelineHelpers.ts`로 분리하고 `src/` 호출부 0건인 `formatCritiquePhaseMetric`·`formatCritiqueTelemetryLine`(및 내부 `formatGeneratingMetric`/`formatPrefillMetric`)을 제거하며, 모든 함수를 ~30줄 이내로 유지합니다.
+* **ETA 산출 (`formatCritiqueEtaLabel`)**: `sub_phase === 'generating'` & `generated_tokens >= 10` & `expected_tokens > 0` & `tokens_per_sec > 0` 조건에서만 잔여 초 `Math.round((expected - generated) / tps)`를 계산해 `~{N}초 남음`(`>=60s` 시 `~{M}분 {S}초 남음`)을 반환하고, `generated_tokens >= expected_tokens` 시 `"마무리 중"`, 블로킹 대기(`loading_model`/`vision_encode`/`prefill`/`polishing`/`saving`) 및 비유한·누락 입력 시 `null`을 반환합니다.
+* **토큰 분량 · 점수 칩 위계 · 적재 비율 · 소요시간**:
+  - **토큰 분량**: Step 2 본문 및 Step 3 펼침 상단 서브라벨에 `"{generated} / ~{expected} tok"`(예상치 누락·비유한 시 `"{generated} tok"`)를 표시해 체크리스트 각 행은 섹션 상태와 활성 라벨만 간결하게 유지합니다.
+  - **라이브 점수 칩 위계**: `extractCritiqueLiveScoreChips`는 `IAA`/`IQA`/`ISTA`(`variant: 'neutral'`)에 더해 `live_scores.overall` 존재 시 `종합` 칩(`variant: 'accent'`)을 반환합니다.
+  - **적재 비율 & 단계 소요시간**: Step 1 `loading_model` 시 `loadingRatio`(`0..1` 클램핑)를 산출하고, 완료 단계에 `step_durations[String(step)]`가 유효하면 `"11.2s"`/`"1m 05s"` 배지를 반환(누락 시 `"완료"`)합니다.
+* **Step 3 4분기 (`preparing` | `checklist` | `polishing` | `saving`)**: `preparing` 시 `model_cache_hit === true`면 `"메모리 캐시 유지"` 힌트를 부기하고, `activeIdx === null` 폴백 문구는 `critiqueStatus?.message?.trim() || '비평 작성 준비 중'`을 사용합니다. `polishing`(`85%–96%`)은 4섹션 모두 `✓` + `"문서 양식 정돈 중..."`, `saving`(`98%`)은 4섹션 모두 `✓` + `"결과 저장 중..."`을 반환합니다.
+
+### 7.3. 스튜디오 디자인·모션·접근성 폴리싱 (`CritiqueProgressWidget.tsx`, `App.css`)
+* **1px 수직 타임라인 레일 & 아이콘 축 통일**: 접힌 행/활성 카드 전 단계 아이콘을 동일 `16px` 수직축에 정렬(5px 지그재그 제거)하고, 단계 사이를 1px 레일(완료 `--status-success`, 나머지 `--border-subtle`)로 연결합니다.
+* **리세스 표면 & 액센트 · 대기 쉬머 · 미니 바**: `widgetCard`에서 플로팅용 `var(--shadow-nav)` 및 불필요한 `marginBottom: 14px`를 제거해 깔끔한 리세스 표면으로 정돈하고, 활성 카드 좌측 `2px --accent-focal` 바를 배치합니다. `loading_model`/`vision_encode`/`prefill` 대기 구간에는 `App.css` `.critique-wait-shimmer`를, Step 1 `loading_model` 내부에는 `loadingRatio` 기반 `2px` 텐서 적재 미니 바를 렌더링합니다.
+* **단일줄 `tabular-nums` 메타 · 칩 위계 · 모션/접근성 (`REFACTOR-16`)**: 헤더 우측에는 단일줄 수치(`25/100 텐서`, `44.3 tok/s`)만 `fontVariantNumeric: 'tabular-nums'` 고정폭으로 배치하고 모델명은 펼침 상단 서브라벨로 내립니다. `neutral` 칩(`--bg-elevated`/`--border-subtle`)과 `종합` 칩(`--accent-focal-subtle`/`--accent-focal-glow`)에 순차 pop-in을 적용하고, `<TimelineStepExpanded key={...} />` 직접 자식 `key`·exit 여백 점프 제거·체크리스트 첫 줄 아이콘 정렬·`type="button"`·`role="progressbar"`(`aria-value*`)를 적용합니다.
+
+### 7.4. Out-of-Scope & 폴백 불변식
+* `GlobalCritiqueToast`(`260px`) 현행 유지, `PhotoCritiqueView` 헤더 단일 `중단` 버튼 유지, DB 스키마·`400ms` Polling·취소 세대 토큰 무변경, 미완성 원문 타이핑 노출 금지 및 신규 필드 누락/비유한 입력 시 `NaN`/`undefined` 0건 폴백을 보장합니다.

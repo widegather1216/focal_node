@@ -2,8 +2,8 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (ADR-07 클린코드 감사 완료 · REFACTOR-15~17 해결 대기)`
-- **인수 조건 통과율**: `41 / 41 (100%)`
+- **검증 상태**: `📐 Planning (ADR-08 기획 완료 · Step 1 개발 및 REFACTOR-15~17 통합 착수 대기)`
+- **인수 조건 통과율**: `41 / 46 (89%)`
 - **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
 
 ---
@@ -64,6 +64,13 @@
   2. 완료 단계는 1줄 압축(Step 1은 `IAA`·`IQA`·`ISTA` 라이브 칩 인라인), 생략 단계는 `생략` 라벨로 구분되며, 활성 단계만 펼쳐져 Step 3 준비(1줄) → 4개 섹션 체크리스트(`한 줄 총평`·`미학 · EXIF 광학 진단`·`구도 · 화질 결함 분석`·`재촬영 · 보정 솔루션`) → 저장 `98%`(4개 모두 `✓` + `결과 저장 중...`)가 잘림 없이 표시되어야 한다.
   3. `PhotoCritiqueView`에는 헤더 `중단` 버튼 1개만 유지되고 `GlobalCritiqueToast`(`260px`)는 현행 레이아웃을 유지하며, `null`/레거시 입력에서도 `NaN`/`undefined` 없이 폴백되어야 한다.
 
+### AC 8. 크리틱 로딩 UI 텔레메트리 고도화 및 스튜디오 디자인 폴리싱 `[To-Be]`
+* **Given:** `ADR-08` 스펙에 따라 백엔드가 `sub_phase="polishing"`, `step_durations`, `model_cache_hit`, `expected_tokens`, `live_scores.overall`을 송출하고 `CritiqueProgressWidget`이 `DetailPanel`에서 렌더링될 때,
+* **When:** 사용자가 Step 1(적재/인코딩/채점) → Step 2(지각 앵커) → Step 3(준비/체크리스트/정돈 `85%–96%`/저장 `98%`)를 진행하거나 Gemma 단독 폴백으로 전환되면,
+* **Then:**
+  1. 생성 구간(`generated_tokens >= 10`·`expected_tokens > 0`·`tokens_per_sec > 0`)에서 상단 ETA(`~18초 남음`/`마무리 중`)와 `generated / ~expected tok` 분량이 표시되며, Step 1 완료 시 중립 3칩(`IAA`·`IQA`·`ISTA`) + Leica Red 강조 `종합` 칩과 완료 단계 소요시간(`11.2s`)이 렌더링되고 `model_cache_hit=true` 시 `"메모리 캐시 유지"` 힌트가 노출되어야 한다.
+  2. 1px 수직 타임라인 레일·통일된 `16px` 아이콘 수직축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타가 적용되며, `polishing`(`85%–96%`)에서 4섹션 `✓` + `"문서 양식 정돈 중..."`으로 역행 없이 이어지고 `<TimelineStepExpanded key={...} />`·`type="button"`·`role="progressbar"`·폴백 불변식이 보장되어야 한다.
+
 ---
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
@@ -111,53 +118,28 @@
 | `TC-CRT-39` | Happy | `CritiqueProgressWidget` 3단계 수직 타임라인 아코디언(Step 1 완료 인라인 점수 칩, Step 2/3 활성 펼침, Step 3 준비 1줄 → 4개 섹션 체크리스트 → 저장 `98%` 4개 모두 `✓`, `평론 완성` 미노출) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1695-L1846) |
 | `TC-CRT-40` | Boundary | `engine="gemma4"` 단독 폴백 시 Step 1·2 `생략` 표시, `PhotoCritiqueView` 단일 `중단` 버튼 및 `GlobalCritiqueToast` 현행 레이아웃 보존 | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1848-L1991) |
 | `TC-CRT-41` | Negative | `status=null`·비유한 `progress`·`active_section`/`skipped_steps` 누락 구응답 및 `step=4` 레거시 입력에 대한 안전 폴백 (`NaN`/`undefined` 0건) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1993-L2067) |
+| `TC-CRT-42` | Happy | `sub_phase="polishing"` · `step_durations` 단조 계측 · `model_cache_hit` 및 `_resolve_active_section` Step 3/비정상 `sub_phase` 억제 검증 | `AC-08` | `⏳` | `REFACTOR-15`/`17` 통합 |
+| `TC-CRT-43` | Happy | `critiqueTimelineHelpers.ts` SRP 분리, ETA(`~18초 남음`/`마무리 중`) · `generated / ~expected tok` · 중립 3칩 + Leica Red `종합` 칩 · `loadingRatio` · `step_durations` 배지 검증 | `AC-08` | `⏳` | `REFACTOR-16`/`17` 통합 |
+| `TC-CRT-44` | Happy | `CritiqueProgressWidget` 1px 수직 타임라인 레일·통일 아이콘 축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타·Step 3 `polishing` 4섹션 `✓` 전환 렌더링 | `AC-08` | `⏳` | - |
+| `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `⏳` | `REFACTOR-16`/`17` 통합 |
+| `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `⏳` | - |
 
 ---
 
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
-> 1·2차 이터레이션(`DEFECT-04~17`, `REFACTOR-03~14`) 상세 내역은 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md)에 아카이빙됨.
-
-### [DEFECT-12] 재분석("다시 분석")·재시도 시 `reset()` DB 폴백 공백 + 선행 폴링 레이스로 400ms 폴링 영구 중단 및 토스트 중단 불가
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-31`, `pytest` 277 / `node --test` 123 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-13] `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 UniPercept → Gemma-only 사일런트 강등
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-32`, `pytest` 283 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-14] `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출 (Metal 직렬화 위반)
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-33`, `pytest` 284 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-15] Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-34`, `pytest` 286 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-16] UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기된 `live_scores`가 `completed`까지 잔류 오염
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-35`, `pytest` 288 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-17] 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·강제 언로드 누락 및 52.5초 좀비 복구 폴링 유발
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-36`, `pytest` 289 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [DEFECT-01] 비평 취소(중지) 요청 시 VLM 모델 메모리 미해제 및 지연 잔류 결함
-- **현재 상태**: 🟢 RESOLVED — `_unload_critique_models(force=True)`, `task.cancel()`, `torch.mps.synchronize()` 적용 (`DEFECT-02` 후속)
-### [DEFECT-02] 비평 중단(취소) 시 `asyncio.to_thread` 워커 스레드 레이스 및 재로드로 인한 UniPercept 28GB 메모리 미해제 결함
-- **현재 상태**: 🟢 RESOLVED — `_acquire_model_for_request` 취소 선검증, 워커 `finally` 직접 언로드 및 `CritiqueCancelledException` 재전파 (`TC-CRT-10`)
-### [DEFECT-03] `transformers 5.x` `return_dict` 인자 충돌로 인한 UniPercept VQA 모드 100% 실패 및 에러 은폐 결함
-- **현재 상태**: 🟢 RESOLVED — `.eval()` 호출, `language_model.generate` 직접 호출 우회 및 VQA 예외 전파 (`TC-CRT-11`)
-### [DEFECT-04] `GemmaAdapter` 취소 후 12GB 모델 지연 재적재 및 즉시 언로드 우회(메모리 누수)
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-16`, `pytest` 200 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-05] 비평 취소 직후 재시도 시 고아 OS 워커 스레드 부활(Zombie Resurrection) 및 28GB+12GB(40GB) 이중 적재 OOM 위험
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-17`, `pytest` 206 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-06] `extractScoreboard` 탐욕 매칭으로 폴백 비평·도입 문단 증발, `parse_scoreboard_scores` 개행 교차 점수 탈취·볼드/소수점·콜론 헤딩 파싱 실패
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-18`, `pytest` 211 / `node --test` 47 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-07] 비평 취소 시 미처리 `asyncio.CancelledError` ASGI 탈출 + `GlobalCritiqueToast` 거짓 완료 표시 + `pollAndRecoverCritique` 52초 무한 폴링
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-19`, `pytest` 215 / `node --test` 51 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-08] `UniPerceptAdapter` VR 전면 실패·Tokenizer 누락 시 가짜 `70.0` 반환으로 Gemma 폴백 무력화 및 `NaN`/`Inf` 500 크래시
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-20`, `pytest` 222 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-09] `load_unipercept_components()` 전역 HF 캐시 폴더 존재만으로 `local_files_only=True` 강제 → 미캐시 UniPercept 영구 로드 실패
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-21`, `pytest` 224 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-10] A4 PDF 내보내기 "통합 한 줄 총평" 영구 누락 및 코드 블록 흑백 역전(`#111827` on `#09090b`)
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-22`, `node --test` 55 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [DEFECT-11] `usePhotoDetail` 단일 `AbortController` 공유로 다중 비평 자가 중단/오취소 + `CritiqueView` 삭제 캐시 미무효화 + `list_critiques([])` 필터 무시
-- **현재 상태**: 🟢 RESOLVED (`TC-CRT-23`, `pytest` 225 / `node --test` 60 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
+> **아카이빙 요약 (`DEFECT-01~17` 전수 🟢 RESOLVED)**:
+> - **초기 이터레이션 (`DEFECT-01~03`)**: VLM 취소 시 모델 메모리 해제·`asyncio.to_thread` 취소 경합(`TC-CRT-10`)·`transformers 5.x` `InternVLChatModel.chat()` 우회(`TC-CRT-11`) 해결 완료.
+> - **1차 감사·헌팅 (`DEFECT-04~11`)**: 상세 내역 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-16~23`).
+> - **2차 헌팅 (`DEFECT-12~17`)**: 상세 내역 [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-31~36`).
 
 ---
 
 ## 🧐 4. 코드 품질 감사 리포트 (Audit & Refactoring Logs)
 
-> 1·2차 이터레이션(`DEFECT-04~17`, `REFACTOR-03~14`) 상세 내역은 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md)에 아카이빙됨.
+> **아카이빙 요약 (`REFACTOR-01~14` 전수 🟢 RESOLVED)**:
+> - **초기 리팩토링 (`REFACTOR-01~02`)**: `CritiqueDocumentModal` 13개 서브 모듈 SRP 분할 및 어댑터 `except: pass` 제거·헬퍼 분리 완료.
+> - **1차·2차 감사 (`REFACTOR-03~14`)**: 상세 내역 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료. (`REFACTOR-15~17`은 `ADR-08` Step 1~4에 통합 해결 예정)
 
 ### [REFACTOR-15] Step 3 상태 정합성 보강 (`_resolve_active_section` Step 3/비정상 `sub_phase` 스코핑 및 Gemma 2차 정돈 UI 문구 역행 교정)
 - **심각도**: 🟡 Should Fix (권장 조치)
@@ -171,7 +153,7 @@
   // critique_status.py: pass step into _resolve_active_section; return None if status in TERMINAL_STATUSES | {"idle"} or step != DEFAULT_TOTAL_STEPS or (extra.get("sub_phase") is not None and sub_phase != "generating").
   // critiqueStatusHelpers.ts: when activeIdx === null, use statusText: critiqueStatus?.message?.trim() || '비평 작성 준비 중'.
   ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)
 
 ### [REFACTOR-16] 프론트엔드 타임라인 모듈 SRP 분리·데드 텔레메트리 export 정리 및 `CritiqueProgressWidget` `AnimatePresence` 직접 자식 `key`/exit 여백 교정
 - **심각도**: 🟡 Should Fix (권장 조치)
@@ -185,7 +167,7 @@
   // Extract timeline helpers (L186-614) to src/utils/critiqueTimelineHelpers.ts & prune 0-caller legacy formatters/tests.
   // Move key={`step-${stepView.step}-expanded`} onto <TimelineStepExpanded>, animate/pad 6px top offset inside clipped container, add type="button" & role="progressbar".
   ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)
 
 ### [REFACTOR-17] ADR-07 백엔드·프론트엔드 테스트 격리(`critique_status_manager` 정리) 및 경계·오류 분기 커버리지 보강
 - **심각도**: 🟡 Should Fix (권장 조치)
@@ -199,33 +181,4 @@
   // Add autouse/finally critique_status_manager cleanup + total_steps<=0 / Step 1-2 active_section suppression / error & cancel end-to-end tests in BE.
   // Add null/invalid active_section, Step 2 prefill fallback, Pass 2 polishing, and mounted step transition + cancel click assertions in FE.
   ```
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
-
-### [REFACTOR-01] `CritiqueDocumentModal.tsx` 및 비평 UI 거대 컴포넌트 SRP 모듈 분할
-- **현재 상태**: 🟢 RESOLVED — `critiqueParser.tsx`, `critiqueExporter.ts`, `useModalZoomPan.ts` 등 13개 전문 서브 모듈로 분할하여 주요 비평 UI 경량화 완료
-### [REFACTOR-02] 비평 추론 어댑터 내 Silent Fail(`except: pass`) 제거 및 장문 메서드 분리
-- **현재 상태**: 🟢 RESOLVED — `chat_service.py`, `mlx_adapters.py`, `unipercept_adapter.py`의 빈 `except: pass` 로깅 보강 및 프롬프트/VQA 헬퍼 분리 완료
-### [REFACTOR-03] 프론트엔드 비평 Polling 타이머 증식·빈 `catch` 제거, `ApiClient` 우회/타입(`any`) 및 캐시 키 버그 교정
-- **현재 상태**: 🟢 RESOLVED (`useCritiqueStatusPolling` 일원화 및 타입 정합화 — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-04] `CritiqueDocumentModal` Hooks 순서 위반 런타임 크래시·전역 키 가로채기 및 PDF XSS/인라인 색상 역전 교정
-- **현재 상태**: 🟢 RESOLVED (Hooks 순서·XSS·PDF 다크 잉크 복원 — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-05] 메타데이터 수정 시 비평 필드 유실·삭제 후 좀비 상태 부활·취소 스레드 경계 수정 및 `PhotoRepository` 캡슐화
-- **현재 상태**: 🟢 RESOLVED (`AIAnalysis.to_dict()`·`PhotoRepository` 캡슐화 — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-06] UniPercept Eager Import(Rule 2.5)·추론 예외 삼킴(폴백 무력화/DB 오염)·RAW 저해상도 디코딩 및 `GPU_LOCK`/메모리 누수 교정
-- **현재 상태**: 🟢 RESOLVED (`_LazyTorchProxy`·예외 전파·RAW 세마포어 — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-07] 허수 단위 테스트(`test_ensemble_math.py`, `TC-CRT-12/13`) 프로덕션 실검증 전환 및 `/api/chat/*` 라우트 커버리지 보강
-- **현재 상태**: 🟢 RESOLVED (프로덕션 실검증 132 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-08] ADR-05 레거시 코드·비대 파일 경량화, Headless MPS Segfault 방어 및 프로그레스/`ScoringGuideModal` 보강
-- **현재 상태**: 🟢 RESOLVED (`clear_mps_cache` 가드·SRP 분할 151 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-### [REFACTOR-09] 프론트엔드 재분석 시 스탈 폴링 상태 플래시·`photoId` 전환 오폴링 및 토스트 `progress` 비유한/초과 가드 누락 교정
-- **현재 상태**: 🟢 RESOLVED (`node --test` 126 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [REFACTOR-10] 토스트 중복 400ms 폴링·정리 타이머 경합(`3500ms` vs `4000ms`), `AnimatePresence` exit 무효화, `api.getCritiqueStatus` 인코딩/`AbortSignal` 및 삭제 오류 미노출 정비
-- **현재 상태**: 🟢 RESOLVED (`node --test` 130 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [REFACTOR-11] 백엔드 텔레메트리·DB 헬퍼·런타임 방어코딩(`except TypeError: pass`, 비유한 점수, `"Z"` UTC 파싱, `low_cpu_mem_usage`, `HF_HUB_CACHE`, `BaseKeepAliveModel` 언로드) 보강
-- **현재 상태**: 🟢 RESOLVED (`pytest` 295 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [REFACTOR-12] 백엔드 `engine_used`·빈 출력 계약 정합화 및 어댑터 수명주기·스코어보드 중복·장문 함수(`Rule 4.1`) 통합 리팩토링
-- **현재 상태**: 🟢 RESOLVED (`pytest` 298 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [REFACTOR-13] 비평 백엔드·프론트엔드 단위 테스트 실효성 보강(데드 스파이·과모킹 해소 및 정적 문자열 검사 실실행 전환)
-- **현재 상태**: 🟢 RESOLVED (`pytest` 299 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
-### [REFACTOR-14] `03_ai_critique` 코드 위생(`res`/`err`/`e`/`k`/`v` 네이밍, 데드 프롭/플래그, CSS 디자인 토큰 일원화)
-- **현재 상태**: 🟢 RESOLVED (`pytest` 300 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
+- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)

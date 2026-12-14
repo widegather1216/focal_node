@@ -71,3 +71,16 @@
 - **영향**:
   - `420px` 패널 폭을 유지한 채 섹션 텍스트 잘림 0% 달성 및 현재/완료/남은 비평 섹션의 즉각적 가시성 확보.
   - `skipped_steps` 도입으로 Gemma 단독 폴백 시 Step 1·2의 거짓 완료(`✓`) 오표시 원천 방지.
+
+---
+
+### [ADR-08] 크리틱 로딩 UI 텔레메트리 고도화(ETA · 분량 · 종합 칩 · 단계 소요시간 · 캐시 적중) 및 스튜디오 디자인 폴리싱
+- **배경**:
+  1. 백엔드가 이미 EMA `expected_tokens`·`tokens_per_sec`·`live_scores.overall`·`loaded_items/total_items`를 송출하고 있음에도 UI는 단순 누적 토큰과 3개 동색 칩만 노출해 대기 분량/남은 시간 감각과 시각 위계가 약함.
+  2. 현재 `CritiqueProgressWidget`은 접힌 행(`padding: 3px 6px`)과 활성 카드(`border: 1px` + `padding: 8px 10px`) 간 아이콘 5px 좌우 지그재그, 리세스 영역 내 과잉 `var(--shadow-nav)` 및 하단 14px 데드 여백, 좁은 `~288px` 폭에서의 `headerMeta` 2줄 줄바꿈 위험, Gemma 2차 문서 정돈(`85%–96%`) 시 `'비평 작성 준비 중'` 역행(`REFACTOR-15`) 및 `AnimatePresence` 직접 자식 `key`/exit 6px 점프(`REFACTOR-16`)가 잔존함.
+- **결정**:
+  1. **백엔드 텔레메트리 확장 & 방어 강화**: `sub_phase`에 `"polishing"` 추가, `CritiqueStatusResponse`/`CritiqueStatus`에 선택 필드 `step_durations` (`"1"|"2"|"3"`→초, `CritiqueStatusManager` 단조 시계 자동 산출) 및 `model_cache_hit` (`bool`) 추가, `_resolve_active_section` Step 3/비정상 `sub_phase` 억제(`REFACTOR-15`).
+  2. **프론트엔드 SRP 분리 & 뷰모델 고도화**: `critiqueStatusHelpers.ts`에서 `src/utils/critiqueTimelineHelpers.ts`를 분리하고 0-caller 데드 포매터를 제거(`REFACTOR-16`). 생성 구간(`generated_tokens >= 10`·`expected_tokens > 0`·`tokens_per_sec > 0`) 한정 ETA(`~18초 남음`/`마무리 중`), `615 / ~1,400 tok` 분량 표기, 중립 3칩(`IAA`·`IQA`·`ISTA`) + Leica Red `종합` 칩 위계, Step 1 `loadingRatio` 2px 미니 바, 완료 단계 소요시간(`11.2s`/`6.8s`), Step 3 4분기(`preparing`/`checklist`/`polishing`/`saving`) + `"메모리 캐시 유지"` 힌트 구현.
+  3. **스튜디오 디자인 폴리싱 & 테스트 보강**: 1px 수직 타임라인 레일 및 동일 `16px` 아이콘 수직축 통일, `widgetCard` 그림자/하단 여백 정리, 활성 카드 좌측 2px `--accent-focal` 바 + `vision_encode`/`prefill`/`loading_model` 대기 쉬머(`.critique-wait-shimmer`), 헤더 우측 단일줄 고정폭(`tabular-nums`) 메타, 칩 pop-in, `AnimatePresence` 직접 자식 `key`/부드러운 exit/첫 줄 체크리스트 아이콘 정렬/`type="button"`/`role="progressbar"` 적용 및 `REFACTOR-17` 테스트 격리·커버리지 통합.
+- **영향**:
+  - `420px` `DetailPanel` 및 `GlobalCritiqueToast`(`260px` Out-of-Scope) 계약을 보존하면서 스튜디오급 정렬·가독성·체감 반응성과 `REFACTOR-15~17` 클린코드 부채를 단일 4단계 이터레이션으로 동시 해소.
