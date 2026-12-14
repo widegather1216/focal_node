@@ -11,6 +11,7 @@ flowchart TD
     UI["PhotoCritiqueView / CritiqueView / GlobalCritiqueToast"] -->|POST /api/chat/critique| ChatRouter["backend/app/api/chat.py"]
     UI -.->|JSON Polling 400ms: GET /critique/status/{id}| ChatRouter
     UI -.->|취소: POST /critique/cancel/{id}| ChatRouter
+    ChatSvc -->|3단계 진행률: total_steps=3, active_section, skipped_steps| UI
     
     ChatRouter --> ChatSvc["ChatService & critique_status.py"]
     ChatSvc --> Telemetry["critique_telemetry.py\n(tqdm_hook · BaseStreamer · 섹션 마일스톤 · 로컬 EMA)"]
@@ -29,35 +30,35 @@ flowchart TD
 
 ## 🏗️ 2. 도메인 파일 트리 및 단일 책임 (SRP)
 
-> 상태 태그: `[기존]` (ADR-05·ADR-06 전 계층 구현 완료)
+> 상태 태그: `[기존]` (ADR-05~ADR-07 전 계층 구현 완료)
 
 - **Backend / Core (`backend/app/`)**:
   - `[기존]` [`models.py`](../../../backend/app/models.py): `AIAnalysis`에 `overall_score`, `iaa_score`, `iqa_score`, `ista_score`, `critique_en` 컬럼
-  - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `CritiqueStatusResponse`에 `sub_phase`, `model_name`, `loaded_items`/`total_items`, 토큰/속도, `elapsed_sec`, `live_scores` 선택 필드 추가
+  - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `CritiqueStatusResponse` `total_steps=3` 기본값 및 `active_section`, `skipped_steps` 선택 필드 계약
   - `[기존]` [`database.py`](../../../backend/app/database.py): `run_migrations()`에 EXIF 조인 기반 `overall_score` 적응형 일괄 재계산 백필 로직
   - `[기존]` [`chat.py`](../../../backend/app/api/chat.py): 비평 생성/Polling/취소/삭제/총평 및 평점 정렬 지원 전체 비평 목록 라우터
   - `[기존]` [`base_model.py`](../../../backend/app/services/base_model.py): `GPU_LOCK` 기반 어댑터 베이스 및 비-MPS 안전 캐시 가드(`clear_mps_cache`/`clear_mlx_cache`)
   - `[기존]` [`scoring.py`](../../../backend/app/services/scoring.py): EXIF 적응형 4대 가중치, 미학적 탁월성 보너스 및 종합 평점 산출 순수 연산 모듈
   - `[기존]` [`critique_prompts.py`](../../../backend/app/services/critique_prompts.py): ADR-05 Gemma 4/UniPercept 프롬프트 상수 및 EXIF 컨텍스트 포매터
   - `[기존]` [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py): 비평 DB 저장·메타데이터 조회·스코어보드 헤더 빌드 헬퍼
-  - `[기존]` [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py): 로컬 EMA 토큰 보정기(`CONFIG_DIR/critique_telemetry_ema.json`), 쓰로틀러, 섹션 마일스톤 감지기, 지연 임포트 기반 `BaseStreamer`/`StoppingCriteria` 팩토리(Rule 2.5) 및 `set_tqdm_hook` 컨텍스트 헬퍼
-  - `[기존]` [`chat_service.py`](../../../backend/app/services/chat_service.py): 비평 실행 시작 시각(`elapsed_sec`), EMA 기록 및 `gemma4` 폴백 텔레메트리 오케스트레이션
-  - `[기존]` [`critique_status.py`](../../../backend/app/services/critique_status.py): 사진별 진행률·세대 취소 토큰 + 실측 텔레메트리/중간 점수(`live_scores`) 상태 관리
+  - `[기존]` [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py): 로컬 EMA 보정기·쓰로틀러·`CritiqueSectionMilestoneDetector.current_section_index`(`0..3`)·지연 `BaseStreamer`/`StoppingCriteria`·`set_tqdm_hook` 헬퍼
+  - `[기존]` [`chat_service.py`](../../../backend/app/services/chat_service.py): 3단계(`total_steps=3`) 진행률 통일, `saving`/`completed` `step=3` 정합화 및 `gemma4` 폴백 `skipped_steps=[1, 2]` 오케스트레이션
+  - `[기존]` [`critique_status.py`](../../../backend/app/services/critique_status.py): `total_steps=3` 기본값 통일, `active_section`/`skipped_steps` 입력 정제·유지·초기화 관리
   - `[기존]` [`ai_parser.py`](../../../backend/app/services/ai_parser.py): Gemma JSON 출력 파서 및 활성 프롬프트 재노출 모듈
   - `[기존]` [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py): SigLIP 2 임베딩/제로샷 태깅 전담 어댑터
-  - `[기존]` [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py): `mlx_vlm.stream_generate()` 전환, Keep-alive/콜드 로드 구분, 섹션 마일스톤 감지 및 토큰 단위 즉시 중단
+  - `[기존]` [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py): `mlx_vlm.stream_generate()` 기반 `total_steps=3` 및 `active_section` 송출·토큰 단위 즉시 중단
   - `[기존]` [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py): `set_tqdm_hook` 기반 가중치 텐서 적재량 실측 보고 및 이전 훅 원복
-  - `[기존]` [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py): `vit_embeds` 1회 추출 공유·해제, VR `live_scores` 보고, VQA `BaseStreamer`/`StoppingCriteria` 주입
+  - `[기존]` [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py): `vit_embeds` 1회 공유·VR `live_scores`·VQA 스트리밍 및 `total_steps=3` 상태 보고
   - `[기존]` [`unipercept_utils.py`](../../../backend/app/services/unipercept_utils.py): UniPercept 단일 패치(448x448) 이미지 전처리 및 점수 토큰 매핑 유틸리티
 - **Frontend / Client (`src/`)**:
-  - `[기존]` [`critique.ts`](../../../src/types/critique.ts): `CritiqueLiveScores`, `CritiqueSubPhase` 및 `CritiqueStatus` 텔레메트리 선택 필드 추가
+  - `[기존]` [`critique.ts`](../../../src/types/critique.ts): `CritiqueStatus`에 `active_section?: number | null`, `skipped_steps?: number[] | null` 선택 필드 포함
   - `[기존]` [`activePhotoList.ts`](../../../src/utils/activePhotoList.ts): 활성 탭(비평 `['critiques']` prefix / 갤러리) 기반 사진 목록 캐시 추출 유틸
   - `[기존]` [`critiqueMarkdownParser.ts`](../../../src/utils/critiqueMarkdownParser.ts): 마크다운 AST 블록 파서, 6-Way 스코어보드/한 줄 총평 추출 및 텍스트 정제 유틸
   - `[기존]` [`critiqueParser.tsx`](../../../src/utils/critiqueParser.tsx): 인라인 마크다운 강조 렌더러 및 AST 파서 재노출 모듈
   - `[기존]` [`critiquePrintTemplate.ts`](../../../src/utils/critiquePrintTemplate.ts): XSS 이스케이프 HTML 인쇄 템플릿 및 Markdown 내보내기 직렬화
   - `[기존]` [`critiqueExportHelpers.ts`](../../../src/utils/critiqueExportHelpers.ts): Tauri 저장 다이얼로그/IPC, 이미지 디코딩 대기 및 A4 캔버스 PDF 슬라이싱
   - `[기존]` [`critiqueExporter.ts`](../../../src/utils/critiqueExporter.ts): Markdown/PDF 내보내기 진입점 및 진행 상태 오케스트레이션
-  - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석에 텔레메트리 속도/세부 단계 요약 연동
+  - `[기존]` [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts): 토스트 상태 뷰 해석 + 수직 타임라인 단계 상태(`done`/`active`/`pending`/`skipped`) 및 Step 3 섹션 체크리스트 해석 뷰모델 헬퍼(`buildCritiqueTimelineViewModel`)
   - `[기존]` [`critiqueScoreHelpers.ts`](../../../src/utils/critiqueScoreHelpers.ts): 4종 평점(`overall`/`iaa`/`iqa`/`ista`) 및 영문 원문(`critique_en`) 정규화·선택 공유 헬퍼
   - `[기존]` [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts): `photoId`별 `AbortController`/타이머 격리, 비평 요청/취소/삭제 오케스트레이션 및 에러 맵
   - `[기존]` [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts): 기본 Polling 주기를 `400ms`로 단축(단일 타이머·`inFlight`·`visibility` 가드 유지)
@@ -65,12 +66,13 @@ flowchart TD
   - `[기존]` [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts): 상세 패널 상태, 비평 요청/취소/삭제 및 재분석 제어 훅
   - `[기존]` [`usePhotoDetailQuery.ts`](../../../src/hooks/usePhotoDetailQuery.ts): 단일 사진 상세 정보 TanStack Query 훅
   - `[기존]` [`useModalZoomPan.ts`](../../../src/hooks/useModalZoomPan.ts): 모달 캔버스 휠 확대/축소 및 드래그 패닝 제어 훅
-  - `[기존]` [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx) · [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx) · [`PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx)
+  - `[기존]` [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx) · [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx) · [`PhotoAiAnalysisView.tsx`](../../../src/components/detail/PhotoAiAnalysisView.tsx)
+  - `[기존]` [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx): 헤더 단일 `중단` 버튼 유지 및 위젯 중복 `onCancel` 미전달
   - `[기존]` [`CritiqueCardHeader.tsx`](../../../src/components/critique/CritiqueCardHeader.tsx) · [`CritiqueCard.tsx`](../../../src/components/critique/CritiqueCard.tsx) · [`CritiqueSummaryCard.tsx`](../../../src/components/critique/CritiqueSummaryCard.tsx) · [`CritiqueHeader.tsx`](../../../src/components/critique/CritiqueHeader.tsx)
   - `[기존]` [`CritiqueContentRenderer.tsx`](../../../src/components/critique/CritiqueContentRenderer.tsx) · [`CritiqueScoreboardCard.tsx`](../../../src/components/critique/CritiqueScoreboardCard.tsx) · [`ExecutiveSummaryCard.tsx`](../../../src/components/critique/ExecutiveSummaryCard.tsx) · [`OriginalEnglishCritiqueCard.tsx`](../../../src/components/critique/OriginalEnglishCritiqueCard.tsx) · [`CritiqueBlockItem.tsx`](../../../src/components/critique/CritiqueBlockItem.tsx)
   - `[기존]` [`ScoreHudStrip.tsx`](../../../src/components/critique/ScoreHudStrip.tsx) · [`ScoringGuideContent.tsx`](../../../src/components/critique/ScoringGuideContent.tsx) · [`ScoringGuideModal.tsx`](../../../src/components/critique/ScoringGuideModal.tsx)
-  - `[기존]` [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx): 실측 텔레메트리 행(`model_name`, `tok`, `tok/s`, 텐서 적재량, `mm:ss`) 및 `live_scores` 컴팩트 칩 표시
-  - `[기존]` [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx): 백그라운드 비평 진행 토스트에 세부 단계 및 실측 속도 요약 동기화
+  - `[기존]` [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx): 3단계 수직 타임라인 아코디언(완료 압축·생략 구분·활성 단계 세부/Step 3 4개 섹션 체크리스트 펼침)
+  - `[기존]` [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx): 백그라운드 비평 진행 토스트(Out-of-Scope — 현행 유지)
   - `[기존]` [`CritiqueToolbarExportMenu.tsx`](../../../src/components/critique/CritiqueToolbarExportMenu.tsx) · [`CritiqueDocumentToolbar.tsx`](../../../src/components/critique/CritiqueDocumentToolbar.tsx) · [`CritiqueDocumentPhotoViewer.tsx`](../../../src/components/critique/CritiqueDocumentPhotoViewer.tsx) · [`CritiqueDocumentArticle.tsx`](../../../src/components/critique/CritiqueDocumentArticle.tsx) · [`CritiqueExportProgressOverlay.tsx`](../../../src/components/critique/CritiqueExportProgressOverlay.tsx) · [`CritiqueDocumentModal.tsx`](../../../src/components/critique/CritiqueDocumentModal.tsx)
 
 ---

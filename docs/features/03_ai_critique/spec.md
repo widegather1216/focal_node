@@ -61,7 +61,7 @@ CREATE TABLE ai_analysis (
 ## 🌐 3. 백엔드 REST API 계약 (`/api/chat`, `/api/photos`) `[As-Is 기구현]`
 
 * `POST /api/chat/critique`: `{ "photo_id": "sha256...", "engine"?: "unipercept" | "gemma4" }` ➔ `CritiqueResponse` (4종 점수, 심층비평문, 영문앵커 반환)
-* `GET /api/chat/critique/status/{photo_id}`: 비동기 4단계 진행률(`step`, `progress`, `status`) Polling
+* `GET /api/chat/critique/status/{photo_id}`: 비동기 3단계 진행률(`step`, `total_steps=3`, `active_section`, `skipped_steps`, `progress`, `status`) Polling
 * `POST /api/chat/critique/cancel/{photo_id}`: 진행 중인 비평 생성 즉시 중단 및 모델 강제 언로드 (`force=True`)
 * `DELETE /api/chat/critique/{photo_id}`: 비평 텍스트 및 4종 평점 `NULL` 초기화
 * `GET /api/chat/critiques?sort_by=recent|overall_score|iaa_score`: 평점순 정렬 지원 비평 목록 반환
@@ -133,16 +133,51 @@ export interface CritiqueItem {
 
 ### 5.3. 로컬 EMA 보정, 실측 기반 프로그레스 산출 & Out-of-Scope
 * **로컬 EMA 학습 (`backend/app/services/critique_telemetry.py`)**: `CONFIG_DIR/critique_telemetry_ema.json`에 완료된 UniPercept VQA 토큰 수(초기값 `220`)와 Gemma 4 출력 토큰 수(초기값 `1400`)를 EMA($\alpha = 0.3$)로 저장합니다(파일 미존재/손상/권한 오류 시 기본값 폴백, 비평 실패 전파 금지).
-* **구간 가중치 & 단조 증가 정책**: Step 1 `0~30%`(적재 `0~15%`, 비전 인코딩 `15~18%`, VR 3-Way `18~30%`), Step 2 `30~50%`(VQA 토큰/EMA, 상한 `49%` 점근), Step 3 `50~98%`(모델 전환/적재 `50~55%`, 생성 토큰/EMA + 섹션 마일스톤, 상한 `96%` 점근), Step 4 `98~100%`(DB 저장 및 완료). 적재/Prefill 대기 중에는 가짜 타이머로 `%`를 인위 상승시키지 않고 `elapsed_sec`와 `sub_phase`만 정직하게 갱신합니다.
+* **구간 가중치 & 단조 증가 정책**: Step 1 `0~30%`(적재 `0~15%`, 비전 인코딩 `15~18%`, VR 3-Way `18~30%`), Step 2 `30~50%`(VQA 토큰/EMA, 상한 `49%` 점근), Step 3 `50~100%`(모델 전환/적재 `50~55%`, 생성 토큰/EMA + 섹션 마일스톤, 상한 `96%` 점근, `98~100%` DB 저장 `sub_phase="saving"` 및 완료 `step=3`). 적재/Prefill 대기 중에는 가짜 타이머로 `%`를 인위 상승시키지 않고 `elapsed_sec`와 `sub_phase`만 정직하게 갱신합니다.
 * **명시적 제외 범위 (Out-of-Scope)**: 미완성 비평 본문 실시간 타이핑 미리보기, SSE 별도 스트리밍 채널 도입, VR 단일 도메인 forward pass 내부의 레이어별 `torch.mps.synchronize()` 강제 동기화.
 
 ### 5.4. 프론트엔드 Polling & UI 상태 계약
 * `useCritiqueStatusPolling.ts`: 기본 Polling 주기를 `1200ms` → `400ms`로 단축하되 기존 `inFlight`·`visibility`·절전 복귀 가드를 100% 유지합니다.
-* `CritiqueProgressWidget.tsx`: 현재 세부 단계 문구 + 실측 텔레메트리 행(`model_name`, 적재 시 `loaded/total 텐서`, Prefill 시 `Prefill N tok`, 생성 시 `N tok · X.X tok/s`, 공통 `mm:ss` 경과시간) + VR 완료 `live_scores` 컴팩트 칩(`IAA`, `IQA`, `ISTA`)을 렌더링합니다. 텔레메트리 필드가 없는 구응답은 기존 4단계 UI로 안전 폴백합니다.
+* `CritiqueProgressWidget.tsx`: `buildCritiqueTimelineViewModel(status)` 기반 3단계 수직 타임라인 아코디언(`1. 시각 채점` → `2. 지각 앵커` → `3. 심층 비평`)으로 세부 단계·실측 텔레메트리(`model_name`, 텐서/Prefill/속도)·인라인 `live_scores` 칩 및 Step 3 4개 섹션 체크리스트를 렌더링합니다(텔레메트리 누락 구응답 및 `step=4` 레거시 입력은 3단계 타임라인으로 안전 폴백).
 * `GlobalCritiqueToast.tsx` & `critiqueStatusHelpers.ts`: 진행 중 상태에서 세부 단계 문구와 속도/진행량 요약(`X.X tok/s` 등)을 표시하고, 기존 터미널 우선순위(`error` → `cancelled` → `completed` → `processing`)를 100% 유지합니다.
 
 ---
 
-## 🟡 [To-Be]
+## 🟢 6. [As-Is 기구현] 3단계 수직 타임라인 로딩 UI 및 구조화 섹션 계약 (ADR-07)
 
-현재 예정된 추가 변경사항 없음
+### 6.1. API 상태 응답 & 프론트엔드 타입 변경 (`schemas.py :: CritiqueStatusResponse`, `critique_status.py :: CritiqueStatusManager`, `src/types/critique.ts :: CritiqueStatus`)
+* **`total_steps` 3단계 통일 (`4` → `3`)**: `idle`/`processing`/`saving`/`completed`/`cancelled`/`error` 전 경로 및 DB 폴백(`_query_db_critique_fallback`)의 `total_steps`를 `3`으로 통일합니다. 저장(`98%`, `sub_phase="saving"`)과 완료(`100%`) 모두 `step=3, total_steps=3`으로 보고합니다.
+* **`active_section: Optional[int] = None`** (TS `active_section?: number | null`):
+  - `0`=`한 줄 총평`, `1`=`미학 · EXIF 광학 진단`, `2`=`구도 · 화질 결함 분석`, `3`=`재촬영 · 보정 솔루션`
+  - Step 3 생성 진입 전(`loading_model`/`prefill`)이나 Step 1·2·터미널 상태에서는 `None`이며, `CritiqueStatusManager`는 `bool`을 제외한 `0 <= int <= 3`만 허용해 정제합니다.
+* **`skipped_steps: Optional[List[int]] = None`** (TS `skipped_steps?: number[] | null`):
+  - Gemma 단독 폴백(`engine="gemma4"` 또는 UniPercept 실패 폴백) 시 `[1, 2]`, 일반 앙상블 시 `None`.
+  - `CritiqueStatusManager`는 `1..3` 유효 정수를 중복 제거·오름차순 정렬해 정제하며, `live_scores`와 동일하게 활성 런 동안 유지되고 `cancelled`/`error`/신규 런 시 `None`으로 초기화됩니다.
+
+### 6.2. 백엔드 파이프라인 연동
+* [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py) (`CritiqueSectionMilestoneDetector`): `current_section_index: Optional[int]`(초기 `None` → `0..3` 단조 증가) 프로퍼티를 노출합니다.
+* [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py): `stream_generate` 상태 송출 시 `total_steps=3` 및 `active_section=state.detector.current_section_index`(미사용 시 `None`)를 전달합니다.
+* [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) · [`chat_service.py`](../../../backend/app/services/chat_service.py) · [`critique_status.py`](../../../backend/app/services/critique_status.py): 모든 `update()` 호출을 `total_steps=3`으로 통일하고, `_emit_saving_critique_status`·`_emit_completed_critique_status`를 `step=3, total_steps=3`으로 전환하며, `_execute_gemma_critique_pipeline` 진입 시 `skipped_steps=[1, 2], live_scores=None`을 명시 기록합니다.
+
+### 6.3. 프론트엔드 수직 타임라인 아코디언 UI 계약 (`CritiqueProgressWidget.tsx`, `critiqueStatusHelpers.ts`, `PhotoCritiqueView.tsx`)
+* **레이아웃·토큰 제약**: `DetailPanel`(`420px`) 및 위젯 가용 폭(`~316px`)을 유지하고 [`App.css`](../../../src/App.css) 기존 디자인 토큰만 사용합니다.
+* **상단 요약 바 & 프로그레스 바**: 좌측 스피너 + `AI 비평 분석 중`, 우측 `{progress}%` · `{mm:ss}`(경과 시간 존재 시), 하단 `4px` 단조 프로그레스 바(`--accent-focal`).
+* **3단계 수직 타임라인 (`1. 시각 채점`, `2. 지각 앵커`, `3. 심층 비평`)**:
+  - `done`: 1줄 압축 (`✓` + 단계명; Step 1은 우측에 `IAA`·`IQA`·`ISTA` 라이브 칩 인라인, Step 2는 `완료`).
+  - `skipped` (`skipped_steps` 포함): 흐린 `-` 아이콘 + 단계명 + 우측 `생략` 라벨.
+  - `pending`: 1줄 압축 (`○` + 흐린 단계명).
+  - `active` (활성 단계만 `framer-motion` 펼침):
+    1. **Step 1 (`시각 채점`)**: 우측 모델명/메트릭(`UniPercept 14B · 25/100 텐서` 등) + 펼침 영역(서브 단계 `가중치 적재` / `이미지 특징 인코딩` / `3-Way 점수 채점` + 산출된 라이브 칩).
+    2. **Step 2 (`지각 앵커`)**: 우측 모델명/속도(`UniPercept 14B · 18.5 tok/s`) + 펼침 영역(`프롬프트 분석 (Prefill N tok)` 또는 `영문 지각 앵커 추출 (N tok)`).
+    3. **Step 3 (`심층 비평`)**: 우측 모델명/속도(`Gemma 4 12B · 44.3 tok/s`) + 펼침 영역 3분기 — (a) `loading_model`/`prefill` 또는 `active_section == null`: 준비 상태 1줄만 표시(`Gemma 4 12B 메모리 적재 중` / `프롬프트 분석 중 · Prefill N tok` / `비평 작성 준비 중`), (b) `generating` & `active_section ∈ 0..3`: 4개 섹션 미니 체크리스트(`한 줄 총평` · `미학 · EXIF 광학 진단` · `구도 · 화질 결함 분석` · `재촬영 · 보정 솔루션`; `< k` `✓`, `=== k` `⟳` + `(N tok)`, `> k` `○`; 레거시 `active_section` 누락 시 `message` 키워드 폴백), (c) `saving` (`98%`): 4개 모두 `✓` + `결과 저장 중...`.
+* **단일 `중단` 버튼 (`PhotoCritiqueView.tsx`)**: 헤더의 `중단` 버튼 1개만 유지하고 `<CritiqueProgressWidget status={status} />`로 중복 `onCancel` 전달을 제거합니다(단독 호출 호환을 위해 위젯 `onCancel?: () => void` 선택 프롭은 유지).
+
+### 6.4. 5대 UI 상태 & 명시적 제외 범위 (Out-of-Scope)
+* **5대 UI 상태 & 폴백**: `status === null` 또는 텔레메트리 없는 구응답은 Step 1 활성 + `"AI 모델 추론 진행 중"`으로 폴백(`NaN`/`undefined` 0건)하고, `step === 4` 레거시 입력은 Step 3으로 클램핑합니다. 에러/취소/완료 상태 전환은 기존 `CritiqueErrorBanner`/`CritiqueOverviewBody` 계약을 유지합니다.
+* **Out-of-Scope**: `GlobalCritiqueToast`(`260px`) 현행 유지(기존 레이아웃 보존), DB 스키마·`400ms` Polling·취소 세대 토큰 구조 무변경, 미완성 원문 타이핑 노출 금지.
+
+---
+
+## 🟡 7. [To-Be] 향후 변경 예정 사항
+
+* 현재 예정된 추가 변경사항 없음

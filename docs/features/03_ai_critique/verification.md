@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🟢 Sign-Off (전수 검증 & 클린코드 감사 완료 · Open 0건)`
-- **인수 조건 통과율**: `36 / 36 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (ADR-07 클린코드 감사 완료 · REFACTOR-15~17 해결 대기)`
+- **인수 조건 통과율**: `41 / 41 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
 
 ---
 
@@ -56,6 +56,14 @@
   2. `Gemma 4` 생성 중 백엔드 내부 버퍼의 섹션 헤더(`한 줄 총평` → `## 1.` → `## 2.` → `## 3.`) 감지 시 미완성 원문 텍스트 노출 없이 상태 문구만 즉시 전환되어야 한다.
   3. 로컬 EMA 기반 예상 토큰 수로 진행률(`%`)이 단조 보정되며, 취소 요청 시 `StoppingCriteria` 및 `stream_generate` 루프가 다음 토큰 직전에 즉시 중단되어야 한다.
 
+### AC 7. 3단계 수직 타임라인 아코디언 로딩 UI 및 구조화 섹션 계약 `[As-Is]`
+* **Given:** 사용자가 `DetailPanel`에서 비평 생성을 요청해 백엔드가 `total_steps=3` 규격으로 앙상블(`unipercept`) 또는 단독 폴백(`gemma4`) 상태를 송출할 때,
+* **When:** 프론트엔드가 `CritiqueProgressWidget`을 렌더링하고 단계 전환·적재/Prefill·섹션 생성·DB 저장(`98%`)을 거치면,
+* **Then:**
+  1. `평론 완성` 4단계 없이 `1. 시각 채점` → `2. 지각 앵커` → `3. 심층 비평` 3단계만 표시되며, `total_steps=3`·`active_section(0..3)`·`skipped_steps([1, 2])`가 안전하게 정제·송출되어야 한다.
+  2. 완료 단계는 1줄 압축(Step 1은 `IAA`·`IQA`·`ISTA` 라이브 칩 인라인), 생략 단계는 `생략` 라벨로 구분되며, 활성 단계만 펼쳐져 Step 3 준비(1줄) → 4개 섹션 체크리스트(`한 줄 총평`·`미학 · EXIF 광학 진단`·`구도 · 화질 결함 분석`·`재촬영 · 보정 솔루션`) → 저장 `98%`(4개 모두 `✓` + `결과 저장 중...`)가 잘림 없이 표시되어야 한다.
+  3. `PhotoCritiqueView`에는 헤더 `중단` 버튼 1개만 유지되고 `GlobalCritiqueToast`(`260px`)는 현행 레이아웃을 유지하며, `null`/레거시 입력에서도 `NaN`/`undefined` 없이 폴백되어야 한다.
+
 ---
 
 ## 🧪 2. 테스트 시나리오 매트릭스 (Test Matrix)
@@ -98,23 +106,30 @@
 | `TC-CRT-34` | Negative | Gemma 4 빈 출력 시 스코어보드 껍데기 저장 차단 및 `raw_en`/`critique_draft` 폴백 보존 | `AC-05` | `PASS (Fixed in DEFECT-15)` | [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L442-L577) |
 | `TC-CRT-35` | Negative | UniPercept VR 2/3 또는 VQA 실패 후 Gemma 단독 폴백 시 가짜 `70.0`·폐기 `live_scores` 초기화 | `AC-06` | `PASS (Fixed in DEFECT-16)` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L477-L686) |
 | `TC-CRT-36` | Negative | 추론 단계 `ValueError` 발생 시 `status="error"` 전환·강제 언로드·HTTP `500` 반환 (52.5초 좀비 폴링 차단) | `AC-01` | `PASS (Fixed in DEFECT-17)` | [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L506-L571) |
+| `TC-CRT-37` | Happy | `total_steps=3` 통일 및 `CritiqueStatusResponse`/`CritiqueStatusManager` `active_section(0..3)`·`skipped_steps([1, 2])` 정제·유지·초기화 계약 | `AC-07` | `PASS` | [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L572-L843) |
+| `TC-CRT-38` | Happy | `CritiqueSectionMilestoneDetector.current_section_index` 단조 증가 및 `mlx_adapters`/`unipercept_adapter`/`chat_service` `total_steps=3`·`active_section`·`skipped_steps` 송출 검증 | `AC-07` | `PASS` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L758-L871) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L580-L797) |
+| `TC-CRT-39` | Happy | `CritiqueProgressWidget` 3단계 수직 타임라인 아코디언(Step 1 완료 인라인 점수 칩, Step 2/3 활성 펼침, Step 3 준비 1줄 → 4개 섹션 체크리스트 → 저장 `98%` 4개 모두 `✓`, `평론 완성` 미노출) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1695-L1846) |
+| `TC-CRT-40` | Boundary | `engine="gemma4"` 단독 폴백 시 Step 1·2 `생략` 표시, `PhotoCritiqueView` 단일 `중단` 버튼 및 `GlobalCritiqueToast` 현행 레이아웃 보존 | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1848-L1991) |
+| `TC-CRT-41` | Negative | `status=null`·비유한 `progress`·`active_section`/`skipped_steps` 누락 구응답 및 `step=4` 레거시 입력에 대한 안전 폴백 (`NaN`/`undefined` 0건) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1993-L2067) |
 
 ---
 
 ## 🚨 3. 결함 리포트 (Defect Logs)
 
+> 1·2차 이터레이션(`DEFECT-04~17`, `REFACTOR-03~14`) 상세 내역은 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md)에 아카이빙됨.
+
 ### [DEFECT-12] 재분석("다시 분석")·재시도 시 `reset()` DB 폴백 공백 + 선행 폴링 레이스로 400ms 폴링 영구 중단 및 토스트 중단 불가
-- **현재 상태**: 🟢 RESOLVED — `critique_status.py` `start_run()` 분리, `_load_photo_metadata_or_clear` 404 격리, `ActiveCritiqueJob.runKey`·`isCritiquePostPending`·`createCritiqueStatusPoller` 인과 장벽 적용 (`TC-CRT-31`, `pytest` 277 / `node --test` 123 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-31`, `pytest` 277 / `node --test` 123 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-13] `acquire_gpu_excluding_peer` 15초 하드 타임아웃으로 정상 동시 실행(>15s) 시 500 크래시 및 UniPercept → Gemma-only 사일런트 강등
-- **현재 상태**: 🟢 RESOLVED — `base_model.py` `timeout_seconds=None`·50ms 슬라이스 락/취소 체크·`_state_cond`/`_peer_waiters` 양보 및 `GemmaAdapter` 비-GPU 전/후처리 외부 이전 적용 (`TC-CRT-32`, `pytest` 283 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-32`, `pytest` 283 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-14] `GPU_LOCK` 미보유 상태에서 `torch.mps.synchronize()`/`empty_cache()`/`mx.clear_cache()` 동시 호출 (Metal 직렬화 위반)
-- **현재 상태**: 🟢 RESOLVED — `chat_service.py` `_clear_device_caches()`, `unipercept_adapter.py`, `mlx_adapters.py`의 모든 MPS/MLX 캐시 정리를 `with GPU_LOCK:` 내부로 직렬화 (`TC-CRT-33`, `pytest` 284 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-33`, `pytest` 284 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-15] Gemma 4 빈 출력 시 스코어보드 헤더 강제 전치로 `raw_en`/`critique_draft` 폴백 및 빈 비평 가드 무력화
-- **현재 상태**: 🟢 RESOLVED — `_execute_perceptual_critique_generation`·`_run_gemma_perceptual_stage` 빈 출력 가드 및 `_execute_document_structuring_generation` `len(output) <= 30` 보존 가드 적용 (`TC-CRT-34`, `pytest` 286 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-34`, `pytest` 286 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-16] UniPercept 중도 실패 후 Gemma 4 단독 폴백 시 가짜 `70.0` 및 폐기된 `live_scores`가 `completed`까지 잔류 오염
-- **현재 상태**: 🟢 RESOLVED — `_run_vr_domains` 실패 임계치 선검사·가짜 `70.0` `live_scores` 발행 차단 및 Gemma 폴백/완료 `live_scores=None` 초기화 적용 (`TC-CRT-35`, `pytest` 288 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-35`, `pytest` 288 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-17] 추론 중 `ValueError`가 `except ValueError: raise`로 빠져 `status="error"`·강제 언로드 누락 및 52.5초 좀비 복구 폴링 유발
-- **현재 상태**: 🟢 RESOLVED — `PhotoNotFoundError(ValueError)` 신설 및 `_run_critique_pipeline`·`chat.py` `get_photo_critique` 404 분기 한정으로 추론 `ValueError` HTTP `500`·`status="error"` 교정 (`TC-CRT-36`, `pytest` 289 passed)
+- **현재 상태**: 🟢 RESOLVED (`TC-CRT-36`, `pytest` 289 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [DEFECT-01] 비평 취소(중지) 요청 시 VLM 모델 메모리 미해제 및 지연 잔류 결함
 - **현재 상태**: 🟢 RESOLVED — `_unload_critique_models(force=True)`, `task.cancel()`, `torch.mps.synchronize()` 적용 (`DEFECT-02` 후속)
 ### [DEFECT-02] 비평 중단(취소) 시 `asyncio.to_thread` 워커 스레드 레이스 및 재로드로 인한 UniPercept 28GB 메모리 미해제 결함
@@ -142,7 +157,49 @@
 
 ## 🧐 4. 코드 품질 감사 리포트 (Audit & Refactoring Logs)
 
-> 1차 이터레이션(`DEFECT-04~11`, `REFACTOR-03~08`) 상세 내역은 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md)에 아카이빙됨.
+> 1·2차 이터레이션(`DEFECT-04~17`, `REFACTOR-03~14`) 상세 내역은 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md)에 아카이빙됨.
+
+### [REFACTOR-15] Step 3 상태 정합성 보강 (`_resolve_active_section` Step 3/비정상 `sub_phase` 스코핑 및 Gemma 2차 정돈 UI 문구 역행 교정)
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`critique_status.py :: _resolve_active_section`](../../../backend/app/services/critique_status.py#L125-L130) ([L371-L389](../../../backend/app/services/critique_status.py#L371-L389)), [`critiqueStatusHelpers.ts :: resolveCritiqueStep3Detail`](../../../src/utils/critiqueStatusHelpers.ts#L407-L439) (연동: [`chat_service.py`](../../../backend/app/services/chat_service.py#L306-L316), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L718-L734))
+- **위반 규칙**: `spec.md` Section 6.1 & 6.3 계약 정합성 (Spec Drift / Defensive Validation)
+- **발견된 문제**:
+  - `_resolve_active_section`이 `step`, `status == "idle"`, 원본 `extra.get("sub_phase")` 유효성을 검사하지 않아 Step 1·2 또는 미지원 문자열 `sub_phase`(정제 후 `None`)에서도 `active_section`이 `None`으로 억제되지 않음.
+  - Gemma 단독 폴백 2차 문서 정돈(`85%–96%`, `active_section=None`, `message="리포트 문서 양식 다듬는 중..."`) 구간에서 `resolveCritiqueStep3Detail`이 `critiqueStatus.message`를 무시하고 `'비평 작성 준비 중'`을 하드코딩해 UI가 역행 표시됨.
+- **권장 개선안 (Suggested Diff)**:
+  ```text
+  // critique_status.py: pass step into _resolve_active_section; return None if status in TERMINAL_STATUSES | {"idle"} or step != DEFAULT_TOTAL_STEPS or (extra.get("sub_phase") is not None and sub_phase != "generating").
+  // critiqueStatusHelpers.ts: when activeIdx === null, use statusText: critiqueStatus?.message?.trim() || '비평 작성 준비 중'.
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-16] 프론트엔드 타임라인 모듈 SRP 분리·데드 텔레메트리 export 정리 및 `CritiqueProgressWidget` `AnimatePresence` 직접 자식 `key`/exit 여백 교정
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`critiqueStatusHelpers.ts :: formatCritiquePhaseMetric` / `buildCritiqueTimelineViewModel`](../../../src/utils/critiqueStatusHelpers.ts#L60-L125) ([L186-L614](../../../src/utils/critiqueStatusHelpers.ts#L186-L614)), [`CritiqueProgressWidget.tsx :: TimelineStepExpanded` / `TimelineStepItem` / `SummaryHeaderBar`](../../../src/components/critique/CritiqueProgressWidget.tsx#L57-L61) ([L167-L235](../../../src/components/critique/CritiqueProgressWidget.tsx#L167-L235), [L268](../../../src/components/critique/CritiqueProgressWidget.tsx#L268))
+- **위반 규칙**: `.agents/AGENTS.md` Rule 4.1 (SRP / 함수 길이 ~30줄) · Dead Code 제거 · Framer Motion `AnimatePresence` 직접 자식 `key` 계약 · 접근성 위생
+- **발견된 문제**:
+  - `critiqueStatusHelpers.ts`가 849줄(4개 책임 혼재)로 비대화되었고 `resolveCritiqueStep3Detail`(33L)·`buildCritiqueTimelineViewModel`(35L)이 30줄을 초과하며, `formatCritiquePhaseMetric`·`formatCritiqueTelemetryLine`(및 내부 `formatGeneratingMetric`/`formatPrefillMetric`)은 `src/` 호출부 `0건`의 데드 코드로 잔존함.
+  - `CritiqueProgressWidget.tsx`에서 `key`가 `<AnimatePresence>` 직접 자식 `<TimelineStepExpanded>`가 아닌 내부 `<motion.div>`에 배치되어 있고 `styles.expandedArea` 고정 `marginTop: '6px'`이 exit 시 점프하며, 취소 버튼 `type="button"`·프로그레스 바 `role="progressbar"`/`aria-value*`가 누락됨.
+- **권장 개선안 (Suggested Diff)**:
+  ```text
+  // Extract timeline helpers (L186-614) to src/utils/critiqueTimelineHelpers.ts & prune 0-caller legacy formatters/tests.
+  // Move key={`step-${stepView.step}-expanded`} onto <TimelineStepExpanded>, animate/pad 6px top offset inside clipped container, add type="button" & role="progressbar".
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-17] ADR-07 백엔드·프론트엔드 테스트 격리(`critique_status_manager` 정리) 및 경계·오류 분기 커버리지 보강
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L572-L632), [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L758-L871), [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L580-L797), [`critiqueTimelineHelpers.test.mjs`](../../../tests/frontend/critiqueTimelineHelpers.test.mjs), [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1695-L2067)
+- **위반 규칙**: 단위 테스트 격리성 및 경계/오류 분기 실효성
+- **발견된 문제**:
+  - 백엔드 텔레메트리 테스트 3개 파일에 `critique_status_manager` `autouse` 정리 fixture가 없고 `polish_photo`·`deep_photo`·`photo_direct/fallback/ensemble`·`start_run`이 `finally` 보호 밖에 있어 실패 시 상태가 누수될 수 있으며, `total_steps <= 0`(`ge=1`) 및 Gemma 단독 모드 오류/취소 종단 검증이 누락됨.
+  - 프론트엔드 ADR-07 테스트에서 `resolveCritiqueActiveSectionIndex(null)`/비정상 `active_section`(`-1`, `4`, `1.5`, `NaN`, `'1'`), Step 2 `prefill`(토큰 미전달), Gemma 2차 정돈(`85%–96%`), 마운트 `step 1→2→3` 전환 및 단일 `중단` 버튼 클릭 호출 검증이 누락됨.
+- **권장 개선안 (Suggested Diff)**:
+  ```text
+  // Add autouse/finally critique_status_manager cleanup + total_steps<=0 / Step 1-2 active_section suppression / error & cancel end-to-end tests in BE.
+  // Add null/invalid active_section, Step 2 prefill fallback, Pass 2 polishing, and mounted step transition + cancel click assertions in FE.
+  ```
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
 
 ### [REFACTOR-01] `CritiqueDocumentModal.tsx` 및 비평 UI 거대 컴포넌트 SRP 모듈 분할
 - **현재 상태**: 🟢 RESOLVED — `critiqueParser.tsx`, `critiqueExporter.ts`, `useModalZoomPan.ts` 등 13개 전문 서브 모듈로 분할하여 주요 비평 UI 경량화 완료
@@ -160,45 +217,15 @@
 - **현재 상태**: 🟢 RESOLVED (프로덕션 실검증 132 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
 ### [REFACTOR-08] ADR-05 레거시 코드·비대 파일 경량화, Headless MPS Segfault 방어 및 프로그레스/`ScoringGuideModal` 보강
 - **현재 상태**: 🟢 RESOLVED (`clear_mps_cache` 가드·SRP 분할 151 passed — 상세: [`iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md))
-
 ### [REFACTOR-09] 프론트엔드 재분석 시 스탈 폴링 상태 플래시·`photoId` 전환 오폴링 및 토스트 `progress` 비유한/초과 가드 누락 교정
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx#L88-L103) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L148-L228) · [`critiqueStatusHelpers.ts :: normalizeCritiqueProgress, resolveCritiqueToastViewState`](../../../src/utils/critiqueStatusHelpers.ts#L35-L275)
-  - **원인 및 조치**: `PhotoCritiqueView`가 `activeCritiqueJob.runKey`를 `photoId` 일치 조건부로 읽어 `useCritiqueStatusPolling`에 전달하고, `useCritiqueStatusPolling`이 `!enabled || !photoId` 시 `setStatusEntry(null)`·`pollerKeyRef.current = null`로 직전 완료 스탈 플래시를 차단하며, `prevInFlightRef`(`{ key, inFlight }`) 및 `pollerKeyRef.current === activeKey` 가드로 `photoId` 전환(`A->B`)·`isRequestInFlight` 해제 중첩 시 오폴링/누락을 방지함. 또한 `normalizeCritiqueProgress` 공유 헬퍼로 `Number.isFinite` 및 `0..100` 정수 클램핑을 적용해 `NaN`/`Infinity`/음수/`>100` 방어.
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`126 passed`, [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) `REFACTOR-09.1` · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-09.2~09.3` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
-
+- **현재 상태**: 🟢 RESOLVED (`node --test` 126 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [REFACTOR-10] 토스트 중복 400ms 폴링·정리 타이머 경합(`3500ms` vs `4000ms`), `AnimatePresence` exit 무효화, `api.getCritiqueStatus` 인코딩/`AbortSignal` 및 삭제 오류 미노출 정비
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx#L171-L288) · [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L1-L445) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L23-L270) · [`api.ts :: getCritiqueStatus`](../../../src/services/api.ts#L324-L334) · [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts#L42-L60) · [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L195-L246) · [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L35-L140)
-  - **원인 및 조치**: `GlobalCritiqueToast` 폴링을 `Boolean(activeJobPhotoId && !isDetailOpen)`로 게이팅하고 `useCritiqueStatusPolling`의 `runKey` 기반 `cachedStatusByRunKey` 공유로 패널 닫힘 직후 `5%` 가짜 플래시·중복 폴링을 제거했으며, `<AnimatePresence>` 내부 조건부 렌더링(`key` 포함)과 `CritiqueToastCard` 분리로 `exit` 애니메이션을 복원함. 또한 `activeCritiqueCleanupTimers` + `CRITIQUE_JOB_CLEANUP_DELAY_MS(4000ms)` + `scheduleOwnedPhotoJobCleanupTimer`/`isOwnedCritiqueJob`으로 `3500ms` vs `4000ms` 경합 및 `runKey` 소유권 위반을 일원화 해소하고, `api.getCritiqueStatus`에 `encodeURIComponent(photoId)`·`AbortSignal`(폴러 `stop()` 중단 연동)을 적용하며, `executeCritiqueDeletion`(`onSetError`) 및 `CritiqueView`(`deleteError` + `CritiqueErrorBanner`)로 삭제 오류를 UI에 노출함.
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`130 passed`, [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) `REFACTOR-10.1~10.2` · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs) `REFACTOR-10.4~10.5` Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`) · `pytest` (`289 passed`)
-
+- **현재 상태**: 🟢 RESOLVED (`node --test` 130 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [REFACTOR-11] 백엔드 텔레메트리·DB 헬퍼·런타임 방어코딩(`except TypeError: pass`, 비유한 점수, `"Z"` UTC 파싱, `low_cpu_mem_usage`, `HF_HUB_CACHE`, `BaseKeepAliveModel` 언로드) 보강
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`critique_telemetry.py :: _resolve_tqdm_total, _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L259-L320) · [`schemas.py :: AIAnalysisSchema, CritiqueRequest, CritiqueResponse, CritiqueItemResponse, CritiqueStatusResponse`](../../../backend/app/schemas.py#L60-L240) · [`critique_status.py :: _query_db_critique_fallback, CritiqueStatusManager`](../../../backend/app/services/critique_status.py#L144-L387) · [`critique_db_helpers.py :: normalize_updated_at`](../../../backend/app/services/critique_db_helpers.py#L74-L85) · [`base_model.py :: BaseKeepAliveModel`](../../../backend/app/services/base_model.py#L158-L214) · [`unipercept_runtime.py :: _load_fallback_unipercept, _resolve_hf_hub_cache_dir, resolve_conversation_template`](../../../backend/app/services/unipercept_runtime.py#L59-L206)
-  - **원인 및 조치**: `_resolve_tqdm_total`의 `except TypeError: pass`를 `logger.debug`로 전환하고 `_TqdmTelemetryProxy.update`에 `math.isfinite(float(increment))` 선행 가드를 적용해 `NaN`/`Inf` 크래시를 차단함. `schemas.py` 4종 평점에 `allow_inf_nan=False` 및 `CritiqueRequest.engine` `Optional[Literal["unipercept", "gemma4", "gemma"]]` 제약을 적용하고 `CritiqueStatusManager`에 `max(1, max_history)`와 `update()`/`_query_db_critique_fallback()` `_sanitize_finite_float` 정제를 추가함. `normalize_updated_at`의 `"Z"`/`"z"` 접미사를 `"+00:00"`으로 정규화해 Python 3.10 UTC 파싱을 복구하고, `BaseKeepAliveModel._unload_model_locked`의 `_on_unload()` 예외 격리·`_keep_alive_loop` `try...finally` `timer_active=False` 보장(`GOTCHA-04` 준수) 및 `unipercept_runtime.py` 폴백 `low_cpu_mem_usage=True`·`HF_HUB_CACHE`/`HF_HOME` 기반 탐색을 적용함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`295 passed`, `REFACTOR-11` 6종 Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`130 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
-
+- **현재 상태**: 🟢 RESOLVED (`pytest` 295 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [REFACTOR-12] 백엔드 `engine_used`·빈 출력 계약 정합화 및 어댑터 수명주기·스코어보드 중복·장문 함수(`Rule 4.1`) 통합 리팩토링
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`chat_service.py`](../../../backend/app/services/chat_service.py) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) · [`base_model.py`](../../../backend/app/services/base_model.py) · [`critiqueScoreHelpers.ts`](../../../src/utils/critiqueScoreHelpers.ts) · [`CritiqueContentRenderer.tsx`](../../../src/components/critique/CritiqueContentRenderer.tsx) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx) · [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts)
-  - **원인 및 조치**: `chat_service.py`에서 `engine_outcome` 추적으로 `engine=None` ➔ `"unipercept"` 정규화 및 UniPercept→Gemma 폴백 시 `"gemma4"` 보고를 교정하고 `_build_scoreboard_header`를 제거해 `ai_parser.format_score_info_text`로 통합함. `mlx_adapters.py` `generate_deep_critique` 빈 출력 `RuntimeError` 차단 및 `_finalize_stream_telemetry` 공백 출력 EMA 스킵 가드를 추가함. `BaseKeepAliveModel`에 `_acquire_with_peer_exclusion`/`_release_request_slot`을 추출해 두 어댑터의 중복 수명주기 상태 머신을 통합하고(`GOTCHA-04`/`GOTCHA-13` 및 기존 메서드 시그니처 보존), 백엔드 4개 파일 장문/고중첩 함수를 `Rule 4.1` 기준으로 분할함. 프론트엔드는 `critiqueScoreHelpers.ts :: resolveCritiqueScores, resolveCritiqueEnglishText`로 4종 점수 정규화를 일원화하고 `PhotoCritiqueView`·`useCritiqueStatusPolling`을 소형 헬퍼로 분할함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`298 passed`, [`test_refactor_12_critique_cleanup.py`](../../../backend/tests/test_refactor_12_critique_cleanup.py) Red ➔ Green) · `node --test tests/frontend/*.test.mjs` (`132 passed`, [`critiqueScoreHelpers.test.mjs`](../../../tests/frontend/critiqueScoreHelpers.test.mjs) Red ➔ Green) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
-
+- **현재 상태**: 🟢 RESOLVED (`pytest` 298 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [REFACTOR-13] 비평 백엔드·프론트엔드 단위 테스트 실효성 보강(데드 스파이·과모킹 해소 및 정적 문자열 검사 실실행 전환)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L346-L1042) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L593-L645) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs)
-  - **원인 및 조치**: `test_critique_cancellation.py` `DEFECT-02` Case 3에 `PIL.Image.new("RGB", (8, 8))` 및 최소 텐서/임베딩 스텁을 적용해 실제 획득/해제/취소 언로드 본문을 실행·검증하고, `DEFECT-05`의 데드 헬퍼(`controlled_vr_score`/`guarded_vqa`/`vqa_router`) 제거·`worker1_resurrected`/`gemma_loads` 실단언을 완수함. 또한 `test_critique_repository_and_api.py`에 `"Z"` UTC 저장-조회 라운드트립 및 `POST /api/chat/critique` `engine=None`/생략 경계 테스트를 추가하고, 프론트엔드 3개 테스트 파일의 `.includes(...)` 정적 문자열 검사를 `PhotoCritiqueView`·`GlobalCritiqueToast`·`CritiqueView`·`DetailPanel`·`useCritiqueStatusPolling`·`usePhotoDetail`·`useAppStore` 실렌더/실훅 실행 및 `CritiqueProgressWidget` `NaN`/`Infinity`/`-10`/`150` `progress` SSR 경계 단언으로 전환함(`src/` 무변경).
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`299 passed`) · `node --test tests/frontend/*.test.mjs` (`132 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
-
+- **현재 상태**: 🟢 RESOLVED (`pytest` 299 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
 ### [REFACTOR-14] `03_ai_critique` 코드 위생(`res`/`err`/`e`/`k`/`v` 네이밍, 데드 프롭/플래그, CSS 디자인 토큰 일원화)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`App.css`](../../../src/App.css) · [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx) · [`GlobalCritiqueToast.tsx`](../../../src/components/critique/GlobalCritiqueToast.tsx) · [`CritiqueErrorBanner.tsx`](../../../src/components/critique/CritiqueErrorBanner.tsx) · [`PhotoCritiqueView.tsx`](../../../src/components/detail/PhotoCritiqueView.tsx) · [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts) · [`api.ts`](../../../src/services/api.ts) · [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py) · [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py) · [`test_adaptive_scoring.py`](../../../backend/tests/test_adaptive_scoring.py) · [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py) · [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py) · [`test_unipercept.py`](../../../backend/tests/test_unipercept.py) · [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs) · [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs)
-  - **원인 및 조치**: `CritiqueProgressWidget`의 미사용 `photoId` 프롭을 호출처(`PhotoCritiqueView`, `critiqueTelemetryUi.test.mjs`)와 함께 제거하고 `normalizeCritiqueProgress`로 소수 `progress`를 정수 반올림함. `App.css`에 `--bg-track`·`--status-danger-light/text/subtle/border`·`--text-on-accent` 토큰을 추가해 `CritiqueProgressWidget`·`GlobalCritiqueToast`·`CritiqueErrorBanner`·`PhotoCritiqueView`·`critiqueStatusHelpers`의 하드코딩 색상을 CSS 변수로 일원화하고, `api.ts`(`res`/`err`→`response`/`errorMessage`)·`PhotoCritiqueView`(`e`→`event`)·`unipercept_adapter.py`(`{k: v}`→`{key: value}`) 네이밍을 정제함. `unipercept_adapter.py`의 데드 `_mock_vqa_mode`·미사용 `max_retries`·`not hasattr(self.model, "chat")` 파일 가드 우회를 제거하고 기존 테스트(`test_adaptive_scoring.py`, `test_critique_telemetry.py`, `test_critique_cancellation.py`)를 임시 파일 기반으로 정합화했으며, `mlx_adapters.py` 이중 `logger`+`print` 정리 및 비평 테스트 `critique_status_manager.clear()` 자동 정리를 보강함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`300 passed`) · `node --test tests/frontend/*.test.mjs` (`132 passed`) · `npx tsc --noEmit && npm run build` (`PASS`) · `src/` `any` (`0건`)
+- **현재 상태**: 🟢 RESOLVED (`pytest` 300 / `node --test` 132 passed — 상세: [`iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md))
