@@ -63,6 +63,8 @@ export interface CritiqueStatus {
   prompt_tps?: number | null;
   elapsed_sec?: number | null;
   live_scores?: CritiqueLiveScores | null;
+  active_section?: number | null;
+  skipped_steps?: number[] | null;
 }
 
 export interface CritiqueResponse {

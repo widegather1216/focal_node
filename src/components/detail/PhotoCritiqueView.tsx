@@ -330,7 +330,7 @@ export const PhotoCritiqueView: React.FC<PhotoCritiqueViewProps> = ({
         </div>
       </div>
       {loadingCritique && (
-        <CritiqueProgressWidget status={status} onCancel={onCancelCritique} />
+        <CritiqueProgressWidget status={status} />
       )}
       {!loadingCritique && critiqueError && (
         <CritiqueErrorBanner message={critiqueError} onDismiss={onDismissCritiqueError} />
