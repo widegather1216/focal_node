@@ -28,7 +28,7 @@ from services.base_model import (
     acquire_gpu_excluding_peer,
     clear_mps_cache,
 )
-from services.critique_status import invoke_with_optional_kwargs
+from services.critique_status import DEFAULT_TOTAL_STEPS, invoke_with_optional_kwargs
 from services.scoring import (
     _coerce_finite_optic,
     calculate_aesthetic_bonus,
@@ -128,7 +128,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         pct = compute_loading_progress(loaded_items, total_items, start_pct=5, end_pct=15)
         critique_status_manager.update(
-            photo_id, 1, 4,
+            photo_id, 1, DEFAULT_TOTAL_STEPS,
             f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중... ({loaded_items}/{total_items})",
             pct, run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
             loaded_items=loaded_items, total_items=total_items,
@@ -144,7 +144,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         critique_status_manager.update(
-            photo_id, 1, 4, f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중...", 5,
+            photo_id, 1, DEFAULT_TOTAL_STEPS, f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중...", 5,
             run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
         )
         return lambda loaded, total, _desc: self._emit_weight_progress_status(
@@ -268,7 +268,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             critique_status_manager.update(
                 photo_id,
                 1,
-                4,
+                DEFAULT_TOTAL_STEPS,
                 f"{UNIPERCEPT_DISPLAY_NAME} 이미지 특징 인코딩 중...",
                 16,
                 run_id=run_id,
@@ -438,7 +438,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         critique_status_manager.update(
             photo_id,
             1,
-            4,
+            DEFAULT_TOTAL_STEPS,
             f"[{step_idx}/3] {label} 계산 중...",
             progress_pct,
             run_id=run_id,
@@ -467,7 +467,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         critique_status_manager.update(
             photo_id,
             1,
-            4,
+            DEFAULT_TOTAL_STEPS,
             f"[{step_idx}/3] {label} 완료",
             done_pct,
             run_id=run_id,
@@ -593,7 +593,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         live_scores = {key: scores[key] for key in ("iaa", "iqa", "ista") if key not in excluded_keys}
         live_scores["overall"] = float(overall_val)
         critique_status_manager.update(
-            photo_id, 1, 4, "3-Way 지각 점수 산출 완료", 30, run_id=run_id,
+            photo_id, 1, DEFAULT_TOTAL_STEPS, "3-Way 지각 점수 산출 완료", 30, run_id=run_id,
             sub_phase="scoring", model_name=UNIPERCEPT_DISPLAY_NAME,
             loaded_items=3, total_items=3,
             live_scores=live_scores,
@@ -665,7 +665,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         critique_status_manager.update(
-            photo_id, 2, 4, message, 30, run_id=run_id,
+            photo_id, 2, DEFAULT_TOTAL_STEPS, message, 30, run_id=run_id,
             sub_phase="prefill", model_name=UNIPERCEPT_DISPLAY_NAME,
             expected_tokens=expected_tokens, prompt_tokens=prompt_tokens,
         )
@@ -684,7 +684,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
         pct = compute_vqa_progress(generated_tokens, expected_tokens)
         critique_status_manager.update(
-            photo_id, 2, 4,
+            photo_id, 2, DEFAULT_TOTAL_STEPS,
             f"{UNIPERCEPT_DISPLAY_NAME} 시각 지각 앵커 생성 중... ({generated_tokens} tok)",
             pct, run_id=run_id, sub_phase="generating", model_name=UNIPERCEPT_DISPLAY_NAME,
             generated_tokens=generated_tokens, expected_tokens=expected_tokens,

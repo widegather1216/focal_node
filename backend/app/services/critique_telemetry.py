@@ -226,6 +226,11 @@ class CritiqueSectionMilestoneDetector:
         self._buffer = ""
         self._milestone_index = -1
 
+    @property
+    def current_section_index(self) -> Optional[int]:
+        """Returns 0..3 once a section header is detected, or None before the first match."""
+        return self._milestone_index if self._milestone_index >= 0 else None
+
     def _current_state(self) -> Tuple[str, int]:
         if self._milestone_index < 0:
             return _INITIAL_MILESTONE

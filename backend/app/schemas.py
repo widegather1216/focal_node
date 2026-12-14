@@ -196,6 +196,11 @@ class CritiqueSummaryResponse(BaseModel):
     total_critiques_analyzed: int
     created_at: str
 
+CRITIQUE_TOTAL_STEPS = 3
+CRITIQUE_MIN_SECTION_INDEX = 0
+CRITIQUE_MAX_SECTION_INDEX = 3
+CRITIQUE_MIN_STEP_INDEX = 1
+
 CritiqueSubPhase = Literal[
     "loading_model",
     "vision_encode",
@@ -216,7 +221,7 @@ class CritiqueLiveScores(BaseModel):
 class CritiqueStatusResponse(BaseModel):
     photo_id: str
     step: int
-    total_steps: int
+    total_steps: int = Field(default=CRITIQUE_TOTAL_STEPS, ge=1)
     message: str
     progress: int
     status: str
@@ -238,6 +243,36 @@ class CritiqueStatusResponse(BaseModel):
     prompt_tps: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     elapsed_sec: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     live_scores: Optional[CritiqueLiveScores] = None
+    active_section: Optional[int] = Field(
+        default=None,
+        ge=CRITIQUE_MIN_SECTION_INDEX,
+        le=CRITIQUE_MAX_SECTION_INDEX,
+    )
+    skipped_steps: Optional[List[int]] = None
+
+    @field_validator("active_section", mode="before")
+    @classmethod
+    def _validate_active_section(cls, raw_value: Any) -> Optional[int]:
+        if raw_value is None:
+            return None
+        if isinstance(raw_value, bool) or not isinstance(raw_value, int):
+            raise ValueError("active_section must be an integer between 0 and 3")
+        return raw_value
+
+    @field_validator("skipped_steps", mode="before")
+    @classmethod
+    def _validate_skipped_steps(cls, raw_value: Any) -> Optional[List[int]]:
+        if raw_value is None:
+            return None
+        if not isinstance(raw_value, (list, tuple)):
+            raise ValueError("skipped_steps must be a list of step numbers (1..3)")
+        normalized: List[int] = []
+        for item in raw_value:
+            is_valid_int = isinstance(item, int) and not isinstance(item, bool)
+            if not is_valid_int or not (CRITIQUE_MIN_STEP_INDEX <= item <= CRITIQUE_TOTAL_STEPS):
+                raise ValueError("skipped_steps entries must be integers between 1 and 3")
+            normalized.append(item)
+        return sorted(set(normalized)) or None
 
 
 class GearStatItem(BaseModel):

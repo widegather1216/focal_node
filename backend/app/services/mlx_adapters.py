@@ -16,6 +16,7 @@ from services.base_model import (
     acquire_gpu_excluding_peer,
     clear_mlx_cache,
 )
+from services.critique_status import DEFAULT_TOTAL_STEPS
 from services.siglip_adapter import SigLIP2Adapter
 
 logger = logging.getLogger("focal_node.mlx_adapters")
@@ -158,7 +159,7 @@ def _emit_gemma_loading_status(
     critique_status_manager.update(
         photo_id,
         step,
-        4,
+        DEFAULT_TOTAL_STEPS,
         f"{GEMMA_DISPLAY_NAME} 메모리 적재 중",
         progress,
         run_id=run_id,
@@ -181,6 +182,11 @@ def _emit_gemma_stream_status(
     from services.critique_telemetry import GEMMA_DISPLAY_NAME
 
     is_generating = sub_phase == "generating"
+    active_section = (
+        state.detector.current_section_index
+        if is_generating and state.detector is not None
+        else None
+    )
     critique_status_manager.update(
         photo_id,
         step,
@@ -195,6 +201,7 @@ def _emit_gemma_stream_status(
         tokens_per_sec=state.tokens_per_sec if is_generating else None,
         prompt_tokens=state.prompt_tokens,
         prompt_tps=state.prompt_tps,
+        active_section=active_section,
     )
 
 
@@ -466,7 +473,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
     def _run_mlx_vlm_stream_generation(
         self, messages: list, image_input: Any = None, max_tokens: Optional[int] = None,
         clear_cache_before: bool = False, photo_id: Optional[str] = None, run_id: Optional[int] = None,
-        step: int = 3, total_steps: int = 4, use_section_milestones: bool = False,
+        step: int = 3, total_steps: int = DEFAULT_TOTAL_STEPS, use_section_milestones: bool = False,
         record_ema: bool = False, progress_start: int = 55, progress_cap: int = 96,
         initial_message: str = "비평 작성 준비 중",
     ) -> str:
@@ -532,7 +539,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
                 critique_status_manager.check_cancelled(photo_id, run_id=run_id)
             raw_output = self._run_mlx_vlm_stream_generation(
                 messages, image_input=image_input, photo_id=photo_id, run_id=run_id,
-                step=3, total_steps=4, use_section_milestones=True, record_ema=True,
+                step=3, total_steps=DEFAULT_TOTAL_STEPS, use_section_milestones=True, record_ema=True,
                 progress_start=55, progress_cap=84, initial_message="비평 작성 준비 중",
             )
             cleaned_output = (raw_output or "").strip()
@@ -609,7 +616,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         try:
             output = self._run_mlx_vlm_stream_generation(
                 messages, image_input=image_input, max_tokens=3072, clear_cache_before=True,
-                photo_id=photo_id, run_id=run_id, step=3, total_steps=4,
+                photo_id=photo_id, run_id=run_id, step=3, total_steps=DEFAULT_TOTAL_STEPS,
                 use_section_milestones=True, record_ema=True,
                 progress_start=55, progress_cap=96, initial_message="비평 작성 준비 중",
             ).strip()
@@ -718,7 +725,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             photo_id=photo_id,
             run_id=run_id,
             step=3,
-            total_steps=4,
+            total_steps=DEFAULT_TOTAL_STEPS,
             use_section_milestones=False,
             record_ema=False,
             progress_start=85,

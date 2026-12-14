@@ -5,7 +5,13 @@ import inspect
 import math
 import threading
 import time
-from typing import Any, Callable, Dict, FrozenSet, Optional, Set, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Set, Tuple
+
+DEFAULT_TOTAL_STEPS: int = 3
+MIN_ACTIVE_SECTION: int = 0
+MAX_ACTIVE_SECTION: int = 3
+MIN_SKIPPABLE_STEP: int = 1
+MAX_SKIPPABLE_STEP: int = DEFAULT_TOTAL_STEPS
 
 VALID_SUB_PHASES: FrozenSet[str] = frozenset({
     "loading_model",
@@ -61,6 +67,8 @@ def _empty_telemetry_fields() -> Dict[str, Any]:
         "prompt_tps": None,
         "elapsed_sec": None,
         "live_scores": None,
+        "active_section": None,
+        "skipped_steps": None,
     }
 
 
@@ -108,6 +116,33 @@ def _sanitize_live_scores(raw_scores: Any) -> Optional[Dict[str, float]]:
     return cleaned or None
 
 
+def _sanitize_active_section(value: Any) -> Optional[int]:
+    if isinstance(value, int) and not isinstance(value, bool) and MIN_ACTIVE_SECTION <= value <= MAX_ACTIVE_SECTION:
+        return value
+    return None
+
+
+def _resolve_active_section(status: str, sub_phase: Optional[str], extra: Dict[str, Any]) -> Optional[int]:
+    if status in TERMINAL_STATUSES:
+        return None
+    if sub_phase is not None and sub_phase != "generating":
+        return None
+    return _sanitize_active_section(extra.get("active_section"))
+
+
+def _sanitize_skipped_steps(raw_steps: Any) -> Optional[List[int]]:
+    if raw_steps is None or isinstance(raw_steps, (str, bytes)):
+        return None
+    if not isinstance(raw_steps, (list, tuple, set, frozenset)):
+        return None
+    cleaned = {
+        item
+        for item in raw_steps
+        if isinstance(item, int) and not isinstance(item, bool) and MIN_SKIPPABLE_STEP <= item <= MAX_SKIPPABLE_STEP
+    }
+    return sorted(cleaned) or None
+
+
 def _evict_inactive_run_entries(
     registry: Dict[int, Any], active_run_set: Set[int], limit: int, target_size: int
 ) -> None:
@@ -122,7 +157,7 @@ def _build_empty_status(photo_id: str, status: str, message: str) -> Dict[str, A
     return {
         "photo_id": photo_id,
         "step": 0,
-        "total_steps": 4,
+        "total_steps": DEFAULT_TOTAL_STEPS,
         "message": message,
         "progress": 0,
         "status": status,
@@ -153,8 +188,8 @@ def _query_db_critique_fallback(photo_id: str) -> Optional[Dict[str, Any]]:
             updated_at_str = ai_row.critique_updated_at.isoformat() if ai_row.critique_updated_at else None
             return {
                 "photo_id": photo_id,
-                "step": 4,
-                "total_steps": 4,
+                "step": DEFAULT_TOTAL_STEPS,
+                "total_steps": DEFAULT_TOTAL_STEPS,
                 "message": "비평 완료",
                 "progress": 100,
                 "status": "completed",
@@ -322,11 +357,23 @@ class CritiqueStatusManager:
         self._explicit_elapsed_photos.discard(photo_id)
         return self._compute_elapsed_sec_locked(photo_id, effective_run_id)
 
+    def _resolve_skipped_steps_locked(
+        self, photo_id: str, status: str, extra: Dict[str, Any]
+    ) -> Optional[List[int]]:
+        if status in ("cancelled", "error"):
+            return None
+        prev_raw = (self._statuses.get(photo_id) or {}).get("skipped_steps")
+        prev_steps = list(prev_raw) if isinstance(prev_raw, list) else None
+        if "skipped_steps" not in extra:
+            return prev_steps
+        return _sanitize_skipped_steps(extra["skipped_steps"])
+
     def _build_telemetry_fields_locked(
         self, photo_id: str, status: str, effective_run_id: Optional[int], extra: Dict[str, Any]
     ) -> Dict[str, Any]:
+        sub_phase = _sanitize_sub_phase(extra.get("sub_phase"))
         return {
-            "sub_phase": _sanitize_sub_phase(extra.get("sub_phase")),
+            "sub_phase": sub_phase,
             "model_name": _sanitize_model_name(extra.get("model_name")),
             "loaded_items": _sanitize_non_negative_int(extra.get("loaded_items")),
             "total_items": _sanitize_non_negative_int(extra.get("total_items")),
@@ -337,12 +384,16 @@ class CritiqueStatusManager:
             "prompt_tps": _sanitize_non_negative_float(extra.get("prompt_tps")),
             "elapsed_sec": self._resolve_elapsed_sec_locked(photo_id, effective_run_id, extra),
             "live_scores": self._resolve_live_scores_locked(photo_id, status, extra),
+            "active_section": _resolve_active_section(status, sub_phase, extra),
+            "skipped_steps": self._resolve_skipped_steps_locked(photo_id, status, extra),
         }
 
     def _snapshot_status_locked(self, photo_id: str) -> Dict[str, Any]:
         snapshot = dict(self._statuses[photo_id])
         if isinstance(snapshot.get("live_scores"), dict):
             snapshot["live_scores"] = dict(snapshot["live_scores"])
+        if isinstance(snapshot.get("skipped_steps"), list):
+            snapshot["skipped_steps"] = list(snapshot["skipped_steps"])
         status_val = snapshot.get("status")
         if status_val in TERMINAL_STATUSES or status_val == "idle" or photo_id in self._explicit_elapsed_photos:
             return snapshot
@@ -409,7 +460,7 @@ class CritiqueStatusManager:
         self._statuses[photo_id] = {
             "photo_id": photo_id,
             "step": 0,
-            "total_steps": 4,
+            "total_steps": DEFAULT_TOTAL_STEPS,
             "message": "비평 생성이 사용자에 의해 중단되었습니다.",
             "progress": 0,
             "status": "cancelled",

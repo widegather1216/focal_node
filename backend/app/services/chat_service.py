@@ -11,6 +11,7 @@ from database import SessionLocal
 from services.ai_factory import get_gemma_adapter
 from services.ai_parser import format_score_info_text
 from services.base_model import GPU_LOCK, clear_mlx_cache, clear_mps_cache
+from services.critique_status import DEFAULT_TOTAL_STEPS
 from services.critique_db_helpers import (
     PhotoNotFoundError,
     extract_score_floats,
@@ -289,14 +290,28 @@ async def _execute_gemma_critique_pipeline(
 
     print("[ChatService] Starting Gemma 4 VLM direct critique generation...", flush=True)
     critique_status_manager.update(
-        photo_id, 3, 4, "Gemma 4 비평 준비 중...", 50, run_id=run_id, model_name=GEMMA_DISPLAY_NAME, live_scores=None
+        photo_id,
+        3,
+        DEFAULT_TOTAL_STEPS,
+        "Gemma 4 비평 준비 중...",
+        50,
+        run_id=run_id,
+        model_name=GEMMA_DISPLAY_NAME,
+        live_scores=None,
+        skipped_steps=[1, 2],
     )
     critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, meta_data, photo_id, run_id)
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
 
     print("[ChatService] Starting Gemma document structuring pass...", flush=True)
     critique_status_manager.update(
-        photo_id, 3, 4, "리포트 문서 양식 다듬는 중...", 85, run_id=run_id, model_name=GEMMA_DISPLAY_NAME
+        photo_id,
+        3,
+        DEFAULT_TOTAL_STEPS,
+        "리포트 문서 양식 다듬는 중...",
+        85,
+        run_id=run_id,
+        model_name=GEMMA_DISPLAY_NAME,
     )
     final_text = await _polish_gemma_critique_draft(critique_text, meta_data, photo_id, run_id)
     return final_text, None, None
@@ -342,7 +357,7 @@ def _emit_saving_critique_status(
     from services.critique_status import critique_status_manager
 
     critique_status_manager.update(
-        photo_id, 4, 4, "비평 결과 저장 중...", 98,
+        photo_id, DEFAULT_TOTAL_STEPS, DEFAULT_TOTAL_STEPS, "비평 결과 저장 중...", 98,
         status="processing", run_id=run_id, sub_phase="saving", **live_scores_reset_kwargs,
     )
 
@@ -360,7 +375,7 @@ def _emit_completed_critique_status(
 
     overall_score, iaa_score, iqa_score, ista_score = scores_tuple
     critique_status_manager.update(
-        photo_id, 4, 4, "비평 완료", 100, status="completed", run_id=run_id,
+        photo_id, DEFAULT_TOTAL_STEPS, DEFAULT_TOTAL_STEPS, "비평 완료", 100, status="completed", run_id=run_id,
         critique=critique_text, critique_en=critique_en,
         overall_score=overall_score, iaa_score=iaa_score, iqa_score=iqa_score, ista_score=ista_score,
         critique_updated_at=updated_iso, **live_scores_reset_kwargs,
@@ -449,7 +464,7 @@ async def _handle_pipeline_cancellation(
 
     critique_status_manager.request_cancel_run(photo_id, run_id)
     critique_status_manager.update(
-        photo_id, 0, 4, "비평 생성이 사용자에 의해 중단되었습니다.", 0, status="cancelled", run_id=run_id
+        photo_id, 0, DEFAULT_TOTAL_STEPS, "비평 생성이 사용자에 의해 중단되었습니다.", 0, status="cancelled", run_id=run_id
     )
     await _unload_on_active_cancellation(photo_id, run_id)
 
@@ -475,7 +490,9 @@ async def _execute_and_finalize_pipeline(
     file_path, meta_data = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
     critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
     if engine_outcome["engine_used"] == "unipercept":
-        critique_status_manager.update(payload.photo_id, 1, 4, "점수 산출 중", 5, run_id=effective_run_id)
+        critique_status_manager.update(
+            payload.photo_id, 1, DEFAULT_TOTAL_STEPS, "점수 산출 중", 5, run_id=effective_run_id
+        )
     print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
     pipeline_result = await _dispatch_engine_pipeline(
         payload, file_path, meta_data, run_id=effective_run_id, engine_outcome=engine_outcome
@@ -498,7 +515,7 @@ async def _handle_pipeline_error(photo_id: str, effective_run_id: int, err: Exce
     from services.critique_status import critique_status_manager
 
     critique_status_manager.update(
-        photo_id, 0, 4, f"오류 발생: {str(err)}", 0, status="error", run_id=effective_run_id
+        photo_id, 0, DEFAULT_TOTAL_STEPS, f"오류 발생: {str(err)}", 0, status="error", run_id=effective_run_id
     )
     if critique_status_manager.is_active_run(photo_id, effective_run_id):
         await asyncio.to_thread(_unload_critique_models, force=True)
