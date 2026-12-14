@@ -332,7 +332,7 @@ def _build_two_pass_stream(model, processor, **kwargs):
 async def test_tc_crt_30_backend_gemma4_standalone_and_unipercept_fallback_orchestration(
     db_session, monkeypatch, tmp_path
 ):
-    """TC-CRT-30 (Backend): engine='gemma4' and UniPercept-error fallback stream Step 3 and save Step 4."""
+    """TC-CRT-30 (Backend): engine='gemma4' and UniPercept-error fallback stream/save at step=3, total_steps=3."""
     from services import critique_telemetry
 
     ema_path = tmp_path / "critique_telemetry_ema.json"
@@ -575,3 +575,223 @@ def test_tc_crt_34_defect_15_document_structuring_preserves_draft_on_short_or_em
     assert "[6-Way 앙상블 비평 스코어보드]" in polished_valid
     assert "탁월하게 표현되었습니다." in polished_valid
     adapter.unload_model()
+
+
+def test_tc_crt_38_mlx_adapters_total_steps_and_active_section(monkeypatch):
+    """TC-CRT-38: mlx_adapters emits total_steps=3 and active_section only during milestone generating."""
+    photo_id = "tc_crt_38_gemma_sections"
+    run_id = critique_status_manager.start_run(photo_id)
+    updates = _capture_status_updates(monkeypatch, photo_id)
+
+    adapter = GemmaAdapter()
+
+    def fake_load():
+        adapter.model = MagicMock(name="GemmaSectionsModel")
+        adapter.processor = _build_mock_processor()
+
+    monkeypatch.setattr(adapter, "_load_model_locked", fake_load)
+
+    section_chunks = [
+        SimpleNamespace(
+            text="서론 텍스트 ",
+            is_draft=False,
+            prompt_tokens=100,
+            prompt_tps=350.0,
+            generation_tokens=5,
+            generation_tps=40.0,
+        ),
+        SimpleNamespace(
+            text="> **한 줄 총평**: 안정적인 노출.\n\n",
+            is_draft=False,
+            prompt_tokens=100,
+            prompt_tps=350.0,
+            generation_tokens=18,
+            generation_tps=42.0,
+        ),
+        SimpleNamespace(
+            text="## 1. [시각적 미학 및 EXIF 광학 진단]\n- 조화로운 색감.\n\n",
+            is_draft=False,
+            prompt_tokens=100,
+            prompt_tps=350.0,
+            generation_tokens=45,
+            generation_tps=44.0,
+        ),
+        SimpleNamespace(
+            text="## 2. [구도 및 화질 결함과 왜곡 위치 지적]\n- 경미한 회절.\n\n",
+            is_draft=False,
+            prompt_tokens=100,
+            prompt_tps=350.0,
+            generation_tokens=72,
+            generation_tps=45.0,
+        ),
+        SimpleNamespace(
+            text="## 3. [현장 재촬영 및 보정 실전 기술 조언]\n- F5.6 권장.",
+            is_draft=False,
+            prompt_tokens=100,
+            prompt_tps=350.0,
+            generation_tokens=96,
+            generation_tps=46.0,
+        ),
+    ]
+
+    try:
+        from services.critique_telemetry import TelemetryThrottler as OrigThrottler
+
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", return_value=iter(section_chunks)):
+            adapter.generate_perceptual_critique(
+                image_path="/fake/tc_crt_38.jpg",
+                perceptual_anchor="Balanced lighting.",
+                photo_id=photo_id,
+                run_id=run_id,
+            )
+
+        assert updates
+        assert all(entry["total_steps"] == 3 for entry in updates)
+        loading_entries = [e for e in updates if e.get("sub_phase") == "loading_model"]
+        prefill_entries = [e for e in updates if e.get("sub_phase") == "prefill"]
+        generating_entries = [e for e in updates if e.get("sub_phase") == "generating"]
+        assert loading_entries and all(e.get("active_section") is None for e in loading_entries)
+        assert prefill_entries and all(e.get("active_section") is None for e in prefill_entries)
+        assert [e.get("active_section") for e in generating_entries] == [None, 0, 1, 2, 3, 3]
+
+        # Non-milestone document structuring must keep active_section=None even when headers appear
+        polish_photo = "tc_crt_38_polish_non_milestone"
+        polish_run = critique_status_manager.start_run(polish_photo)
+        polish_updates = _capture_status_updates(monkeypatch, polish_photo)
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            adapter.format_and_structure_critique(
+                "비평 초안 본문이 충분히 긴 문장으로 작성되었습니다. ## 1. 초안 내용입니다.",
+                photo_id=polish_photo,
+                run_id=polish_run,
+            )
+        assert polish_updates
+        assert all(entry["total_steps"] == 3 for entry in polish_updates)
+        assert all(entry.get("active_section") is None for entry in polish_updates)
+        critique_status_manager.clear(polish_photo)
+
+        # Deep critique standalone stream also uses total_steps=3 and active_section 0..3
+        deep_photo = "tc_crt_38_deep_sections"
+        deep_run = critique_status_manager.start_run(deep_photo)
+        deep_updates = _capture_status_updates(monkeypatch, deep_photo)
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            adapter.generate_deep_critique(
+                image_path="/fake/tc_crt_38_deep.jpg",
+                photo_id=deep_photo,
+                run_id=deep_run,
+            )
+        assert deep_updates
+        assert all(entry["total_steps"] == 3 for entry in deep_updates)
+        assert any(entry.get("active_section") == 0 for entry in deep_updates)
+        assert any(entry.get("active_section") == 3 for entry in deep_updates)
+        critique_status_manager.clear(deep_photo)
+    finally:
+        adapter.unload_model()
+        critique_status_manager.clear(photo_id)
+
+
+@pytest.mark.asyncio
+async def test_tc_crt_38_chat_service_3_step_and_skipped_steps_contracts(db_session, monkeypatch, tmp_path):
+    """TC-CRT-38: chat_service emits step=3/total_steps=3 on saving/completed and skipped_steps=[1,2] vs None."""
+    from services import critique_telemetry
+
+    ema_path = tmp_path / "critique_telemetry_ema.json"
+    monkeypatch.setattr(critique_telemetry.telemetry_ema_store, "_storage_path", str(ema_path))
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    adapter = GemmaAdapter()
+    adapter.model = MagicMock(name="GemmaThreeStep")
+    adapter.processor = _build_mock_processor()
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: adapter)
+
+    try:
+        # 1. Direct gemma4 -> skipped_steps=[1, 2], preserved across structuring/saving/completed, step=3/total_steps=3
+        photo_direct = "tc_crt_38_gemma4_direct"
+        _seed_test_image(db_session, tmp_path, photo_direct)
+        direct_updates = _capture_status_updates(monkeypatch, photo_direct)
+
+        with patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_direct, engine="gemma4")
+            )
+
+        assert all(entry["total_steps"] == 3 for entry in direct_updates)
+        gemma_entry = next(e for e in direct_updates if e["progress"] == 50 and e.get("sub_phase") is None)
+        assert gemma_entry["skipped_steps"] == [1, 2]
+        assert gemma_entry["live_scores"] is None
+        structuring_entry = next(e for e in direct_updates if e["progress"] == 85 and e.get("sub_phase") is None)
+        assert "skipped_steps" not in structuring_entry
+        assert direct_updates[-2]["sub_phase"] == "saving"
+        assert (direct_updates[-2]["step"], direct_updates[-2]["total_steps"]) == (3, 3)
+        assert direct_updates[-1]["status"] == "completed"
+        assert (direct_updates[-1]["step"], direct_updates[-1]["total_steps"]) == (3, 3)
+        final_direct = critique_status_manager.get(photo_direct)
+        assert final_direct["skipped_steps"] == [1, 2]
+        assert final_direct["active_section"] is None
+        critique_status_manager.clear(photo_direct)
+
+        # 2. UniPercept failure fallback -> skipped_steps=[1, 2] and step=3/total_steps=3
+        photo_fallback = "tc_crt_38_uni_fallback"
+        _seed_test_image(db_session, tmp_path, photo_fallback)
+        fallback_updates = _capture_status_updates(monkeypatch, photo_fallback)
+
+        failing_uni = MagicMock()
+        failing_uni.generate_full_ensemble_critique.side_effect = RuntimeError("UniPercept fallback trigger")
+        monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: failing_uni)
+
+        with patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_fallback, engine="unipercept")
+            )
+
+        assert all(entry["total_steps"] == 3 for entry in fallback_updates)
+        assert (fallback_updates[-2]["step"], fallback_updates[-2]["total_steps"]) == (3, 3)
+        assert (fallback_updates[-1]["step"], fallback_updates[-1]["total_steps"]) == (3, 3)
+        final_fallback = critique_status_manager.get(photo_fallback)
+        assert final_fallback["skipped_steps"] == [1, 2]
+        assert final_fallback["active_section"] is None
+        critique_status_manager.clear(photo_fallback)
+
+        # 3. Normal ensemble -> skipped_steps=None throughout, saving/completed step=3/total_steps=3
+        photo_ensemble = "tc_crt_38_normal_ensemble"
+        _seed_test_image(db_session, tmp_path, photo_ensemble)
+        ensemble_updates = _capture_status_updates(monkeypatch, photo_ensemble)
+
+        success_uni = MagicMock()
+        success_uni.generate_full_ensemble_critique.return_value = {
+            "critique": "Strong diagonal composition.",
+            "scores": {"overall": 89, "iaa": 91, "iqa": 87, "ista": 86},
+            "quality_score": 89,
+        }
+        monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: success_uni)
+
+        with patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_ensemble, engine="unipercept")
+            )
+
+        assert all(entry["total_steps"] == 3 for entry in ensemble_updates)
+        assert all(entry.get("skipped_steps") is None for entry in ensemble_updates)
+        assert ensemble_updates[-2]["sub_phase"] == "saving"
+        assert (ensemble_updates[-2]["step"], ensemble_updates[-2]["total_steps"]) == (3, 3)
+        assert ensemble_updates[-1]["status"] == "completed"
+        assert (ensemble_updates[-1]["step"], ensemble_updates[-1]["total_steps"]) == (3, 3)
+        final_ensemble = critique_status_manager.get(photo_ensemble)
+        assert final_ensemble["skipped_steps"] is None
+        assert final_ensemble["active_section"] is None
+        critique_status_manager.clear(photo_ensemble)
+    finally:
+        adapter.unload_model()

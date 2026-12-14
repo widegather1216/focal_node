@@ -567,3 +567,277 @@ def test_refactor_11_schemas_reject_non_finite_scores_and_invalid_engine(client)
 
     resp = client.post("/api/chat/critique", json={"photo_id": "p1", "engine": "unknown_engine"})
     assert resp.status_code == 422
+
+
+def test_tc_crt_37_schema_defaults_and_validation():
+    """TC-CRT-37 (1/5): CritiqueStatusResponse total_steps=3 default and active_section/skipped_steps validation."""
+    default_resp = schemas.CritiqueStatusResponse(
+        photo_id="p_def",
+        step=0,
+        message="준비 중...",
+        progress=0,
+        status="idle",
+    )
+    assert default_resp.total_steps == 3
+    assert default_resp.active_section is None
+    assert default_resp.skipped_steps is None
+
+    for sec in (0, 1, 2, 3):
+        resp = schemas.CritiqueStatusResponse(
+            photo_id="p_sec",
+            step=3,
+            total_steps=3,
+            message="생성 중",
+            progress=70,
+            status="processing",
+            active_section=sec,
+            skipped_steps=[2, 1, 1],
+        )
+        assert resp.active_section == sec
+        assert resp.skipped_steps == [1, 2]
+
+    empty_skip = schemas.CritiqueStatusResponse(
+        photo_id="p_empty_skip",
+        step=1,
+        message="진행",
+        progress=10,
+        status="processing",
+        skipped_steps=[],
+    )
+    assert empty_skip.skipped_steps is None
+
+    for bad_section in (-1, 4, True, False, 1.5, "0"):
+        with pytest.raises(ValidationError):
+            schemas.CritiqueStatusResponse(
+                photo_id="p_bad_sec",
+                step=3,
+                total_steps=3,
+                message="오류",
+                progress=50,
+                status="processing",
+                active_section=bad_section,
+            )
+
+    for bad_skipped in ([0], [4], [-1], [True], [1, "2"], "12", 123):
+        with pytest.raises(ValidationError):
+            schemas.CritiqueStatusResponse(
+                photo_id="p_bad_skip",
+                step=3,
+                total_steps=3,
+                message="오류",
+                progress=50,
+                status="processing",
+                skipped_steps=bad_skipped,
+            )
+
+
+def test_tc_crt_37_status_manager_total_steps_and_active_section(db_session, monkeypatch):
+    """TC-CRT-37 (2/5 & 3/5): total_steps=3 unification and active_section sanitization/suppression."""
+    from contextlib import contextmanager
+
+    mgr = CritiqueStatusManager()
+
+    # Idle defaults
+    idle_snap = mgr.get("tc37_idle")
+    assert idle_snap["total_steps"] == 3
+    assert idle_snap["active_section"] is None
+    assert idle_snap["skipped_steps"] is None
+
+    # start_run defaults
+    run_id = mgr.start_run("tc37_run")
+    start_snap = mgr.get("tc37_run")
+    assert start_snap["status"] == "processing"
+    assert start_snap["total_steps"] == 3
+    assert start_snap["active_section"] is None
+    assert start_snap["skipped_steps"] is None
+
+    # active_section accepted only on valid 0..3 when sub_phase is generating (or omitted)
+    for sec in (0, 1, 2, 3):
+        mgr.update(
+            "tc37_run", 3, 3, "작성 중", 70, run_id=run_id,
+            sub_phase="generating", active_section=sec,
+        )
+        assert mgr.get("tc37_run")["active_section"] == sec
+
+    # Invalid active_section values sanitize to None
+    for bad_sec in (True, False, -1, 4, 1.5, "2"):
+        mgr.update(
+            "tc37_run", 3, 3, "작성 중", 70, run_id=run_id,
+            sub_phase="generating", active_section=bad_sec,
+        )
+        assert mgr.get("tc37_run")["active_section"] is None
+
+    # Suppressed on non-generating sub_phases
+    for non_gen_phase in ("loading_model", "prefill", "saving"):
+        mgr.update(
+            "tc37_run", 3, 3, "준비/저장", 80, run_id=run_id,
+            sub_phase=non_gen_phase, active_section=2,
+        )
+        assert mgr.get("tc37_run")["active_section"] is None
+
+    # Does not persist when omitted on subsequent update
+    mgr.update(
+        "tc37_run", 3, 3, "생성 중", 75, run_id=run_id,
+        sub_phase="generating", active_section=1,
+    )
+    assert mgr.get("tc37_run")["active_section"] == 1
+    mgr.update("tc37_run", 3, 3, "생성 중", 78, run_id=run_id, sub_phase="generating")
+    assert mgr.get("tc37_run")["active_section"] is None
+
+    # Suppressed on terminal statuses (completed, error, cancelled)
+    for term_status in ("completed", "error", "cancelled"):
+        mgr.update(
+            "tc37_run", 3, 3, "종료", 100, status=term_status, run_id=run_id,
+            sub_phase="generating", active_section=3,
+        )
+        assert mgr.get("tc37_run")["active_section"] is None
+
+    # request_cancel unifies total_steps=3
+    run_cancel = mgr.start_run("tc37_cancel")
+    mgr.update("tc37_cancel", 2, 3, "진행", 40, run_id=run_cancel, sub_phase="generating", active_section=1)
+    mgr.request_cancel("tc37_cancel")
+    cancel_snap = mgr.get("tc37_cancel")
+    assert cancel_snap["status"] == "cancelled"
+    assert cancel_snap["total_steps"] == 3
+    assert cancel_snap["active_section"] is None
+    assert cancel_snap["skipped_steps"] is None
+
+    # DB fallback unifies step=3, total_steps=3
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    import database
+    monkeypatch.setattr("services.critique_status.SessionLocal", mock_session_scope, raising=False)
+    monkeypatch.setattr(database, "SessionLocal", mock_session_scope)
+
+    db_session.add(
+        models.Image(
+            id="tc37_db_photo",
+            parent_dir="/fake",
+            file_name="tc37.jpg",
+            file_path="/fake/tc37.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.add(models.AIAnalysis(image_id="tc37_db_photo", critique="저장 비평", overall_score=88.0))
+    db_session.commit()
+
+    db_snap = mgr.get("tc37_db_photo")
+    assert db_snap["status"] == "completed"
+    assert db_snap["step"] == 3
+    assert db_snap["total_steps"] == 3
+    assert db_snap["active_section"] is None
+    assert db_snap["skipped_steps"] is None
+
+
+def test_tc_crt_37_status_manager_skipped_steps_lifecycle():
+    """TC-CRT-37 (4/5): skipped_steps sanitization, persistence, defensive copy, and reset lifecycle."""
+    mgr = CritiqueStatusManager()
+    run_id = mgr.start_run("tc37_skip")
+
+    # Sanitization filters invalid entries, bools, out-of-range, duplicates, and sorts ascending
+    mgr.update(
+        "tc37_skip", 3, 3, "Gemma 단독 시작", 50, run_id=run_id,
+        skipped_steps=[2, 1, 2, 0, 4, True, "bad", None],
+    )
+    snap = mgr.get("tc37_skip")
+    assert snap["skipped_steps"] == [1, 2]
+
+    # Defensive copy: mutating snapshot must not mutate internal state
+    snap["skipped_steps"].append(3)
+    assert mgr.get("tc37_skip")["skipped_steps"] == [1, 2]
+
+    # Persists across active updates and completed when omitted
+    mgr.update("tc37_skip", 3, 3, "생성 중", 70, run_id=run_id, sub_phase="generating", active_section=2)
+    assert mgr.get("tc37_skip")["skipped_steps"] == [1, 2]
+    mgr.update("tc37_skip", 3, 3, "완료", 100, status="completed", run_id=run_id)
+    assert mgr.get("tc37_skip")["skipped_steps"] == [1, 2]
+
+    # Explicit None or all-invalid clears skipped_steps
+    mgr.update("tc37_skip", 3, 3, "초기화", 55, run_id=run_id, skipped_steps=None)
+    assert mgr.get("tc37_skip")["skipped_steps"] is None
+
+    for invalid_only in ([0, 4, True], [], "12"):
+        mgr.update("tc37_skip", 3, 3, "설정", 55, run_id=run_id, skipped_steps=[1, 2])
+        mgr.update("tc37_skip", 3, 3, "무효화", 56, run_id=run_id, skipped_steps=invalid_only)
+        assert mgr.get("tc37_skip")["skipped_steps"] is None
+
+    # Reset on error, cancelled, request_cancel, reset, and start_run
+    for terminal_status in ("error", "cancelled"):
+        mgr.update("tc37_skip", 3, 3, "설정", 55, run_id=run_id, skipped_steps=[1, 2])
+        mgr.update("tc37_skip", 0, 3, "종료", 0, status=terminal_status, run_id=run_id)
+        assert mgr.get("tc37_skip")["skipped_steps"] is None
+
+    mgr.update("tc37_skip", 3, 3, "설정", 55, run_id=run_id, skipped_steps=[1, 2])
+    mgr.request_cancel("tc37_skip")
+    assert mgr.get("tc37_skip")["skipped_steps"] is None
+
+    run_2 = mgr.start_run("tc37_skip")
+    assert mgr.get("tc37_skip")["skipped_steps"] is None
+    mgr.update("tc37_skip", 3, 3, "설정", 55, run_id=run_2, skipped_steps=[1, 2])
+    mgr.reset("tc37_skip")
+    assert mgr.get("tc37_skip")["skipped_steps"] is None
+
+
+def test_tc_crt_37_http_status_serialization_and_fallbacks(client, db_session):
+    """TC-CRT-37 (5/5): GET /api/chat/critique/status/{photo_id} HTTP serialization."""
+    # 1. Idle
+    resp_idle = client.get("/api/chat/critique/status/tc37_http_idle")
+    assert resp_idle.status_code == 200
+    idle_json = resp_idle.json()
+    assert idle_json["total_steps"] == 3
+    assert idle_json["active_section"] is None
+    assert idle_json["skipped_steps"] is None
+
+    # 2. Active with active_section=2 and skipped_steps=[1, 2]
+    pid = "tc37_http_active"
+    run_id = critique_status_manager.start_run(pid)
+    try:
+        critique_status_manager.update(
+            pid,
+            3,
+            3,
+            "[2/3] 구도 및 화질 결함·왜곡 분석 작성 중",
+            72,
+            status="processing",
+            run_id=run_id,
+            sub_phase="generating",
+            model_name="Gemma 4 12B",
+            active_section=2,
+            skipped_steps=[1, 2],
+        )
+        resp_active = client.get(f"/api/chat/critique/status/{pid}")
+        assert resp_active.status_code == 200
+        active_json = resp_active.json()
+        assert active_json["step"] == 3
+        assert active_json["total_steps"] == 3
+        assert active_json["active_section"] == 2
+        assert active_json["skipped_steps"] == [1, 2]
+    finally:
+        critique_status_manager.clear(pid)
+
+    # 3. DB fallback
+    db_session.add(
+        models.Image(
+            id="tc37_http_db",
+            parent_dir="/fake",
+            file_name="http_db.jpg",
+            file_path="/fake/http_db.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.add(models.AIAnalysis(image_id="tc37_http_db", critique="DB 비평", overall_score=90.0))
+    db_session.commit()
+
+    resp_db = client.get("/api/chat/critique/status/tc37_http_db")
+    assert resp_db.status_code == 200
+    db_json = resp_db.json()
+    assert db_json["step"] == 3
+    assert db_json["total_steps"] == 3
+    assert db_json["active_section"] is None
+    assert db_json["skipped_steps"] is None

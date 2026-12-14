@@ -485,7 +485,7 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       status: {
         photo_id: 'photo-1',
         step: 1,
-        total_steps: 4,
+        total_steps: 3,
         message: 'UniPercept 14B 가중치 적재 중',
         progress: 9,
         status: 'processing',
@@ -497,8 +497,12 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       },
     }),
   );
-  assert.equal(loadingHtml.includes('data-testid="critique-telemetry-row"'), true);
-  assert.equal(loadingHtml.includes('UniPercept 14B · 25/100 텐서 · 00:04'), true);
+  assert.equal(loadingHtml.includes('AI 비평 분석 중'), true);
+  assert.equal(loadingHtml.includes('data-testid="critique-step-1"'), true);
+  assert.equal(loadingHtml.includes('data-step-state="active"'), true);
+  assert.equal(loadingHtml.includes('UniPercept 14B · 25/100 텐서'), true);
+  assert.equal(loadingHtml.includes('가중치 적재'), true);
+  assert.equal(loadingHtml.includes('00:04'), true);
   assert.equal(loadingHtml.includes('data-testid="critique-live-scores"'), false);
 
   const prefillHtml = renderToStaticMarkup(
@@ -506,7 +510,7 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       status: {
         photo_id: 'photo-1',
         step: 2,
-        total_steps: 4,
+        total_steps: 3,
         message: '지각 앵커 프롬프트 분석 중',
         progress: 31,
         status: 'processing',
@@ -517,14 +521,16 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       },
     }),
   );
-  assert.equal(prefillHtml.includes('UniPercept 14B · Prefill 640 tok · 00:11'), true);
+  assert.equal(prefillHtml.includes('UniPercept 14B'), true);
+  assert.equal(prefillHtml.includes('프롬프트 분석 (Prefill 640 tok)'), true);
+  assert.equal(prefillHtml.includes('00:11'), true);
 
   const generatingHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
       status: {
         photo_id: 'photo-1',
         step: 3,
-        total_steps: 4,
+        total_steps: 3,
         message: '[2/3] 구도 및 화질 결함·왜곡 분석 작성 중',
         progress: 76,
         status: 'processing',
@@ -533,11 +539,14 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
         generated_tokens: 520,
         tokens_per_sec: 44.3,
         elapsed_sec: 27,
+        active_section: 2,
         live_scores: { iaa: 86, iqa: 79.4, ista: 81.2, overall: 84 },
       },
     }),
   );
-  assert.equal(generatingHtml.includes('Gemma 4 12B · 520 tok · 44.3 tok/s · 00:27'), true);
+  assert.equal(generatingHtml.includes('Gemma 4 12B · 44.3 tok/s'), true);
+  assert.equal(generatingHtml.includes('00:27'), true);
+  assert.equal(generatingHtml.includes('(520 tok)'), true);
   assert.equal(generatingHtml.includes('data-testid="critique-live-scores"'), true);
   assert.equal(generatingHtml.includes('IAA'), true);
   assert.equal(generatingHtml.includes('86'), true);
@@ -554,7 +563,6 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
     }),
   );
   assert.equal(nullHtml.includes('AI 모델 추론 진행 중'), true);
-  assert.equal(nullHtml.includes('data-testid="critique-telemetry-row"'), false);
   assert.equal(nullHtml.includes('data-testid="critique-live-scores"'), false);
   assert.equal(nullHtml.includes('NaN'), false);
   assert.equal(nullHtml.includes('undefined'), false);
@@ -572,9 +580,9 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
       status: legacyStatus,
     }),
   );
-  assert.equal(legacyHtml.includes('AI 모델 추론 진행 중'), true);
-  assert.equal(legacyHtml.includes('(40%)'), true);
-  assert.equal(legacyHtml.includes('data-testid="critique-telemetry-row"'), false);
+  assert.equal(legacyHtml.includes('영문 지각 앵커 추출 중'), true);
+  assert.equal(legacyHtml.includes('data-testid="critique-progress-percent"'), true);
+  assert.equal(legacyHtml.includes('>40%</span>'), true);
   assert.equal(legacyHtml.includes('data-testid="critique-live-scores"'), false);
 
   const legacyToastView = resolveCritiqueToastViewState(legacyStatus);
@@ -586,7 +594,7 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
       status: {
         photo_id: 'photo-gemma',
         step: 3,
-        total_steps: 4,
+        total_steps: 3,
         message: '[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중',
         progress: 64,
         status: 'processing',
@@ -595,22 +603,26 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
         generated_tokens: 185,
         tokens_per_sec: 46.1,
         elapsed_sec: 7,
+        skipped_steps: [1, 2],
         live_scores: null,
       },
     }),
   );
-  assert.equal(gemmaStandaloneHtml.includes('Gemma 4 12B · 185 tok · 46.1 tok/s · 00:07'), true);
+  assert.equal(gemmaStandaloneHtml.includes('Gemma 4 12B · 46.1 tok/s'), true);
+  assert.equal(gemmaStandaloneHtml.includes('00:07'), true);
+  assert.equal(gemmaStandaloneHtml.includes('(185 tok)'), true);
+  assert.equal(gemmaStandaloneHtml.includes('생략'), true);
   assert.equal(gemmaStandaloneHtml.includes('data-testid="critique-live-scores"'), false);
   assert.equal(gemmaStandaloneHtml.includes('NaN'), false);
   assert.equal(gemmaStandaloneHtml.includes('undefined'), false);
 
   for (const [rawProgress, expectedLabel] of [
-    [Number.NaN, '(5%)'],
-    [Number.POSITIVE_INFINITY, '(5%)'],
-    [-10, '(5%)'],
-    [42.6, '(43%)'],
-    [42.4, '(42%)'],
-    [150, '(100%)'],
+    [Number.NaN, '5%'],
+    [Number.POSITIVE_INFINITY, '5%'],
+    [-10, '0%'],
+    [42.6, '43%'],
+    [42.4, '42%'],
+    [150, '100%'],
   ]) {
     const boundedHtml = renderToStaticMarkup(
       React.createElement(CritiqueProgressWidget, {
@@ -624,7 +636,8 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
         },
       }),
     );
-    assert.equal(boundedHtml.includes(expectedLabel), true);
+    assert.equal(boundedHtml.includes('data-testid="critique-progress-percent"'), true);
+    assert.equal(boundedHtml.includes(`>${expectedLabel}</span>`), true);
     assert.equal(boundedHtml.includes('NaN'), false);
     assert.equal(boundedHtml.includes('Infinity'), false);
   }
@@ -877,10 +890,10 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
       );
     });
 
-    // While POST is pending, stale 'completed' MUST be ignored -> widget shows fallback '(5%)'
+    // While POST is pending, stale 'completed' MUST be ignored -> widget shows fallback '5%'
     const textDuringStale = domEnv.collectText();
     assert.equal(textDuringStale.includes('이전 비평 완료'), false);
-    assert.equal(textDuringStale.includes('(5%)'), true);
+    assert.equal(textDuringStale.includes('5%'), true);
 
     // Close detail panel while POST is still pending -> GlobalCritiqueToast stays in processing ('비평 중단')
     await React.act(async () => {
@@ -900,10 +913,13 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
     currentStatusPayload = {
       photo_id: 'photo-wiring',
       step: 2,
-      total_steps: 4,
+      total_steps: 3,
       message: '실측 진행 중',
       progress: 44,
       status: 'processing',
+      sub_phase: 'generating',
+      model_name: 'UniPercept 14B',
+      tokens_per_sec: 19.2,
     };
     await React.act(async () => {
       useAppStore.setState({ selectedPhotoId: 'photo-wiring' });
@@ -920,7 +936,8 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
         ),
       );
     });
-    assert.equal(domEnv.collectText().includes('실측 진행 중'), true);
+    assert.equal(domEnv.collectText().includes('44%'), true);
+    assert.equal(domEnv.collectText().includes('19.2 tok/s'), true);
 
     api.getCritiqueStatus = () => new Promise(() => {});
     await React.act(async () => {
@@ -938,8 +955,9 @@ test('TC-CRT-31.2: createCritiqueStatusPoller ignores pre-POST stale terminals, 
         ),
       );
     });
-    assert.equal(domEnv.collectText().includes('실측 진행 중'), false);
-    assert.equal(domEnv.collectText().includes('(5%)'), true);
+    assert.equal(domEnv.collectText().includes('44%'), false);
+    assert.equal(domEnv.collectText().includes('19.2 tok/s'), false);
+    assert.equal(domEnv.collectText().includes('5%'), true);
   } finally {
     await React.act(async () => {
       resolvePost?.({ status: 'completed', critique: 'DONE' });
@@ -1226,11 +1244,12 @@ test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disa
         pollCall += 1;
         return {
           photo_id: photoId,
-          step: 4,
-          total_steps: 4,
+          step: 3,
+          total_steps: 3,
           message: '1회차 완료',
           progress: 100,
           status: 'completed',
+          elapsed_sec: 21,
         };
       }
       return new Promise(() => {});
@@ -1250,7 +1269,8 @@ test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disa
       );
       await Promise.resolve();
     });
-    assert.equal(domEnv.collectText().includes('1회차 완료'), true);
+    assert.equal(domEnv.collectText().includes('100%'), true);
+    assert.equal(domEnv.collectText().includes('00:21'), true);
 
     // An unrelated activeCritiqueJob must NOT leak its runKey onto another photo, and a new runKey
     // on the same photo must clear the previous cached 100% status while run 2 is still pending.
@@ -1268,7 +1288,8 @@ test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disa
       );
       await Promise.resolve();
     });
-    assert.equal(domEnv.collectText().includes('1회차 완료'), false);
+    assert.equal(domEnv.collectText().includes('100%'), false);
+    assert.equal(domEnv.collectText().includes('00:21'), false);
 
     await React.act(async () => {
       useAppStore.setState({
@@ -1284,8 +1305,9 @@ test('REFACTOR-09.2: useCritiqueStatusPolling clears stale statusEntry when disa
       );
       await Promise.resolve();
     });
-    assert.equal(domEnv.collectText().includes('1회차 완료'), false);
-    assert.equal(domEnv.collectText().includes('(5%)'), true);
+    assert.equal(domEnv.collectText().includes('100%'), false);
+    assert.equal(domEnv.collectText().includes('00:21'), false);
+    assert.equal(domEnv.collectText().includes('5%'), true);
   } finally {
     globalThis.requestAnimationFrame = origRaf;
     globalThis.cancelAnimationFrame = origCancelRaf;
@@ -1668,4 +1690,378 @@ test('REFACTOR-10.2: GlobalCritiqueToast gates polling when DetailPanel is open,
     configureApiPortProvider(() => useAppStore.getState().apiPort);
     useAppStore.setState({ apiPort: initialState.apiPort });
   }
+});
+
+test('TC-CRT-39: CritiqueProgressWidget renders 3-step vertical timeline accordion with inline chips, Step 3 preparing/checklist/saving modes, and no 4th step', () => {
+  // 1. Step 1 done (inline IAA/IQA/ISTA chips) + Step 2 active expanded + Step 3 pending
+  const step2Html = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 2,
+        total_steps: 3,
+        message: '영문 지각 앵커 생성 중',
+        progress: 42,
+        status: 'processing',
+        sub_phase: 'generating',
+        model_name: 'UniPercept 14B',
+        generated_tokens: 96,
+        tokens_per_sec: 18.5,
+        elapsed_sec: 12,
+        live_scores: { iaa: 86, iqa: 79, ista: 82 },
+      },
+    }),
+  );
+  assert.equal(step2Html.includes('AI 비평 분석 중'), true);
+  assert.equal(step2Html.includes('42%'), true);
+  assert.equal(step2Html.includes('00:12'), true);
+  assert.equal(step2Html.includes('1. 시각 채점'), true);
+  assert.equal(step2Html.includes('2. 지각 앵커'), true);
+  assert.equal(step2Html.includes('3. 심층 비평'), true);
+  assert.equal(step2Html.includes('평론 완성'), false);
+  assert.equal(step2Html.includes('data-testid="critique-step-1" data-step-state="done"'), true);
+  assert.equal(step2Html.includes('data-testid="critique-step-2" data-step-state="active"'), true);
+  assert.equal(step2Html.includes('data-testid="critique-step-3" data-step-state="pending"'), true);
+  assert.equal(step2Html.includes('data-testid="critique-live-scores"'), true);
+  assert.equal(step2Html.includes('UniPercept 14B · 18.5 tok/s'), true);
+  assert.equal(step2Html.includes('영문 지각 앵커 추출 (96 tok)'), true);
+  assert.equal(step2Html.includes('data-testid="critique-step-1-detail"'), false);
+
+  // 2. Step 3 preparing modes: loading_model -> prefill -> generating(active_section=null)
+  const step3ColdLoadHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 3,
+        total_steps: 3,
+        message: 'Gemma 4 12B 메모리 적재 중',
+        progress: 52,
+        status: 'processing',
+        sub_phase: 'loading_model',
+        model_name: 'Gemma 4 12B',
+        elapsed_sec: 15,
+      },
+    }),
+  );
+  assert.equal(step3ColdLoadHtml.includes('data-testid="critique-step3-preparing"'), true);
+  assert.equal(step3ColdLoadHtml.includes('Gemma 4 12B 메모리 적재 중'), true);
+  assert.equal(step3ColdLoadHtml.includes('data-testid="critique-step3-checklist"'), false);
+
+  const step3PrefillHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 3,
+        total_steps: 3,
+        message: '프롬프트 분석 중',
+        progress: 54,
+        status: 'processing',
+        sub_phase: 'prefill',
+        model_name: 'Gemma 4 12B',
+        prompt_tokens: 768,
+        prompt_tps: 120.4,
+      },
+    }),
+  );
+  assert.equal(step3PrefillHtml.includes('Gemma 4 12B · 120.4 tok/s'), true);
+  assert.equal(step3PrefillHtml.includes('프롬프트 분석 중 · Prefill 768 tok'), true);
+  assert.equal(step3PrefillHtml.includes('data-testid="critique-step3-checklist"'), false);
+
+  const step3WarmReadyHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 3,
+        total_steps: 3,
+        message: '비평 작성 준비 중',
+        progress: 55,
+        status: 'processing',
+        sub_phase: 'generating',
+        active_section: null,
+      },
+    }),
+  );
+  assert.equal(step3WarmReadyHtml.includes('비평 작성 준비 중'), true);
+  assert.equal(step3WarmReadyHtml.includes('data-testid="critique-step3-checklist"'), false);
+
+  // 3. Step 3 4-section checklist (active_section=2) without label truncation
+  const step3ChecklistHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 3,
+        total_steps: 3,
+        message: '[2/3] 구도 및 화질 결함·왜곡 분석 작성 중',
+        progress: 78,
+        status: 'processing',
+        sub_phase: 'generating',
+        model_name: 'Gemma 4 12B',
+        generated_tokens: 615,
+        tokens_per_sec: 44.3,
+        active_section: 2,
+        elapsed_sec: 22,
+      },
+    }),
+  );
+  assert.equal(step3ChecklistHtml.includes('data-testid="critique-step3-checklist"'), true);
+  assert.equal(step3ChecklistHtml.includes('data-testid="critique-section-0" data-section-state="done"'), true);
+  assert.equal(step3ChecklistHtml.includes('data-testid="critique-section-1" data-section-state="done"'), true);
+  assert.equal(step3ChecklistHtml.includes('data-testid="critique-section-2" data-section-state="active"'), true);
+  assert.equal(step3ChecklistHtml.includes('data-testid="critique-section-3" data-section-state="pending"'), true);
+  assert.equal(step3ChecklistHtml.includes('한 줄 총평'), true);
+  assert.equal(step3ChecklistHtml.includes('미학 · EXIF 광학 진단'), true);
+  assert.equal(step3ChecklistHtml.includes('구도 · 화질 결함 분석'), true);
+  assert.equal(step3ChecklistHtml.includes('재촬영 · 보정 솔루션'), true);
+  assert.equal(step3ChecklistHtml.includes('(615 tok)'), true);
+  const checklistStart = step3ChecklistHtml.indexOf('data-testid="critique-step3-checklist"');
+  const checklistSlice = step3ChecklistHtml.slice(checklistStart);
+  assert.equal(checklistSlice.includes('text-overflow:ellipsis'), false);
+
+  // 4. Step 3 saving (98%): all 4 sections marked done + '결과 저장 중...'
+  const step3SavingHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-39',
+        step: 3,
+        total_steps: 3,
+        message: '결과 저장 중...',
+        progress: 98,
+        status: 'processing',
+        sub_phase: 'saving',
+        elapsed_sec: 29,
+      },
+    }),
+  );
+  assert.equal(step3SavingHtml.includes('98%'), true);
+  assert.equal(step3SavingHtml.includes('00:29'), true);
+  assert.equal(step3SavingHtml.includes('data-testid="critique-step3-saving"'), true);
+  assert.equal(step3SavingHtml.includes('결과 저장 중...'), true);
+  assert.equal(step3SavingHtml.includes('평론 완성'), false);
+  for (const idx of [0, 1, 2, 3]) {
+    assert.equal(
+      step3SavingHtml.includes(`data-testid="critique-section-${idx}" data-section-state="done"`),
+      true,
+    );
+  }
+});
+
+test('TC-CRT-40: Gemma-only fallback marks steps 1 and 2 skipped, PhotoCritiqueView keeps single cancel button, and GlobalCritiqueToast preserves 260px layout', async () => {
+  // 1. Standalone Gemma fallback marks Step 1 & 2 skipped even if live_scores leaked or completed
+  const gemmaFallbackHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-40',
+        step: 3,
+        total_steps: 3,
+        message: 'Gemma 4 단독 비평 작성 중',
+        progress: 64,
+        status: 'processing',
+        sub_phase: 'generating',
+        model_name: 'Gemma 4 12B',
+        active_section: 1,
+        generated_tokens: 210,
+        tokens_per_sec: 45.2,
+        skipped_steps: [1, 2],
+        live_scores: { iaa: 70 },
+      },
+    }),
+  );
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-step-1" data-step-state="skipped"'), true);
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-step-2" data-step-state="skipped"'), true);
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-step-3" data-step-state="active"'), true);
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-step-1-badge"'), true);
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-step-2-badge"'), true);
+  assert.equal((gemmaFallbackHtml.match(/생략/g) || []).length, 2);
+  assert.equal(gemmaFallbackHtml.includes('완료'), false);
+  assert.equal(gemmaFallbackHtml.includes('data-testid="critique-live-scores"'), false);
+
+  // Optional standalone onCancel renders cancel button only when provided
+  const withCancelHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: null,
+      onCancel: () => {},
+    }),
+  );
+  assert.equal((withCancelHtml.match(/<button\b/g) || []).length, 1);
+  assert.equal(withCancelHtml.includes('title="비평 생성 중단"'), true);
+
+  const withoutCancelHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: null,
+    }),
+  );
+  assert.equal(withoutCancelHtml.includes('<button'), false);
+  assert.equal(withoutCancelHtml.includes('중단'), false);
+
+  // 2. PhotoCritiqueView renders exactly 1 cancel ('중단') button and GlobalCritiqueToast keeps 260px layout
+  const domEnv = createMinimalReactDomEnv();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const initialState = useAppStore.getState();
+  const root = createRoot(domEnv.rootContainer);
+
+  try {
+    globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+    globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+    api.getCritiqueStatus = async (photoId) => ({
+      photo_id: photoId,
+      step: 3,
+      total_steps: 3,
+      message: '[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중',
+      progress: 64,
+      status: 'processing',
+      sub_phase: 'generating',
+      model_name: 'Gemma 4 12B',
+      generated_tokens: 185,
+      tokens_per_sec: 46.1,
+      elapsed_sec: 7,
+      active_section: 1,
+      skipped_steps: [1, 2],
+    });
+
+    await React.act(async () => {
+      useAppStore.setState({ selectedPhotoId: 'photo-single-cancel' });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(PhotoCritiqueView, {
+            photoId: 'photo-single-cancel',
+            critique: null,
+            loadingCritique: true,
+            onRequestCritique: () => {},
+            onCancelCritique: () => {},
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    const renderedViewText = domEnv.collectText();
+    assert.equal((renderedViewText.match(/중단/g) || []).length, 1);
+    assert.equal(renderedViewText.includes('평론 완성'), false);
+    assert.equal(renderedViewText.includes('생략'), true);
+    assert.equal(renderedViewText.includes('미학 · EXIF 광학 진단'), true);
+
+    await React.act(async () => {
+      useAppStore.setState({
+        selectedPhotoId: null,
+        activeCritiqueJob: { photoId: 'photo-toast-40', fileName: 'sunset.ARW', runKey: 91 },
+        generatingCritiquePhotoIds: new Set(['photo-toast-40']),
+      });
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(GlobalCritiqueToast),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    const toastTitleSpan = domEnv.findByAttribute(
+      'title',
+      '[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중',
+    );
+    assert.ok(toastTitleSpan, 'Expected GlobalCritiqueToast to render preserved single-line title');
+    assert.equal(domEnv.findByTestId('toast-section-badge'), null);
+    assert.equal(
+      domEnv.collectText(domEnv.findByTestId('toast-telemetry-summary')),
+      '46.1 tok/s · 00:07',
+    );
+    const toastRoot = domEnv.rootContainer.children[0];
+    assert.equal(toastRoot?.style?.width, '260px');
+  } finally {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    useAppStore.setState({
+      selectedPhotoId: initialState.selectedPhotoId,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  }
+});
+
+test('TC-CRT-41: CritiqueProgressWidget safely falls back for null status, non-finite fields, missing ADR-07 fields, and legacy step 4', () => {
+  const nullHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, { status: null }),
+  );
+  assert.equal(nullHtml.includes('data-testid="critique-step-1" data-step-state="active"'), true);
+  assert.equal(nullHtml.includes('AI 모델 추론 진행 중'), true);
+  assert.equal(nullHtml.includes('>5%</span>'), true);
+  assert.equal(nullHtml.includes('NaN'), false);
+  assert.equal(nullHtml.includes('undefined'), false);
+
+  const nonFiniteHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-nan',
+        step: Number.NaN,
+        total_steps: 3,
+        message: '손상 입력',
+        progress: Number.POSITIVE_INFINITY,
+        elapsed_sec: Number.NEGATIVE_INFINITY,
+        status: 'processing',
+        sub_phase: 'generating',
+        generated_tokens: Number.NaN,
+        tokens_per_sec: Number.POSITIVE_INFINITY,
+        live_scores: { iaa: Number.NaN, iqa: null },
+      },
+    }),
+  );
+  assert.equal(nonFiniteHtml.includes('>5%</span>'), true);
+  assert.equal(nonFiniteHtml.includes('data-testid="critique-elapsed-time"'), false);
+  assert.equal(nonFiniteHtml.includes('data-testid="critique-live-scores"'), false);
+  assert.equal(nonFiniteHtml.includes('NaN'), false);
+  assert.equal(nonFiniteHtml.includes('Infinity'), false);
+  assert.equal(nonFiniteHtml.includes('undefined'), false);
+
+  // Legacy response missing active_section / skipped_steps falls back via message keyword
+  const legacyKeywordHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-legacy-kw',
+        step: 3,
+        total_steps: 4,
+        message: '[2/3] 구도 및 화질 결함 분석 작성 중',
+        progress: 75,
+        status: 'processing',
+      },
+    }),
+  );
+  assert.equal(legacyKeywordHtml.includes('data-testid="critique-step-1" data-step-state="done"'), true);
+  assert.equal(legacyKeywordHtml.includes('data-testid="critique-step-2" data-step-state="done"'), true);
+  assert.equal(legacyKeywordHtml.includes('data-testid="critique-step-3" data-step-state="active"'), true);
+  assert.equal(legacyKeywordHtml.includes('data-testid="critique-section-2" data-section-state="active"'), true);
+  assert.equal(legacyKeywordHtml.includes('NaN'), false);
+  assert.equal(legacyKeywordHtml.includes('undefined'), false);
+
+  // Legacy step=4 clamps safely to Step 3 saving mode without exposing '평론 완성'
+  const legacyStep4Html = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-legacy-4',
+        step: 4,
+        total_steps: 4,
+        message: '저장 중...',
+        progress: 98,
+        status: 'processing',
+        sub_phase: 'saving',
+      },
+    }),
+  );
+  assert.equal(legacyStep4Html.includes('data-testid="critique-step-3" data-step-state="active"'), true);
+  assert.equal(legacyStep4Html.includes('data-testid="critique-step3-saving"'), true);
+  assert.equal(legacyStep4Html.includes('결과 저장 중...'), true);
+  assert.equal(legacyStep4Html.includes('평론 완성'), false);
+  assert.equal(legacyStep4Html.includes('NaN'), false);
+  assert.equal(legacyStep4Html.includes('undefined'), false);
 });

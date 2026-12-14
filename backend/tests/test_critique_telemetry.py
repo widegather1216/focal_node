@@ -445,23 +445,32 @@ def test_tc_crt_28_ema_store_progress_clamping_and_milestone_detector(tmp_path):
 
     # 4. Section milestone detector across split chunks without exposing raw buffer
     detector = CritiqueSectionMilestoneDetector()
+    assert detector.current_section_index is None
     assert detector.feed("") == ("비평 작성 준비 중", 55, False)
+    assert detector.current_section_index is None
     msg, floor, adv = detector.feed("> **한 줄 ")
     assert (msg, floor, adv) == ("비평 작성 준비 중", 55, False)
+    assert detector.current_section_index is None
     msg, floor, adv = detector.feed("총평**: 탁월한 빛.")
     assert (msg, floor, adv) == ("한 줄 총평 정리 중", 58, True)
+    assert detector.current_section_index == 0
     assert "탁월한 빛" not in msg
     msg, floor, adv = detector.feed("## ")
     assert adv is False
+    assert detector.current_section_index == 0
     msg, floor, adv = detector.feed("1. [시각적 미학]")
     assert (msg, floor, adv) == ("[1/3] 시각적 미학 및 EXIF 광학 진단 작성 중", 64, True)
+    assert detector.current_section_index == 1
     msg, floor, adv = detector.feed("## 2. [구도 및 화질]")
     assert (msg, floor, adv) == ("[2/3] 구도 및 화질 결함·왜곡 분석 작성 중", 76, True)
+    assert detector.current_section_index == 2
     msg, floor, adv = detector.feed("## 3. [실전 조언]")
     assert (msg, floor, adv) == ("[3/3] 현장 재촬영 및 보정 솔루션 작성 중", 86, True)
+    assert detector.current_section_index == 3
     # Subsequent feeds remain at final milestone monotonically
     msg, floor, adv = detector.feed("추가 설명 ## 1. 반복")
     assert (msg, floor, adv) == ("[3/3] 현장 재촬영 및 보정 솔루션 작성 중", 86, False)
+    assert detector.current_section_index == 3
 
     # 5. TelemetryThrottler check
     t_clock = [0.0]
@@ -744,3 +753,119 @@ def test_refactor_11_tqdm_proxy_handles_non_finite_increment_and_logs_len_typeer
     proxy.update(2)
     assert events == [(2, 10, "Weights")]
     assert proxy._inner.updates == [2]
+
+
+def test_tc_crt_38_section_index_monotonic_and_unipercept_total_steps_3(monkeypatch):
+    """TC-CRT-38: current_section_index advances None->0->1->2->3 and UniPercept emits total_steps=3."""
+    import transformers
+    from transformers.utils import logging as hf_logging
+    from PIL import Image
+
+    detector = CritiqueSectionMilestoneDetector()
+    assert detector.current_section_index is None
+    observed_indices = []
+    for chunk in ("서두 텍스트", "> **한 줄 총평**:", "## 1. 미학", "## 2. 결함", "## 3. 조언", "## 1. 재등장"):
+        detector.feed(chunk)
+        observed_indices.append(detector.current_section_index)
+    assert observed_indices == [None, 0, 1, 2, 3, 3]
+
+    photo_id = "tc_crt_38_uni_total_steps"
+    run_id = critique_status_manager.start_run(photo_id)
+    recorded_updates: list[dict] = []
+    orig_update = critique_status_manager.update
+
+    def capture_update(pid, step, total_steps, message, progress, status="processing", **extra):
+        if pid == photo_id:
+            recorded_updates.append(
+                {"step": step, "total_steps": total_steps, "progress": progress, "status": status, **extra}
+            )
+        return orig_update(pid, step, total_steps, message, progress, status=status, **extra)
+
+    monkeypatch.setattr(critique_status_manager, "update", capture_update)
+
+    class DummyLM:
+        def get_input_embeddings(self):
+            return lambda ids: torch.zeros((ids.shape[0], ids.shape[1], 8), dtype=torch.float32)
+
+        def __call__(self, inputs_embeds=None, attention_mask=None, return_dict=True):
+            logits = torch.zeros((1, 2, 101), dtype=torch.float32)
+            logits[0, -1, 82] = 20.0
+            return type("Out", (), {"logits": logits})()
+
+        def generate(self, **kwargs):
+            streamer = kwargs.get("streamer")
+            if streamer is not None:
+                streamer.put(torch.tensor([[1, 2, 3, 4]]))
+                streamer.put(torch.tensor([101]))
+                streamer.put(torch.tensor([102]))
+                streamer.end()
+            return torch.tensor([[1, 2, 3]])
+
+    class DummyModel:
+        num_image_token = 2
+
+        def __init__(self):
+            self.language_model = DummyLM()
+            self.img_context_token_id = None
+
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+        def extract_feature(self, pixel_values):
+            return torch.ones((1, 2, 8), dtype=torch.float32)
+
+    class DummyTokenizer:
+        def convert_tokens_to_ids(self, tok):
+            return 99 if tok == "<IMG_CONTEXT>" else 151645
+
+        def __call__(self, query, return_tensors="pt"):
+            return {
+                "input_ids": torch.tensor([[10, 99, 99, 11]]),
+                "attention_mask": torch.ones((1, 4), dtype=torch.long),
+            }
+
+        def batch_decode(self, output_ids, skip_special_tokens=True):
+            return ["Clean balanced composition."]
+
+    def fake_from_pretrained(*args, **kwargs):
+        with hf_logging.tqdm(total=3, desc="Loading shards") as pbar:
+            for _ in range(3):
+                pbar.update(1)
+        return DummyModel()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **kw: DummyTokenizer())
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", fake_from_pretrained)
+    monkeypatch.setattr("services.unipercept_runtime._has_cached_model_snapshot", lambda *a: False)
+
+    adapter = UniPerceptAdapter()
+    adapter.device = "cpu"
+    adapter.torch_dtype = torch.float32
+    adapter._cached_preferential_ids = list(range(101))
+    monkeypatch.setattr(adapter, "_safe_load_pil_image", lambda p: Image.new("RGB", (64, 64)))
+    monkeypatch.setattr(adapter, "_prepare_pixel_values", lambda img, **kw: torch.zeros((1, 3, 448, 448)))
+    monkeypatch.setattr(adapter, "_resolve_conversation_template", lambda m: None)
+
+    try:
+        adapter.generate_full_ensemble_critique("/fake/tc_crt_38.jpg", photo_id=photo_id, run_id=run_id)
+
+        sub_phases = {entry.get("sub_phase") for entry in recorded_updates}
+        assert {"loading_model", "vision_encode", "scoring", "prefill", "generating"} <= sub_phases
+        assert all(entry["total_steps"] == 3 for entry in recorded_updates)
+        assert all(entry.get("active_section") is None for entry in recorded_updates)
+        assert all(
+            entry["step"] == 1
+            for entry in recorded_updates
+            if entry.get("sub_phase") in ("loading_model", "vision_encode", "scoring")
+        )
+        assert all(
+            entry["step"] == 2
+            for entry in recorded_updates
+            if entry.get("sub_phase") in ("prefill", "generating")
+        )
+    finally:
+        adapter.unload_model()
+        critique_status_manager.clear(photo_id)
