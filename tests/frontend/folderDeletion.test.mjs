@@ -194,3 +194,148 @@ test('TC-IDX-29.5: executeFolderRemoval preserves sibling selectedFolder (/a2) a
   assert.equal(errorQueryClient.operations.length, 0);
   assert.equal(errorQueryClient.cache.has(JSON.stringify(['photoDetail', 'photo-1'])), true);
 });
+
+test('TC-CRT-48.2: folder deletion cleans active critique controllers/generating/toast for deleted folder while preserving other folders', async () => {
+  const {
+    activeCritiqueAbortControllers,
+    activeCritiqueCleanupTimers,
+    clearAllPhotoJobCleanupTimers,
+  } = await import('../../src/utils/critiqueRequestHelpers.ts');
+  const { useAppStore } = await import('../../src/store/useAppStore.ts');
+
+  const initialState = useAppStore.getState();
+  const originalFetch = globalThis.fetch;
+  const ctrlFolderA = new AbortController();
+  const ctrlFolderB = new AbortController();
+  const ctrlCacheNfd = new AbortController();
+
+  try {
+    // 1. Store removeFolder cleans deleted_photo_ids and keeps other folder's active critique intact
+    activeCritiqueAbortControllers.set('p-folder-a', ctrlFolderA);
+    activeCritiqueAbortControllers.set('p-folder-b', ctrlFolderB);
+    activeCritiqueCleanupTimers.set('p-folder-a', setTimeout(() => {}, 5000));
+
+    useAppStore.setState({
+      apiPort: 49996,
+      folders: [
+        { path: '/photos/a', created_at: '2026-12-01' },
+        { path: '/photos/a2', created_at: '2026-12-02' },
+      ],
+      selectedFolder: '/photos/a',
+      generatingCritiquePhotoIds: new Set(['p-folder-a', 'p-folder-b']),
+      activeCritiqueJob: {
+        photoId: 'p-folder-a',
+        fileName: 'a.jpg',
+        filePath: '/photos/a/a.jpg',
+        runKey: 101,
+      },
+    });
+
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'DELETE' && url.includes('/api/folders')) {
+        return new Response(
+          JSON.stringify({ message: 'removed', deleted_photo_ids: ['p-folder-a'] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.endsWith('/api/folders')) {
+        return new Response(
+          JSON.stringify([{ path: '/photos/a2', created_at: '2026-12-02' }]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    await useAppStore.getState().removeFolder('/photos/a');
+
+    assert.equal(ctrlFolderA.signal.aborted, true, 'Deleted folder critique AbortController must abort');
+    assert.equal(activeCritiqueAbortControllers.has('p-folder-a'), false);
+    assert.equal(activeCritiqueCleanupTimers.has('p-folder-a'), false);
+    assert.equal(useAppStore.getState().generatingCritiquePhotoIds.has('p-folder-a'), false);
+    assert.equal(useAppStore.getState().activeCritiqueJob, null);
+
+    // Sibling /photos/a2 critique MUST be preserved
+    assert.equal(ctrlFolderB.signal.aborted, false, 'Sibling folder critique must NOT be aborted');
+    assert.equal(activeCritiqueAbortControllers.has('p-folder-b'), true);
+    assert.equal(useAppStore.getState().generatingCritiquePhotoIds.has('p-folder-b'), true);
+
+    // 2. executeFolderRemoval inspects InfiniteData ['photos'], ['critiques'], and NFD/NFC paths even when removeFolder returns void
+    activeCritiqueAbortControllers.set('p-nfd-a', ctrlCacheNfd);
+    let siblingJob = {
+      photoId: 'p-folder-b',
+      fileName: 'b.jpg',
+      filePath: '/photos/a2/b.jpg',
+      runKey: 202,
+    };
+    const removedStoreIds = [];
+    const nfcFolder = '/Users/kim/사진';
+    const nfdFilePath = `/Users/kim/${'사진'.normalize('NFD')}/여행/shot.jpg`;
+
+    const queryClientWithData = {
+      ...createFakeQueryClient(),
+      getQueriesData({ queryKey }) {
+        if (queryKey[0] === 'photos') {
+          return [
+            [
+              ['photos', 'all'],
+              {
+                pages: [
+                  [
+                    { id: 'p-nfd-a', file_path: nfdFilePath },
+                    { id: 'p-folder-b', file_path: '/photos/a2/b.jpg' },
+                  ],
+                ],
+                pageParams: [0],
+              },
+            ],
+          ];
+        }
+        if (queryKey[0] === 'critiques') {
+          return [[['critiques', 'recent'], [{ photo_id: 'p-nfd-a', file_path: nfdFilePath }]]];
+        }
+        return [];
+      },
+    };
+
+    await executeFolderRemoval({
+      folderPath: nfcFolder,
+      selectedFolder: nfcFolder,
+      removeFolder: async () => {},
+      queryClient: queryClientWithData,
+      onSelectFolder: () => {},
+      getActiveCritiqueJob: () => siblingJob,
+      onCleanupCritiquePhotoIds: (ids) => {
+        removedStoreIds.push(...ids);
+        if (siblingJob && ids.includes(siblingJob.photoId)) {
+          siblingJob = null;
+        }
+      },
+    });
+
+    assert.equal(ctrlCacheNfd.signal.aborted, true, 'QueryClient NFD photo must abort');
+    assert.equal(activeCritiqueAbortControllers.has('p-nfd-a'), false);
+    assert.deepEqual(removedStoreIds, ['p-nfd-a']);
+    assert.equal(ctrlFolderB.signal.aborted, false);
+    assert.equal(siblingJob?.photoId, 'p-folder-b', 'Other folder activeCritiqueJob must be preserved');
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearAllPhotoJobCleanupTimers(activeCritiqueCleanupTimers);
+    activeCritiqueAbortControllers.delete('p-folder-a');
+    activeCritiqueAbortControllers.delete('p-folder-b');
+    activeCritiqueAbortControllers.delete('p-nfd-a');
+    useAppStore.setState({
+      apiPort: initialState.apiPort,
+      folders: initialState.folders,
+      selectedFolder: initialState.selectedFolder,
+      selectedPhotoId: initialState.selectedPhotoId,
+      selectedPhotoIds: initialState.selectedPhotoIds,
+      isFullscreenOpen: initialState.isFullscreenOpen,
+      fullscreenPhotoId: initialState.fullscreenPhotoId,
+      critiqueDocumentPhotoId: initialState.critiqueDocumentPhotoId,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+    });
+  }
+});

@@ -1052,3 +1052,145 @@ test('REFACTOR-10.5: executeCritiqueDeletion propagates deletion errors via onSe
     console.error = origError;
   }
 });
+
+test('TC-CRT-48.1: CritiqueView deleteMutation & executeCritiqueDeletion abort active controller, clear timer, and clean generating/toast state without hurting other photos', async (t) => {
+  const { activeCritiqueAbortControllers } = await import('../../src/utils/critiqueRequestHelpers.ts');
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiques = api.getCritiques;
+  const origDeleteCritique = api.deleteCritique;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origConfirm = globalThis.confirm;
+  const origError = console.error;
+  const initialState = useAppStore.getState();
+
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+
+  const controllerTarget = new AbortController();
+  const controllerOther = new AbortController();
+  let timerFired = false;
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    clearAllPhotoJobCleanupTimers(activeCritiqueCleanupTimers);
+    activeCritiqueAbortControllers.delete('photo-del-active');
+    activeCritiqueAbortControllers.delete('photo-other-active');
+    api.getCritiques = origGetCritiques;
+    api.deleteCritique = origDeleteCritique;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    globalThis.confirm = origConfirm;
+    console.error = origError;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({
+      apiPort: initialState.apiPort,
+      selectedPhotoId: initialState.selectedPhotoId,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  });
+
+  configureApiPortProvider(() => 43211);
+  console.error = () => {};
+  activeCritiqueAbortControllers.set('photo-del-active', controllerTarget);
+  activeCritiqueAbortControllers.set('photo-other-active', controllerOther);
+  activeCritiqueCleanupTimers.set(
+    'photo-del-active',
+    setTimeout(() => {
+      timerFired = true;
+    }, 5000),
+  );
+
+  useAppStore.setState({
+    apiPort: 43211,
+    generatingCritiquePhotoIds: new Set(['photo-del-active', 'photo-other-active']),
+    activeCritiqueJob: { photoId: 'photo-del-active', fileName: 'active.jpg', runKey: 77 },
+  });
+
+  api.getCritiques = async () => [
+    {
+      photo_id: 'photo-del-active',
+      file_name: 'active.jpg',
+      file_path: '/photos/a/active.jpg',
+      critique: 'Old critique while regenerating',
+      critique_updated_at: '2026-12-15T10:00:00Z',
+      overall_score: 82,
+      iaa_score: 84,
+      iqa_score: 80,
+      ista_score: 81,
+    },
+  ];
+  api.deleteCritique = async (id) => ({ status: 'ok', photo_id: id });
+  globalThis.confirm = () => true;
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CritiqueView)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  const deleteBtn = domEnv.findByAttribute('title', '비평 삭제');
+  assert.ok(deleteBtn);
+  await React.act(async () => {
+    domEnv.triggerClick(deleteBtn);
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+
+  assert.equal(controllerTarget.signal.aborted, true, 'CritiqueView delete must abort active controller');
+  assert.equal(activeCritiqueAbortControllers.has('photo-del-active'), false);
+  assert.equal(activeCritiqueCleanupTimers.has('photo-del-active'), false);
+  assert.equal(timerFired, false);
+  assert.equal(useAppStore.getState().generatingCritiquePhotoIds.has('photo-del-active'), false);
+  assert.equal(useAppStore.getState().activeCritiqueJob, null);
+
+  // Unrelated photo remains completely untouched
+  assert.equal(controllerOther.signal.aborted, false);
+  assert.equal(activeCritiqueAbortControllers.has('photo-other-active'), true);
+  assert.equal(useAppStore.getState().generatingCritiquePhotoIds.has('photo-other-active'), true);
+
+  // Also test executeCritiqueDeletion with optional store/controller cleanup wiring
+  const detailController = new AbortController();
+  const controllersMap = new Map([['photo-detail-del', detailController]]);
+  const timersMap = new Map();
+  let detailGenerating = new Set(['photo-detail-del', 'photo-keep']);
+  let detailActiveJob = { photoId: 'photo-detail-del', fileName: 'd.jpg', runKey: 88 };
+
+  const ok = await executeCritiqueDeletion({
+    photoId: 'photo-detail-del',
+    queryClient: createFakeQueryClient(),
+    controllersByPhoto: controllersMap,
+    timersByPhoto: timersMap,
+    isMounted: () => true,
+    getSelectedPhotoId: () => 'photo-detail-del',
+    deleteCritique: async () => ({ status: 'ok', photo_id: 'photo-detail-del' }),
+    onClearError: () => {},
+    onClearActiveCritiqueText: () => {},
+    removeGeneratingPhotoId: (id) => {
+      detailGenerating.delete(id);
+    },
+    getActiveCritiqueJob: () => detailActiveJob,
+    clearActiveCritiqueJob: () => {
+      detailActiveJob = null;
+    },
+  });
+  assert.equal(ok, true);
+  assert.equal(detailController.signal.aborted, true);
+  assert.equal(controllersMap.has('photo-detail-del'), false);
+  assert.equal(detailGenerating.has('photo-detail-del'), false);
+  assert.equal(detailGenerating.has('photo-keep'), true);
+  assert.equal(detailActiveJob, null);
+});

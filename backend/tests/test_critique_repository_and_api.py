@@ -648,4 +648,74 @@ def test_refactor_13_utc_z_save_roundtrip_and_engine_none_api_route(client, db_s
             critique_status_manager.clear(pid)
 
 
+@pytest.mark.asyncio
+async def test_defect_19_api_delete_critique_while_running_clears_status_and_blocks_hijack(
+    client, db_session, monkeypatch
+):
+    """
+    DEFECT-19 / TC-CRT-48 (API Integration - Red/Green):
+    DELETE /api/chat/critique/{photo_id} over HTTP while an active task is running
+    must cancel & remove the task, trigger model unload, and leave status as 'idle'.
+    """
+    import asyncio
+    from contextlib import contextmanager
+    from unittest.mock import MagicMock
+    import schemas
+    import services.chat_service as cs
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    photo_id = "def19_http_del_active"
+    _create_test_photo(db_session, photo_id, "http_del.jpg")
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: (f"/test/{pid}.jpg", {}),
+    )
+    unload_calls = []
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.unload_model.side_effect = lambda: unload_calls.append("gemma")
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+    mock_uni = MagicMock()
+    mock_uni.active_requests = 0
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_gemma(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return "Should not persist", None, None
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", slow_gemma)
+
+    task = asyncio.create_task(
+        cs.ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_id, engine="gemma4"))
+    )
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+
+    resp = await asyncio.to_thread(client.delete, f"/api/chat/critique/{photo_id}")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok", "photo_id": photo_id}
+    assert "gemma" in unload_calls
+    with cs._critique_tasks_lock:
+        assert photo_id not in cs._critique_tasks
+
+    status_resp = await asyncio.to_thread(client.get, f"/api/chat/critique/status/{photo_id}")
+    assert status_resp.status_code == 200
+    assert status_resp.json()["status"] == "idle"
+
+    release.set()
+    res = await task
+    assert res["status"] == "cancelled"
+
+
+
 

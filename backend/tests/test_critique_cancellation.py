@@ -1996,3 +1996,316 @@ def test_tc_crt_33_defect_14_cache_cleanup_requires_gpu_lock(monkeypatch, tmp_pa
     assert gemma_adapter.active_requests == 0
     assert uni_adapter.active_requests == 0
 
+
+@pytest.mark.asyncio
+async def test_defect_19_delete_critique_cancels_active_task_unloads_and_blocks_hijack(
+    db_session, monkeypatch
+):
+    """
+    DEFECT-19 / TC-CRT-48 (Backend Case 1 - Red/Green):
+    1. DELETE /api/chat/critique/{photo_id} while a critique task is active cancels & pops
+       _critique_tasks[photo_id], unloads active models, clears status to idle, and prevents
+       a subsequent POST /api/chat/critique from hijacking the old cancelled task.
+    2. Deleting an idle photo's stored critique must NOT trigger unnecessary Gemma keep-alive unload.
+    """
+    import asyncio
+    from contextlib import contextmanager
+    import services.chat_service as cs
+    from api.chat import delete_photo_critique
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    active_id = "def19_active_delete"
+    idle_id = "def19_idle_delete"
+    for pid in (active_id, idle_id):
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir="/photos/a",
+                file_name=f"{pid}.jpg",
+                file_path=f"/photos/a/{pid}.jpg",
+                file_size=1024,
+                file_mtime=1.0,
+                mime_type="image/jpeg",
+            )
+        )
+    db_session.add(
+        models.AIAnalysis(image_id=idle_id, critique="Saved idle critique")
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: (f"/photos/a/{pid}.jpg", {}),
+    )
+
+    unload_calls = []
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.unload_model.side_effect = lambda: unload_calls.append("gemma")
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+
+    mock_uni = MagicMock()
+    mock_uni.active_requests = 0
+    mock_uni.unload_model.side_effect = lambda: unload_calls.append("unipercept")
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+
+    # 1. Idle critique delete must NOT unload Gemma keep-alive
+    delete_photo_critique(idle_id, db=db_session)
+    assert unload_calls == [], f"Idle delete unexpectedly unloaded models: {unload_calls}"
+    assert db_session.query(models.AIAnalysis).filter_by(image_id=idle_id).first().critique is None
+
+    # 2. Active critique delete cancels task, pops _critique_tasks, unloads, and blocks re-request hijack
+    run_counter = {"count": 0}
+    run1_started = asyncio.Event()
+    release_run1 = asyncio.Event()
+
+    async def controllable_pipeline(file_path, meta_data, photo_id, run_id=None, **kwargs):
+        run_counter["count"] += 1
+        current = run_counter["count"]
+        if current == 1:
+            run1_started.set()
+            await release_run1.wait()
+            return "Old run should be cancelled", None, None
+        return "Fresh run 2 critique", None, None
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", controllable_pipeline)
+
+    req = schemas.CritiqueRequest(photo_id=active_id, engine="gemma4")
+    first_caller = asyncio.create_task(ChatService.generate_photo_critique(req))
+    await asyncio.wait_for(run1_started.wait(), timeout=2.0)
+
+    with cs._critique_tasks_lock:
+        assert active_id in cs._critique_tasks
+
+    # Delete while active task is running
+    await asyncio.to_thread(delete_photo_critique, active_id, db_session)
+
+    with cs._critique_tasks_lock:
+        assert active_id not in cs._critique_tasks, "_critique_tasks retained stale task after delete"
+    assert "gemma" in unload_calls, f"Active delete skipped model unload: {unload_calls}"
+    assert critique_status_manager.get(active_id)["status"] == "idle"
+
+    # Subsequent POST must start a fresh task rather than hijacking the deleted/cancelled run 1 task
+    second_result = await ChatService.generate_photo_critique(req)
+    assert second_result["status"] == "completed"
+    assert second_result["critique"] == "Fresh run 2 critique"
+
+    release_run1.set()
+    first_result = await first_caller
+    assert first_result["status"] == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_defect_19_save_critique_after_delete_does_not_resurrect_zombie_db_row(
+    db_session, monkeypatch
+):
+    """
+    DEFECT-19 / TC-CRT-48 (Backend Case 2 - Red/Green):
+    If an active worker reaches _save_critique_to_db while DELETE /api/chat/critique/{photo_id}
+    executes concurrently, the stale worker must not resurrect a zombie critique in SQLite.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    import services.chat_service as cs
+    from api.chat import delete_photo_critique
+    from services.critique_db_helpers import save_critique_with_session
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    photo_id = "def19_zombie_save"
+    db_session.add(
+        models.Image(
+            id=photo_id,
+            parent_dir="/photos/a",
+            file_name=f"{photo_id}.jpg",
+            file_path=f"/photos/a/{photo_id}.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: (f"/photos/a/{pid}.jpg", {}),
+    )
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+    mock_uni = MagicMock()
+    mock_uni.active_requests = 0
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+
+    async def fast_pipeline(file_path, meta_data, pid, run_id=None, **kwargs):
+        return "NEW_ZOMBIE_CRITIQUE", None, None
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", fast_pipeline)
+
+    entered_save = threading.Event()
+    release_save = threading.Event()
+    orig_save = cs._save_critique_to_db
+
+    def gated_save(*args, **kwargs):
+        entered_save.set()
+        assert release_save.wait(timeout=3.0), "Timed out waiting to resume _save_critique_to_db"
+        return orig_save(*args, **kwargs)
+
+    monkeypatch.setattr("services.chat_service._save_critique_to_db", gated_save)
+
+    caller = asyncio.create_task(
+        ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_id, engine="gemma4"))
+    )
+    assert await asyncio.to_thread(entered_save.wait, 3.0)
+
+    # Delete runs before gated_save proceeds to DB write/commit
+    delete_task = asyncio.create_task(asyncio.to_thread(delete_photo_critique, photo_id, db_session))
+    await asyncio.sleep(0.05)
+    release_save.set()
+
+    await delete_task
+    caller_result = await caller
+
+    assert caller_result["status"] == "cancelled"
+    ai_row = db_session.query(models.AIAnalysis).filter_by(image_id=photo_id).first()
+    assert ai_row is None or ai_row.critique is None, (
+        f"Zombie critique resurrected in DB after delete: {ai_row.critique if ai_row else None}"
+    )
+    assert critique_status_manager.get(photo_id)["status"] == "idle"
+
+
+@pytest.mark.asyncio
+async def test_defect_19_folder_deletion_cancels_active_critique_unloads_and_preserves_other_folder(
+    db_session, monkeypatch
+):
+    """
+    DEFECT-19 / TC-CRT-48 (Backend Case 3 - Red/Green):
+    Deleting a folder with an active critique cancels & unloads it, blocks zombie DB resurrection,
+    preserves active critiques in unrelated folders, and skips unload for idle-only folders.
+    """
+    import asyncio
+    import threading
+    from contextlib import contextmanager
+    import services.chat_service as cs
+    from services.indexing_service import remove_folder_data
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    folder_a = "/photos/folder_a"
+    folder_b = "/photos/folder_b"
+    photo_a = "def19_folder_a_photo"
+    photo_b = "def19_folder_b_photo"
+    photo_idle = "def19_folder_idle_photo"
+    folder_idle = "/photos/folder_idle"
+
+    db_session.add_all([
+        models.IndexedFolder(path=folder_a),
+        models.IndexedFolder(path=folder_b),
+        models.IndexedFolder(path=folder_idle),
+        models.Image(
+            id=photo_a, parent_dir=folder_a, file_name="a.jpg", file_path=f"{folder_a}/a.jpg",
+            file_size=100, file_mtime=1.0, mime_type="image/jpeg",
+        ),
+        models.Image(
+            id=photo_b, parent_dir=folder_b, file_name="b.jpg", file_path=f"{folder_b}/b.jpg",
+            file_size=100, file_mtime=1.0, mime_type="image/jpeg",
+        ),
+        models.Image(
+            id=photo_idle, parent_dir=folder_idle, file_name="idle.jpg", file_path=f"{folder_idle}/idle.jpg",
+            file_size=100, file_mtime=1.0, mime_type="image/jpeg",
+        ),
+    ])
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: (f"/photos/{pid}.jpg", {}),
+    )
+    unload_calls = []
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.unload_model.side_effect = lambda: unload_calls.append("gemma")
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+    mock_uni = MagicMock()
+    mock_uni.active_requests = 0
+    mock_uni.unload_model.side_effect = lambda: unload_calls.append("unipercept")
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+
+    # 1. Idle folder deletion must not unload Gemma keep-alive
+    remove_folder_data(folder_idle, db=db_session)
+    assert unload_calls == []
+
+    # 2. Active critique in folder_a and folder_b simultaneously
+    entered_save_a = threading.Event()
+    release_save_a = threading.Event()
+    orig_save = cs._save_critique_to_db
+
+    def gated_save(photo_id, *args, **kwargs):
+        if photo_id == photo_a:
+            entered_save_a.set()
+            assert release_save_a.wait(timeout=3.0)
+        return orig_save(photo_id, *args, **kwargs)
+
+    monkeypatch.setattr("services.chat_service._save_critique_to_db", gated_save)
+
+    b_started = asyncio.Event()
+    release_b = asyncio.Event()
+
+    async def pipeline_router(file_path, meta_data, pid, run_id=None, **kwargs):
+        if pid == photo_a:
+            return "ZOMBIE_FOLDER_A_CRITIQUE", None, None
+        b_started.set()
+        await release_b.wait()
+        return "VALID_FOLDER_B_CRITIQUE", None, None
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", pipeline_router)
+
+    caller_a = asyncio.create_task(
+        ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_a, engine="gemma4"))
+    )
+    caller_b = asyncio.create_task(
+        ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_b, engine="gemma4"))
+    )
+    assert await asyncio.to_thread(entered_save_a.wait, 3.0)
+    await asyncio.wait_for(b_started.wait(), timeout=2.0)
+
+    # Delete folder_a while photo_a is saving and photo_b is running
+    del_task = asyncio.create_task(asyncio.to_thread(remove_folder_data, folder_a, db_session))
+    await asyncio.sleep(0.05)
+    release_save_a.set()
+
+    await del_task
+    res_a = await caller_a
+
+    assert res_a["status"] == "cancelled"
+    assert "gemma" in unload_calls, f"Folder deletion with active critique skipped unload: {unload_calls}"
+    with cs._critique_tasks_lock:
+        assert photo_a not in cs._critique_tasks
+        assert photo_b in cs._critique_tasks, "Unrelated folder_b task was cancelled!"
+
+    assert db_session.query(models.Image).filter_by(id=photo_a).first() is None
+    assert db_session.query(models.AIAnalysis).filter_by(image_id=photo_a).first() is None
+    assert critique_status_manager.get(photo_a)["status"] == "idle"
+
+    # Folder B completes normally
+    release_b.set()
+    res_b = await caller_b
+    assert res_b["status"] == "completed"
+    assert res_b["critique"] == "VALID_FOLDER_B_CRITIQUE"
+    assert db_session.query(models.AIAnalysis).filter_by(image_id=photo_b).first().critique == "VALID_FOLDER_B_CRITIQUE"
+
+
