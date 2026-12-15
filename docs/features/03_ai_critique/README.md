@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: auditing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `46/46 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `46/51 (90%)` | **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,12 +48,12 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-14 / clean-code-developer / ADR-08 Step 4 [UI Polish & Integration] 구현 완료 (4/4 완료 · Auditing 전환)` — [`App.css`](../../../src/App.css#L256-L278)에 `@keyframes critique-wait-shimmer`·`.critique-wait-shimmer`(`prefers-reduced-motion` 포함)를 추가하고, [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx)(290줄)에 1px 수직 타임라인 레일·통일 `16px` 아이콘 수직축·리세스 표면(`var(--shadow-nav)`·하단 여백 제거)·좌측 `2px --accent-focal` 액센트/대기 쉬머·`2px` 텐서 적재 미니 바·단일줄 `tabular-nums` 메타·상단 ETA(`critique-eta-label`)·펼침 상단 `expandedSubLabel`·중립 3칩+Leica Red `종합` 칩 pop-in·Step 3 `polishing`/`메모리 캐시 유지` 힌트를 구현함. 아울러 `<TimelineStepExpanded key={...} />` 직접 자식 `key`·exit 여백 점프 제거·체크리스트 첫 줄 아이콘 정렬·`type="button"`·`role="progressbar"`(`aria-value*`)를 적용해 `REFACTOR-16`·`REFACTOR-17`을 해소하고, [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1936-L2397) `TC-CRT-44~46` (`PASS`) 및 `spec.md`·`architecture.md`·`verification.md` `[As-Is]` 승격 병합을 완료함.
+- **직전 완료 작업**: `2026-12-15 / deep-bug-hunter / 3-Lens 병렬 헌팅 완료 (DEFECT-18~22 5건 발권 · P0 2건, P1 3건 · Debugging 전환)` — 3개 렌즈(`Lens A` 동시성/수명주기, `Lens B` 경계면/상태오염/은폐에러, `Lens C` Mock 해체/패키지 실증) 병렬 탐색 및 교차 검증 결과 `DEFECT-18`(P0, 중첩 `except` 모델 피닝 & `finally` `del` 값 전달 무효화), `DEFECT-19`(P0, 진행 중 비평/폴더 삭제 시 태스크·언로드·DB·FE 스토어 4중 불일치), `DEFECT-20`(P1, 재분석 실패 시 구 DB 폴백 거짓 성공 위장), `DEFECT-21`(P1, 비유한 점수 API 500·백필 롤백 & `COALESCE` 누락 덮어쓰기), `DEFECT-22`(P1, `_TqdmTelemetryProxy.update(n=...)` 시그니처 충돌)을 실증하고 [`verification.md`](./verification.md) 및 [`gotchas.md`](../00_core_foundation/gotchas.md#gotcha-14)(`GOTCHA-14`)에 등재함.
 - **검증 완료된 테스트 실행 명령어**:
   - `node --test tests/frontend/critiqueTelemetryUi.test.mjs` (`16 passed`)
   - `node --test tests/frontend/*.test.mjs` (`145 passed`)
   - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`52 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`, `CritiqueProgressWidget.tsx` 290줄 · `any` `0건`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `ADR-08` Step 1~4 구현이 모두 완료되어 `🧐 Auditing` 상태입니다. 다음 단계로 `clean-code-auditor` 감사를 진행해 백엔드·프론트엔드 변경분 전반의 아키텍처·SRP·예외/메모리 위생을 최종 점검하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"`
+  - `DEFECT-18~22` 5건(`P0` 2건, `P1` 3건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 P0 `DEFECT-18`부터 우선 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-18 티켓 해결해줘"` (또는 연속 해결 시 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`)

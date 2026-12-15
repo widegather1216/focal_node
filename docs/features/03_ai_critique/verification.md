@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🧐 Auditing (ADR-08 Step 1~4 완료 · 클린코드 감사 대기)`
-- **인수 조건 통과율**: `46 / 46 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (Deep Bug Hunt 완료 · DEFECT-18~22 5건 오픈)`
+- **인수 조건 통과율**: `46 / 51 (90%)`
+- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -123,6 +123,11 @@
 | `TC-CRT-44` | Happy | `CritiqueProgressWidget` 1px 수직 타임라인 레일·통일 아이콘 축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타·Step 3 `polishing` 4섹션 `✓` 전환 렌더링 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1936-L2083) |
 | `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2085-L2323) (`REFACTOR-16`/`17` 통합) |
 | `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2325-L2397) |
+| `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `FAIL (DEFECT-18)` | Deep Bug Hunt `weakref` 실증 |
+| `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `FAIL (DEFECT-19)` | Deep Bug Hunt 실증 |
+| `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `FAIL (DEFECT-20)` | Deep Bug Hunt Node 실증 |
+| `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `FAIL (DEFECT-21)` | Deep Bug Hunt SQLite/TestClient 실증 |
+| `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `FAIL (DEFECT-22)` | Deep Bug Hunt `tqdm` 실증 |
 
 ---
 
@@ -133,6 +138,41 @@
 > - **1차 감사·헌팅 (`DEFECT-04~11`)**: 상세 내역 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-16~23`).
 > - **2차 헌팅 (`DEFECT-12~17`)**: 상세 내역 [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-31~36`).
 
+### [DEFECT-18] UniPercept 로드·추론 실패 폴백 시 중첩 `except` 프레임 피닝 및 `finally` `del` 무효화로 대형 모델(28GB×2+56GB×2)·MPS 텐서 누수
+- **심각도**: 🔴 P0 Critical (`Memory/GPU Leak & OOM Crash`)
+- **발생 위치**: [`unipercept_runtime.py :: _load_components_with_kwargs / load_unipercept_components`](../../../backend/app/services/unipercept_runtime.py#L104-L162), [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L247-L255), [`unipercept_adapter.py :: _release_pixel_values / _cleanup_ensemble_resources / generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L214-L220) ([L647-L651](../../../backend/app/services/unipercept_adapter.py#L647-L651), [L880-L884](../../../backend/app/services/unipercept_adapter.py#L880-L884), [L932-L975](../../../backend/app/services/unipercept_adapter.py#L932-L975))
+- **원인 및 실증**: 중첩 `except` 내부에서 폴백(`float32`·원격 재시도·Gemma 4)을 호출해 실패 모델 4개가 `exc.__traceback__`/`__context__`에 피닝되고(`weakref` 실증: `model_1..4: True` during Gemma 4), `finally` 헬퍼의 `del vit_embeds`/`del pixel_values`가 매개변수 바인딩만 해제해 `unload_model()`·Gemma 폴백 중 MPS 텐서가 잔류(`pv_alive_at_unload=True`, `vit_alive_during_gemma=True`).
+- **최소 수정 방향**: `except` 밖에서 폴백 실행 + `traceback.clear_frames` + `gc.collect()`/`clear_mps_cache(synchronize=True)`, 호출자 `finally`에서 로컬 `vit_embeds = None; pixel_values = None` 선해제.
+- **현재 상태**: 🟡 OPEN
+
+### [DEFECT-19] 진행 중 비평 삭제(`DELETE /api/chat/critique/{id}`·폴더 삭제) 시 활성 태스크 미취소로 재요청 하이재킹·언로드 우회·좀비 DB 부활·좀비 토스트 발생
+- **심각도**: 🔴 P0 Critical (`Multi-Store Desync / Zombie State / Memory Leak`)
+- **발생 위치**: [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L98), [`folder_manager.py :: _clear_critique_statuses`](../../../backend/app/services/folder_manager.py#L54-L63), [`chat_service.py :: _finalize_critique_success / _get_or_create_critique_task`](../../../backend/app/services/chat_service.py#L396-L408) ([L594-L615](../../../backend/app/services/chat_service.py#L594-L615)), [`CritiqueView.tsx :: deleteMutation`](../../../src/components/CritiqueView.tsx#L49-L56), [`folderDeletion.ts :: cleanupFolderDeletionStateAndCache`](../../../src/utils/folderDeletion.ts#L96-L140)
+- **원인 및 실증**: 삭제 경로가 `ChatService.cancel_critique` 없이 `critique_status_manager.clear`만 호출해 `_critique_tasks`가 잔존(실증: `task_still_registered=True`, `res2_hijacked_cancelled=True`, `unload_calls_on_cancel=[]`, `_save_critique_to_db` 경계에서 `after_task_exit_critique_in_db=NEW_ZOMBIE_CRITIQUE`), FE 삭제 핸들러도 `activeCritiqueAbortControllers`·`generatingCritiquePhotoIds`·`activeCritiqueJob` 미정리로 좀비 토스트 무한 `idle` 폴링 유발.
+- **최소 수정 방향**: BE 삭제 경로에서 활성 태스크 취소 후 `clear` 및 `_save_critique_to_db` 커밋 경계 `run_id` 검증; FE 삭제 성공 시 컨트롤러 중단 및 진행/토스트 스토어 동기 정리.
+- **현재 상태**: 🟡 OPEN
+
+### [DEFECT-20] 기존 비평 보유 사진 재분석 실패·백엔드 재시작 시 DB 폴백에 의한 거짓 성공 위장 (`Silent Degradation`)
+- **심각도**: 🟠 P1 High (`Silent Degradation`)
+- **발생 위치**: [`critiqueStatusHelpers.ts :: evaluateRecoveryPollStatus / recoverInterruptedCritique`](../../../src/utils/critiqueStatusHelpers.ts#L211-L295), [`critiqueRequestHelpers.ts :: executeCritiqueRequest`](../../../src/utils/critiqueRequestHelpers.ts#L336-L380), [`critique_status.py :: _query_db_critique_fallback`](../../../backend/app/services/critique_status.py#L236-L264)
+- **원인 및 실증**: 재분석 `POST`가 `start_run()` 전 실패하거나 서버 재시작 후 `pollAndRecoverCritiqueWith`가 `GET /status`를 조회하면 `_query_db_critique_fallback`이 과거 DB 비평을 `status="completed"`로 반환하며, `evaluateRecoveryPollStatus`가 `critique_updated_at` 신선도를 검증하지 않아 에러를 삼키고 성공 처리함(Node 실증: `["RECOVERED_AS_SUCCESS", "OLD_STALE_CRITIQUE_FROM_LAST_WEEK"]`).
+- **최소 수정 방향**: 요청 전 기존 `critique_updated_at`(및 요청 시작 UTC 시각) 스냅샷을 복구 폴러에 전달해 미갱신/이전 타임스탬프의 `completed` 응답을 stale 폴백으로 거부.
+- **현재 상태**: 🟡 OPEN
+
+### [DEFECT-21] SQLite 비유한(`Inf`) 점수 레코드의 API HTTP 500·적응형 백필 롤백 및 `_backfill_critique_scores` 기존 하위 점수 `NULL` 덮어쓰기
+- **심각도**: 🟠 P1 High (`Crash / Migration Rollback & Data Loss`)
+- **발생 위치**: [`chat.py :: _to_critique_item_response`](../../../backend/app/api/chat.py#L47-L71), [`models.py :: AIAnalysis.to_dict`](../../../backend/app/models.py#L159-L174), [`database.py :: _apply_critique_score_backfill_row / _apply_adaptive_backfill_row`](../../../backend/app/database.py#L116-L195)
+- **원인 및 실증**: DB에 비유한 float 1건 존재 시 Pydantic `allow_inf_nan=False`로 `GET /api/chat/critiques` 전체·`GET /api/photos/{id}`가 HTTP 500 크래시하고 `_backfill_adaptive_overall_scores` 단일 트랜잭션이 정상 행까지 통째로 롤백됨(`p_good` `85.0` 미반영 `70.0` 유지); `_apply_critique_score_backfill_row`는 `COALESCE` 누락으로 기존 `(85.0, 75.0, 70.0)`을 `(80.0, None, None, None)`으로 덮어씀.
+- **최소 수정 방향**: `_to_critique_item_response`·`AIAnalysis.to_dict`에 유한성 정제 적용, `_apply_adaptive_backfill_row` 행별 `math.isfinite` 가드, `_apply_critique_score_backfill_row` `COALESCE` 적용.
+- **현재 상태**: 🟡 OPEN
+
+### [DEFECT-22] `_TqdmTelemetryProxy.update` 파라미터명(`increment`)이 표준 `tqdm.tqdm.update(n=1)` 시그니처와 충돌
+- **심각도**: 🟠 P1 High (`Dependency Collision`)
+- **발생 위치**: [`critique_telemetry.py :: _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L315-L325)
+- **원인 및 실증**: `tqdm.auto.tqdm.update(self, n=1)`과 달리 `increment` 파라미터명을 사용해 `pbar.update(n=1)` 호출 시 `TypeError: _TqdmTelemetryProxy.update() got an unexpected keyword argument 'n'` 발생 실증.
+- **최소 수정 방향**: `def update(self, n: int | float = 1) -> Any:`로 표준 `tqdm` 시그니처 일치.
+- **현재 상태**: 🟡 OPEN
+
 ---
 
 ## 🧐 4. 코드 품질 감사 리포트 (Audit & Refactoring Logs)
@@ -142,43 +182,10 @@
 > - **1차·2차 감사 (`REFACTOR-03~14`)**: 상세 내역 [`archive/iter-01-resolved-tickets.md`](./archive/iter-01-resolved-tickets.md) · [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료. (`REFACTOR-15~17`은 `ADR-08` Step 1~4에 통합 해결 예정)
 
 ### [REFACTOR-15] Step 3 상태 정합성 보강 (`_resolve_active_section` Step 3/비정상 `sub_phase` 스코핑 및 Gemma 2차 정돈 UI 문구 역행 교정)
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`critique_status.py :: _resolve_active_section`](../../../backend/app/services/critique_status.py), [`critiqueTimelineHelpers.ts :: resolveCritiqueStep3Detail`](../../../src/utils/critiqueTimelineHelpers.ts) (연동: [`chat_service.py`](../../../backend/app/services/chat_service.py), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py))
-- **위반 규칙**: `spec.md` Section 6.1 & 6.3 계약 정합성 (Spec Drift / Defensive Validation)
-- **발견된 문제**:
-  - `_resolve_active_section`이 `step`, `status == "idle"`, 원본 `extra.get("sub_phase")` 유효성을 검사하지 않아 Step 1·2 또는 미지원 문자열 `sub_phase`(정제 후 `None`)에서도 `active_section`이 `None`으로 억제되지 않음.
-  - Gemma 단독 폴백 2차 문서 정돈(`85%–96%`, `active_section=None`, `message="리포트 문서 양식 다듬는 중..."`) 구간에서 `resolveCritiqueStep3Detail`이 `critiqueStatus.message`를 무시하고 `'비평 작성 준비 중'`을 하드코딩해 UI가 역행 표시됨.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // critique_status.py: pass step into _resolve_active_section; return None if status in TERMINAL_STATUSES | {"idle"} or step != DEFAULT_TOTAL_STEPS or (extra.get("sub_phase") is not None and sub_phase != "generating").
-  // critiqueTimelineHelpers.ts: when activeIdx === null, use statusText: critiqueStatus?.message?.trim() || '비평 작성 준비 중'.
-  ```
-- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~3 완료 — `sub_phase="polishing"` 연동 및 FE `resolveCritiqueStep3Detail` 폴백 교정 완료)
+- **현재 상태**: 🟢 RESOLVED — `ADR-08` Step 1~3 완료 (`sub_phase="polishing"` 연동 및 [`critiqueTimelineHelpers.ts :: resolveCritiqueStep3Detail`](../../../src/utils/critiqueTimelineHelpers.ts) 폴백 교정 | `TC-CRT-42~43` `PASS`)
 
 ### [REFACTOR-16] 프론트엔드 타임라인 모듈 SRP 분리·데드 텔레메트리 export 정리 및 `CritiqueProgressWidget` `AnimatePresence` 직접 자식 `key`/exit 여백 교정
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`critiqueStatusHelpers.ts :: formatCritiquePhaseMetric` / `buildCritiqueTimelineViewModel`](../../../src/utils/critiqueStatusHelpers.ts#L60-L125) ([L186-L614](../../../src/utils/critiqueStatusHelpers.ts#L186-L614)), [`CritiqueProgressWidget.tsx :: TimelineStepExpanded` / `TimelineStepItem` / `SummaryHeaderBar`](../../../src/components/critique/CritiqueProgressWidget.tsx#L57-L61) ([L167-L235](../../../src/components/critique/CritiqueProgressWidget.tsx#L167-L235), [L268](../../../src/components/critique/CritiqueProgressWidget.tsx#L268))
-- **위반 규칙**: `.agents/AGENTS.md` Rule 4.1 (SRP / 함수 길이 ~30줄) · Dead Code 제거 · Framer Motion `AnimatePresence` 직접 자식 `key` 계약 · 접근성 위생
-- **발견된 문제**:
-  - `critiqueStatusHelpers.ts`가 849줄(4개 책임 혼재)로 비대화되었고 `resolveCritiqueStep3Detail`(33L)·`buildCritiqueTimelineViewModel`(35L)이 30줄을 초과하며, `formatCritiquePhaseMetric`·`formatCritiqueTelemetryLine`(및 내부 `formatGeneratingMetric`/`formatPrefillMetric`)은 `src/` 호출부 `0건`의 데드 코드로 잔존함.
-  - `CritiqueProgressWidget.tsx`에서 `key`가 `<AnimatePresence>` 직접 자식 `<TimelineStepExpanded>`가 아닌 내부 `<motion.div>`에 배치되어 있고 `styles.expandedArea` 고정 `marginTop: '6px'`이 exit 시 점프하며, 취소 버튼 `type="button"`·프로그레스 바 `role="progressbar"`/`aria-value*`가 누락됨.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // Extract timeline helpers (L186-614) to src/utils/critiqueTimelineHelpers.ts & prune 0-caller legacy formatters/tests.
-  // Move key={`step-${stepView.step}-expanded`} onto <TimelineStepExpanded>, animate/pad 6px top offset inside clipped container, add type="button" & role="progressbar".
-  ```
-- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~4 완료 — `critiqueTimelineHelpers.ts` SRP 분리, 데드 포매터 제거, `<TimelineStepExpanded key={...} />` 직접 자식 `key`·exit 여백 점프 제거·`type="button"`·`role="progressbar"` 적용 및 `TC-CRT-45` 실마운트 검증 완료)
+- **현재 상태**: 🟢 RESOLVED — `ADR-08` Step 3~4 완료 ([`critiqueTimelineHelpers.ts`](../../../src/utils/critiqueTimelineHelpers.ts) SRP 분리·데드 포매터 제거 및 [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx) 접근성·`key` 보강 | `TC-CRT-43~45` `PASS`)
 
 ### [REFACTOR-17] ADR-07 백엔드·프론트엔드 테스트 격리(`critique_status_manager` 정리) 및 경계·오류 분기 커버리지 보강
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L572-L632), [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L758-L871), [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L580-L797), [`critiqueTimelineHelpers.test.mjs`](../../../tests/frontend/critiqueTimelineHelpers.test.mjs), [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1695-L2067)
-- **위반 규칙**: 단위 테스트 격리성 및 경계/오류 분기 실효성
-- **발견된 문제**:
-  - 백엔드 텔레메트리 테스트 3개 파일에 `critique_status_manager` `autouse` 정리 fixture가 없고 `polish_photo`·`deep_photo`·`photo_direct/fallback/ensemble`·`start_run`이 `finally` 보호 밖에 있어 실패 시 상태가 누수될 수 있으며, `total_steps <= 0`(`ge=1`) 및 Gemma 단독 모드 오류/취소 종단 검증이 누락됨.
-  - 프론트엔드 ADR-07 테스트에서 `resolveCritiqueActiveSectionIndex(null)`/비정상 `active_section`(`-1`, `4`, `1.5`, `NaN`, `'1'`), Step 2 `prefill`(토큰 미전달), Gemma 2차 정돈(`85%–96%`), 마운트 `step 1→2→3` 전환 및 단일 `중단` 버튼 클릭 호출 검증이 누락됨.
-- **권장 개선안 (Suggested Diff)**:
-  ```text
-  // Add autouse/finally critique_status_manager cleanup + total_steps<=0 / Step 1-2 active_section suppression / error & cancel end-to-end tests in BE.
-  // Add null/invalid active_section, Step 2 prefill fallback, Pass 2 polishing, and mounted step transition + cancel click assertions in FE.
-  ```
-- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~4 완료 — `autouse`/`finally` 격리, 경계/오류 분기 보강 및 `TC-CRT-42~46` 실마운트·단일 `중단` 클릭 검증 완료)
+- **현재 상태**: 🟢 RESOLVED — `ADR-08` Step 1~4 완료 (`autouse`/`finally` 격리, 경계·오류 분기 및 실마운트·단일 `중단` 클릭 검증 보강 | `TC-CRT-42~46` `PASS`)

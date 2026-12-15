@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-14 (by `clean-code-developer` — `03_ai_critique` `ADR-08` Step 4 완료 · `🧐 Auditing`)
+> **최종 업데이트**: 2026-12-15 (by `deep-bug-hunter` — `03_ai_critique` `DEFECT-18~22` 5건 발권 · `🩹 Debugging`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 0`)*
-- **현재 단계 (Stage)**: `🧐 Auditing (03_ai_critique ADR-08 Step 1~4 완료 · 클린코드 품질 감사 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `ADR-08` Step 4 `[UI Polish & Integration]` 완료 (`App.css` `.critique-wait-shimmer` 및 `CritiqueProgressWidget.tsx` 1px 수직 레일·`16px` 아이콘 축·리세스 표면·좌측 `2px` 액센트·`2px` 텐서 미니 바·`tabular-nums` 메타·ETA·중립 3칩+`종합` 칩 pop-in·Step 3 `polishing`/`캐시 유지`·`AnimatePresence` 직접 자식 `key`/접근성 구현, `TC-CRT-44~46` `PASS` 및 `REFACTOR-16~17` `🟢 RESOLVED` · `critiqueTelemetryUi` `16 passed`, `node --test` `145 passed`, `pytest` `52 passed`, `tsc && vite build` `PASS`)
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique Deep Bug Hunt 완료 · DEFECT-18~22 5건 오픈, P0 2건 우선 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) 3-Lens 딥버그 헌팅 및 실증 완료 (`DEFECT-18~22` 5건 등록, [`00_core_foundation/gotchas.md`](./features/00_core_foundation/gotchas.md#gotcha-14) `GOTCHA-14` 등재)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"`
+  > `"03_ai_critique 도메인의 DEFECT-18 티켓 해결해줘"` *(또는 5건 연속 처리 시 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🧐 Auditing | `[■■■■] 4/4` | `46/46 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | - |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `46/51 (90%)` | `5 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-15 / deep-bug-hunter / 3-Lens 병렬 헌팅 완료 (DEFECT-18~22 5... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([2026-11~12 초 아카이브](./archive/changelog-2026-12-early.md) · [2026-10~11 아카이브](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-15]` `[deep-bug-hunter]` [`03_ai_critique`]**: 3-Lens 병렬 헌팅 및 비파괴 마이크로 프로브 실증 완료 (`DEFECT-18~22` 5건 발권 · `🩹 Debugging` 전환: `P0` `DEFECT-18` 중첩 `except` 모델 피닝/텐서 `del` 누수 + `DEFECT-19` 비평/폴더 삭제 시 태스크·DB·FE 4중 불일치, `P1` `DEFECT-20` 재분석 실패 DB 폴백 거짓 성공 + `DEFECT-21` 비유한 점수 API 500/백필 롤백/`COALESCE` 누락 + `DEFECT-22` `_TqdmTelemetryProxy.update(n=...)` 충돌, `GOTCHA-14` 등재).
 
 - **`[2026-12-14]` `[clean-code-developer]` [`03_ai_critique`]**: `ADR-08` Step 4 `[UI Polish & Integration]` 구현 완료 및 `🧐 Auditing` 승격 (`App.css` `.critique-wait-shimmer` 및 `CritiqueProgressWidget.tsx`(290줄) 1px 수직 타임라인 레일·`16px` 아이콘 수직축 통일·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 미니 바·단일줄 `tabular-nums` 메타·상단 ETA·중립 3칩+Leica Red `종합` 칩 pop-in·Step 3 `polishing`/`메모리 캐시 유지` 힌트·`<TimelineStepExpanded key={...} />` 직접 자식 `key`/exit 여백 정리·`type="button"`·`role="progressbar"` 구현, `TC-CRT-44~46` `PASS`, `REFACTOR-16~17` `🟢 RESOLVED` 및 `spec.md`·`architecture.md`·`verification.md` `[As-Is]` 승격 병합 · `critiqueTelemetryUi.test.mjs` `16 passed` · `node --test` `145 passed` · 백엔드 텔레메트리 `52 passed` · `tsc && vite build` `PASS` · `any` `0건`).
 

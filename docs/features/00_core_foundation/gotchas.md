@@ -66,3 +66,8 @@
 - **트리거**: `task.cancel()`은 이미 실행 중인 `asyncio.to_thread` OS 스레드를 중단시키지 못하므로, 재시도 시 `reset(photo_id)`가 `photo_id` 단위 취소 플래그만 지우면 구 세대 워커가 부활해 모델(28GB/12GB)을 재적재·상태 역행 덮어쓰기하고 타 엔진 전환 시 `GPU_LOCK` 탈출~언로드 사이 40GB 이중 적재를 유발함.
 - **불변식 규칙**: [`critique_status.py`](../../../backend/app/services/critique_status.py)의 단조 증가 `run_id`·`threading.Event`·`ContextVar`로 실행 세대를 격리하고, [`base_model.py`](../../../backend/app/services/base_model.py)의 `acquire_gpu_excluding_peer`로 28GB↔12GB 모델 상호 배타적 언로드를 강제한다. `acquire_gpu_excluding_peer`는 기본 `timeout_seconds=None` 하에 50ms 슬라이스 취소 체크, `GPU_LOCK` 외부 `_state_cond.acquire(timeout=...)` 대기 및 `_peer_waiters` 양보를 사용하여 15~30s `_load_model_locked()` 또는 >15s 정상 동시 실행이 허위 타임아웃이나 취소 차단을 유발하지 않도록 한다.
 - **출처**: [`03_ai_critique/verification.md #DEFECT-05`](../03_ai_critique/verification.md#defect-05) · [`#DEFECT-13`](../03_ai_critique/verification.md#defect-13)
+
+### [GOTCHA-14] 중첩 `except` 프레임의 대형 모델 피닝 및 `finally` 헬퍼 `del` 값 전달 무효화
+- **트리거**: 대형 VLM 로드/추론 실패 시 `except Exception as err:` 블록 내부에서 폴백 모델(float32 재시도·Gemma 4)을 호출하면 `err.__traceback__`/`__context__`가 실패한 28GB~56GB 모델과 MPS 텐서를 강참조로 피닝하고, `finally`에서 별도 헬퍼 함수로 텐서를 넘겨 `del arg`해도 호출자 프레임 로컬 참조가 해제되지 않아 OOM/Jetsam을 유발함.
+- **불변식 규칙**: 폴백 모델 실행은 반드시 `except` 블록 탈출 후(`traceback.clear_frames` + `gc.collect()` + `clear_mps_cache(synchronize=True)` 선행) 수행하고, `finally` 내 GPU 텐서 해제는 호출자 프레임 로컬 변수를 직접 `None`으로 비운 뒤 캐시 정리·언로드를 실행한다.
+- **출처**: [`03_ai_critique/verification.md #DEFECT-18`](../03_ai_critique/verification.md#defect-18)
