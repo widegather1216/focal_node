@@ -501,8 +501,10 @@ test('TC-CRT-19.4: GlobalCritiqueToast, pollAndRecoverCritique, and usePhotoDeta
   });
 
   t.after(async () => {
+    await queryClient.cancelQueries();
     await React.act(async () => {
       root.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 25));
     });
     queryClient.clear();
     helpers.clearAllPhotoJobCleanupTimers(helpers.activeCritiqueCleanupTimers);
@@ -924,8 +926,10 @@ test('TC-CRT-49.2: DEFECT-20 executeCritiqueRequest and usePhotoDetail block sta
   });
 
   t.after(async () => {
+    await queryClient.cancelQueries();
     await React.act(async () => {
       root.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 25));
     });
     queryClient.clear();
     helpers.clearAllPhotoJobCleanupTimers(helpers.activeCritiqueCleanupTimers);
@@ -1090,6 +1094,7 @@ test('TC-CRT-49.2: DEFECT-20 executeCritiqueRequest and usePhotoDetail block sta
 
   await React.act(async () => {
     await latestDetail.handleRequestCritique();
+    await new Promise((resolve) => setTimeout(resolve, 25));
   });
   assert.equal(latestDetail.critique, '새로운 AI 비평 본문입니다.');
   assert.equal(latestDetail.critiqueError, null);
