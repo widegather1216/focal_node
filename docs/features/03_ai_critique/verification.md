@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-18~20 해결 · DEFECT-21~22 2건 오픈)`
-- **인수 조건 통과율**: `49 / 51 (96%)`
-- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-18~21 해결 · DEFECT-22 1건 오픈)`
+- **인수 조건 통과율**: `50 / 51 (98%)`
+- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -126,7 +126,7 @@
 | `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500) |
 | `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2001-L2313) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L652-L717) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1056-L1196) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L198-L341) |
 | `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `PASS (Fixed in DEFECT-20)` | [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs#L721-L1096) |
-| `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `FAIL (DEFECT-21)` | Deep Bug Hunt SQLite/TestClient 실증 |
+| `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `PASS (Fixed in DEFECT-21)` | [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L720-L819) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L397-L541) |
 | `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `FAIL (DEFECT-22)` | Deep Bug Hunt `tqdm` 실증 |
 
 ---
@@ -160,11 +160,11 @@
   - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`149 passed`), `npx tsc --noEmit && npm run build` (`PASS`, `usePhotoDetail.ts` 294줄 · `any` `0건`)
 
 ### [DEFECT-21] SQLite 비유한(`Inf`) 점수 레코드의 API HTTP 500·적응형 백필 롤백 및 `_backfill_critique_scores` 기존 하위 점수 `NULL` 덮어쓰기
-- **심각도**: 🟠 P1 High (`Crash / Migration Rollback & Data Loss`)
-- **발생 위치**: [`chat.py :: _to_critique_item_response`](../../../backend/app/api/chat.py#L47-L71), [`models.py :: AIAnalysis.to_dict`](../../../backend/app/models.py#L159-L174), [`database.py :: _apply_critique_score_backfill_row / _apply_adaptive_backfill_row`](../../../backend/app/database.py#L116-L195)
-- **원인 및 실증**: DB에 비유한 float 1건 존재 시 Pydantic `allow_inf_nan=False`로 `GET /api/chat/critiques` 전체·`GET /api/photos/{id}`가 HTTP 500 크래시하고 `_backfill_adaptive_overall_scores` 단일 트랜잭션이 정상 행까지 통째로 롤백됨(`p_good` `85.0` 미반영 `70.0` 유지); `_apply_critique_score_backfill_row`는 `COALESCE` 누락으로 기존 `(85.0, 75.0, 70.0)`을 `(80.0, None, None, None)`으로 덮어씀.
-- **최소 수정 방향**: `_to_critique_item_response`·`AIAnalysis.to_dict`에 유한성 정제 적용, `_apply_adaptive_backfill_row` 행별 `math.isfinite` 가드, `_apply_critique_score_backfill_row` `COALESCE` 적용.
-- **현재 상태**: 🟡 OPEN
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`database.py :: sanitize_finite_float / _apply_critique_score_backfill_row / _apply_adaptive_backfill_row`](../../../backend/app/database.py#L117-L207), [`models.py :: Image.to_list_response_dict / Image.to_detail_dict / AIAnalysis.to_dict`](../../../backend/app/models.py#L41-L175), [`chat.py :: _to_critique_item_response`](../../../backend/app/api/chat.py#L47-L72)
+  - **원인 및 조치**: 공유 유한성 정제 헬퍼 `sanitize_finite_float`를 `database.py`에 추가(`bool`/비유한/오버플로우/비숫자 타입 `None` 변환)하고 `_to_critique_item_response`·`AIAnalysis.to_dict`·`Image.to_list_response_dict`/`to_detail_dict`의 점수 및 `f_number` 등 광학 float 직렬화에 적용함. `_apply_adaptive_backfill_row`에는 행별 유한성 가드를 적용해 손상된 `iaa`/`iqa`/`ista` 행을 안전 스킵하고 비유한 EXIF 광학값은 표준 모드(`None`)로 폴백해 트랜잭션 롤백을 차단했으며, `_apply_critique_score_backfill_row` `UPDATE`문에는 `COALESCE`를 적용해 기존 비-NULL 하위 점수를 보존함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_score_normalization.py backend/tests/test_ensemble_math.py -q` (`43 passed`) · 도메인 8개 스위트 (`112 passed`) · `test_backend_hardening.py` (`52 passed`)
 
 ### [DEFECT-22] `_TqdmTelemetryProxy.update` 파라미터명(`increment`)이 표준 `tqdm.tqdm.update(n=1)` 시그니처와 충돌
 - **심각도**: 🟠 P1 High (`Dependency Collision`)

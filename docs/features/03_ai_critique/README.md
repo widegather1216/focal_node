@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `49/51 (96%)` | **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `50/51 (98%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,10 +48,10 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-20 (P1) 해결 완료 (TC-CRT-49 PASS)` — [`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts#L233-L390)(`parseCritiqueUtcTimestampMs`·`isStaleCompletedCritique`·`evaluateRecoveryPollStatus`·`pollAndRecoverCritiqueWith`·`recoverInterruptedCritique`), [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L285-L399)(`executeCritiqueRequest`·`createRecoveryDeps`), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L204-L225)(`baselineUpdatedAt` 전달, 294줄 · `any` 0건), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L281-L291)(`pollAndRecoverCritique` 옵션 전달)에서 재분석 실패·서버 재시작 시 구 DB 폴백 거짓 성공을 차단하고 `onRecoveryFailed()`가 정상 호출되도록 교정함(최초 생성·시계 오차 내 신규 완료 복구 보존).
+- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-21 (P1) 해결 완료 (TC-CRT-50 PASS)` — [`database.py`](../../../backend/app/database.py#L117-L207)(`sanitize_finite_float`·`_apply_critique_score_backfill_row` `COALESCE` 보존·`_apply_adaptive_backfill_row` 행별 유한성 가드), [`models.py`](../../../backend/app/models.py#L41-L175)(`AIAnalysis.to_dict`·`Image.to_list_response_dict`·`Image.to_detail_dict` 비유한 점수/`f_number` `None` 정제), [`chat.py`](../../../backend/app/api/chat.py#L47-L72)(`_to_critique_item_response` 비유한 점수·`f_number` 정제)를 수정하여 SQLite 비유한 float 레코드 존재 시 `/api/chat/critiques`·`/api/photos/{id}` HTTP 500 크래시 및 적응형 백필 전체 롤백을 차단하고 기존 비-NULL 하위 점수를 보존함.
 - **검증 완료된 테스트 실행 명령어**:
-  - `node --test tests/frontend/*.test.mjs` (`149 passed`, `TC-CRT-49.1~49.2` 포함) · `npx tsc --noEmit && npm run build` (`PASS`)
-  - (이전 백엔드 스위트 기준) `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_repository_and_api.py backend/tests/test_api_folders.py backend/tests/test_critique_service_save.py backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_concurrency_hardening.py backend/tests/test_backend_hardening.py -q` (`193 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_score_normalization.py backend/tests/test_ensemble_math.py -q` (`43 passed`, `DEFECT-21` 신규 3건 포함)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_service_save.py backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_adaptive_scoring.py backend/tests/test_api_photos.py -q` (`112 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-21~22` 2건(`P1` 2건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 다음 `DEFECT-21`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-21 티켓 해결해줘"`
+  - `DEFECT-22` 1건(`P1`)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 다음 `DEFECT-22`를 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-22 티켓 해결해줘"`
