@@ -26,6 +26,7 @@ from services.base_model import (
     BaseKeepAliveModel,
     GPU_LOCK,
     acquire_gpu_excluding_peer,
+    clear_active_exception_frames,
     clear_mps_cache,
 )
 from services.critique_status import DEFAULT_TOTAL_STEPS, invoke_with_optional_kwargs
@@ -645,8 +646,13 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             self._report_vr_overall_done(photo_id, effective_run_id, scores, result["overall"], failed_keys=failed_keys)
             return result
         finally:
-            if should_release_pixels:
-                self._release_pixel_values(pixel_values)
+            had_owned_pixels = should_release_pixels and pixel_values is not None
+            pixel_values = None
+            pil_img = None
+            vit_embeds = None
+            clear_active_exception_frames()
+            if had_owned_pixels:
+                self._release_pixel_values(True)
             if not held_by_outer:
                 self._release_model_for_request(photo_id, run_id=effective_run_id)
 
@@ -878,8 +884,13 @@ class UniPerceptAdapter(BaseKeepAliveModel):
                 optional_kwargs={"photo_id": photo_id, "run_id": effective_run_id, "vit_embeds": vit_embeds},
             )
         finally:
-            if should_release_pixels:
-                self._release_pixel_values(pixel_values)
+            had_owned_pixels = should_release_pixels and pixel_values is not None
+            pixel_values = None
+            pil_img = None
+            vit_embeds = None
+            clear_active_exception_frames()
+            if had_owned_pixels:
+                self._release_pixel_values(True)
             if not held_by_outer:
                 self._release_model_for_request(photo_id, run_id=effective_run_id)
 
@@ -937,11 +948,16 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         photo_id: Optional[str],
         run_id: Optional[int],
     ) -> None:
-        if vit_embeds is not None:
-            del vit_embeds
+        has_vit_embeds = vit_embeds is not None and vit_embeds is not False
+        has_pixel_values = pixel_values is not None and pixel_values is not False
+        vit_embeds = None
+        pixel_values = None
+        if has_vit_embeds:
+            gc.collect()
             with GPU_LOCK:
                 clear_mps_cache(synchronize=False)
-        self._release_pixel_values(pixel_values)
+        if has_pixel_values:
+            self._release_pixel_values(True)
         if acquired_model:
             self._release_model_for_request(photo_id, run_id=run_id)
         self.unload_model()
@@ -954,7 +970,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         from services.critique_status import critique_status_manager
 
         effective_run_id = critique_status_manager.resolve_run_id(photo_id, run_id) if photo_id else run_id
-        pixel_values, vit_embeds, acquired_model = None, None, False
+        pixel_values, vit_embeds, pil_img, acquired_model = None, None, None, False
         prev_ensemble_acquired = bool(getattr(self._thread_state, "ensemble_acquired", False))
         try:
             if photo_id:
@@ -971,7 +987,15 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             )
         finally:
             self._thread_state.ensemble_acquired = prev_ensemble_acquired
-            self._cleanup_ensemble_resources(vit_embeds, pixel_values, acquired_model, photo_id, effective_run_id)
+            had_vit_embeds = vit_embeds is not None
+            had_pixel_values = pixel_values is not None
+            vit_embeds = None
+            pixel_values = None
+            pil_img = None
+            clear_active_exception_frames()
+            self._cleanup_ensemble_resources(
+                had_vit_embeds, had_pixel_values, acquired_model, photo_id, effective_run_id
+            )
 
 
 _unipercept_adapter_instance = None

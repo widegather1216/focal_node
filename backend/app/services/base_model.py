@@ -1,8 +1,10 @@
 from contextlib import contextmanager
 import gc
+import sys
 import time
 import logging
 import threading
+import traceback
 from typing import Any, Callable, Optional
 
 logger = logging.getLogger("focal_node.base_model")
@@ -88,6 +90,30 @@ def clear_mlx_cache() -> bool:
     except Exception as mlx_err:
         logger.debug("mx.clear_cache failed or mlx unavailable: %s", mlx_err)
     return False
+
+
+def clear_exception_frames(err: Optional[BaseException]) -> None:
+    """Clears traceback frame locals along an exception chain to release pinned tensors/models."""
+    seen: set[int] = set()
+    stack: list[BaseException] = [err] if err is not None else []
+    while stack:
+        current = stack.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if current.__traceback__ is not None:
+            traceback.clear_frames(current.__traceback__)
+        if current.__cause__ is not None:
+            stack.append(current.__cause__)
+        if current.__context__ is not None:
+            stack.append(current.__context__)
+
+
+def clear_active_exception_frames() -> None:
+    """Clears traceback frame locals of the active exception inside a finally block."""
+    active_exc = sys.exc_info()[1]
+    if active_exc is not None:
+        clear_exception_frames(active_exc)
 
 
 class BaseKeepAliveModel:

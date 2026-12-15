@@ -10,7 +10,7 @@ import schemas
 from database import SessionLocal
 from services.ai_factory import get_gemma_adapter
 from services.ai_parser import format_score_info_text
-from services.base_model import GPU_LOCK, clear_mlx_cache, clear_mps_cache
+from services.base_model import GPU_LOCK, clear_exception_frames, clear_mlx_cache, clear_mps_cache
 from services.critique_status import DEFAULT_TOTAL_STEPS
 from services.critique_db_helpers import (
     PhotoNotFoundError,
@@ -235,6 +235,13 @@ async def _run_gemma_perceptual_stage(
         raise
 
 
+def _release_unipercept_failure_memory() -> None:
+    """Runs GC and synchronizes MPS cache under GPU_LOCK before Gemma 4 fallback."""
+    gc.collect()
+    with GPU_LOCK:
+        clear_mps_cache(synchronize=True)
+
+
 async def _execute_unipercept_critique_pipeline(
     file_path: str,
     meta_data: dict,
@@ -244,12 +251,22 @@ async def _execute_unipercept_critique_pipeline(
 ) -> tuple[str, Optional[dict], Optional[str]]:
     from services.critique_status import CritiqueCancelledException
 
+    ensemble_output: Optional[dict[str, Any]] = None
+    uni_err_msg: Optional[str] = None
     try:
         ensemble_output = await _run_unipercept_stage(file_path, meta_data, photo_id, run_id=run_id)
     except CritiqueCancelledException:
         raise
     except Exception as uni_err:
-        print(f"[ChatService] ⚠️ UniPercept ensemble failed ({uni_err}). Falling back to Gemma 4 direct critique...", flush=True)
+        uni_err_msg = str(uni_err)
+        clear_exception_frames(uni_err)
+
+    if uni_err_msg is not None:
+        print(
+            f"[ChatService] ⚠️ UniPercept ensemble failed ({uni_err_msg}). Falling back to Gemma 4 direct critique...",
+            flush=True,
+        )
+        await asyncio.to_thread(_release_unipercept_failure_memory)
         if engine_outcome is not None:
             engine_outcome["engine_used"] = "gemma4"
         return await _execute_gemma_critique_pipeline(file_path, meta_data, photo_id, run_id=run_id)
