@@ -178,7 +178,7 @@ export interface CritiqueItem {
 
 ---
 
-## 🟡 7. [To-Be] 크리틱 로딩 UI 텔레메트리 고도화 & 스튜디오 디자인 폴리싱 (ADR-08, `REFACTOR-15~17` 통합)
+## 🟢 7. [As-Is 기구현] 크리틱 로딩 UI 텔레메트리 고도화 & 스튜디오 디자인 폴리싱 (ADR-08, `REFACTOR-15~17` 통합)
 
 ### 7.1. 백엔드 스키마·상태 관리·파이프라인 계약 (`schemas.py`, `critique_status.py`, `chat_service.py`, `mlx_adapters.py`, `src/types/critique.ts`)
 * **`CritiqueSubPhase` `"polishing"` 추가**: Gemma 2차 문서 정돈 패스(`85%–96%`, `chat_service.py` `85%` 및 `mlx_adapters.py` `_run_document_structuring_stream`)가 `"generating"` 대신 `sub_phase="polishing"`을 송출해 Step 3 UI 문구 역행(`REFACTOR-15`)을 원천 차단합니다.
@@ -187,7 +187,7 @@ export interface CritiqueItem {
   - `model_cache_hit: Optional[bool] = None` (TS `boolean | null`): Gemma 4 60초 Keep-alive 캐시 적중 시 `True`, 콜드 로드 시 `False`를 송출하며 `cancelled`/`error`/신규 런 시 초기화합니다.
 * **`_resolve_active_section` 방어 강화 (`REFACTOR-15`)**: `status in TERMINAL_STATUSES | {"idle"}`, `step != 3`, 또는 원본 `extra.get("sub_phase") is not None and sub_phase != "generating"` 시 무조건 `None`을 반환합니다.
 
-### 7.2. 프론트엔드 타임라인 뷰모델 & SRP 분리 (`src/utils/critiqueTimelineHelpers.ts` [신규], `src/utils/critiqueStatusHelpers.ts` [수정])
+### 7.2. 프론트엔드 타임라인 뷰모델 & SRP 분리 (`src/utils/critiqueTimelineHelpers.ts`, `src/utils/critiqueStatusHelpers.ts`)
 * **SRP 분리 & 데드 코드 제거 (`REFACTOR-16`)**: `critiqueStatusHelpers.ts`(849줄)에서 타임라인 로직을 전용 `src/utils/critiqueTimelineHelpers.ts`로 분리하고 `src/` 호출부 0건인 `formatCritiquePhaseMetric`·`formatCritiqueTelemetryLine`(및 내부 `formatGeneratingMetric`/`formatPrefillMetric`)을 제거하며, 모든 함수를 ~30줄 이내로 유지합니다.
 * **ETA 산출 (`formatCritiqueEtaLabel`)**: `sub_phase === 'generating'` & `generated_tokens >= 10` & `expected_tokens > 0` & `tokens_per_sec > 0` 조건에서만 잔여 초 `Math.round((expected - generated) / tps)`를 계산해 `~{N}초 남음`(`>=60s` 시 `~{M}분 {S}초 남음`)을 반환하고, `generated_tokens >= expected_tokens` 시 `"마무리 중"`, 블로킹 대기(`loading_model`/`vision_encode`/`prefill`/`polishing`/`saving`) 및 비유한·누락 입력 시 `null`을 반환합니다.
 * **토큰 분량 · 점수 칩 위계 · 적재 비율 · 소요시간**:
@@ -203,3 +203,9 @@ export interface CritiqueItem {
 
 ### 7.4. Out-of-Scope & 폴백 불변식
 * `GlobalCritiqueToast`(`260px`) 현행 유지, `PhotoCritiqueView` 헤더 단일 `중단` 버튼 유지, DB 스키마·`400ms` Polling·취소 세대 토큰 무변경, 미완성 원문 타이핑 노출 금지 및 신규 필드 누락/비유한 입력 시 `NaN`/`undefined` 0건 폴백을 보장합니다.
+
+---
+
+## 🟡 8. [To-Be] 향후 변경사항
+
+현재 예정된 추가 변경사항 없음.

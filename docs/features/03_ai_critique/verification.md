@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `📐 Planning (ADR-08 기획 완료 · Step 1 개발 및 REFACTOR-15~17 통합 착수 대기)`
-- **인수 조건 통과율**: `41 / 46 (89%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
+- **검증 상태**: `🧐 Auditing (ADR-08 Step 1~4 완료 · 클린코드 감사 대기)`
+- **인수 조건 통과율**: `46 / 46 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -64,7 +64,7 @@
   2. 완료 단계는 1줄 압축(Step 1은 `IAA`·`IQA`·`ISTA` 라이브 칩 인라인), 생략 단계는 `생략` 라벨로 구분되며, 활성 단계만 펼쳐져 Step 3 준비(1줄) → 4개 섹션 체크리스트(`한 줄 총평`·`미학 · EXIF 광학 진단`·`구도 · 화질 결함 분석`·`재촬영 · 보정 솔루션`) → 저장 `98%`(4개 모두 `✓` + `결과 저장 중...`)가 잘림 없이 표시되어야 한다.
   3. `PhotoCritiqueView`에는 헤더 `중단` 버튼 1개만 유지되고 `GlobalCritiqueToast`(`260px`)는 현행 레이아웃을 유지하며, `null`/레거시 입력에서도 `NaN`/`undefined` 없이 폴백되어야 한다.
 
-### AC 8. 크리틱 로딩 UI 텔레메트리 고도화 및 스튜디오 디자인 폴리싱 `[To-Be]`
+### AC 8. 크리틱 로딩 UI 텔레메트리 고도화 및 스튜디오 디자인 폴리싱 `[As-Is]`
 * **Given:** `ADR-08` 스펙에 따라 백엔드가 `sub_phase="polishing"`, `step_durations`, `model_cache_hit`, `expected_tokens`, `live_scores.overall`을 송출하고 `CritiqueProgressWidget`이 `DetailPanel`에서 렌더링될 때,
 * **When:** 사용자가 Step 1(적재/인코딩/채점) → Step 2(지각 앵커) → Step 3(준비/체크리스트/정돈 `85%–96%`/저장 `98%`)를 진행하거나 Gemma 단독 폴백으로 전환되면,
 * **Then:**
@@ -118,11 +118,11 @@
 | `TC-CRT-39` | Happy | `CritiqueProgressWidget` 3단계 수직 타임라인 아코디언(Step 1 완료 인라인 점수 칩, Step 2/3 활성 펼침, Step 3 준비 1줄 → 4개 섹션 체크리스트 → 저장 `98%` 4개 모두 `✓`, `평론 완성` 미노출) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1695-L1846) |
 | `TC-CRT-40` | Boundary | `engine="gemma4"` 단독 폴백 시 Step 1·2 `생략` 표시, `PhotoCritiqueView` 단일 `중단` 버튼 및 `GlobalCritiqueToast` 현행 레이아웃 보존 | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1848-L1991) |
 | `TC-CRT-41` | Negative | `status=null`·비유한 `progress`·`active_section`/`skipped_steps` 누락 구응답 및 `step=4` 레거시 입력에 대한 안전 폴백 (`NaN`/`undefined` 0건) | `AC-07` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1993-L2067) |
-| `TC-CRT-42` | Happy | `sub_phase="polishing"` · `step_durations` 단조 계측 · `model_cache_hit` 및 `_resolve_active_section` Step 3/비정상 `sub_phase` 억제 검증 | `AC-08` | `⏳` | `REFACTOR-15`/`17` 통합 |
-| `TC-CRT-43` | Happy | `critiqueTimelineHelpers.ts` SRP 분리, ETA(`~18초 남음`/`마무리 중`) · `generated / ~expected tok` · 중립 3칩 + Leica Red `종합` 칩 · `loadingRatio` · `step_durations` 배지 검증 | `AC-08` | `⏳` | `REFACTOR-16`/`17` 통합 |
-| `TC-CRT-44` | Happy | `CritiqueProgressWidget` 1px 수직 타임라인 레일·통일 아이콘 축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타·Step 3 `polishing` 4섹션 `✓` 전환 렌더링 | `AC-08` | `⏳` | - |
-| `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `⏳` | `REFACTOR-16`/`17` 통합 |
-| `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `⏳` | - |
+| `TC-CRT-42` | Happy | `sub_phase="polishing"` · `step_durations` 단조 계측 · `model_cache_hit` 및 `_resolve_active_section` Step 3/비정상 `sub_phase` 억제 검증 | `AC-08` | `PASS` | [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py) · [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py) |
+| `TC-CRT-43` | Happy | `critiqueTimelineHelpers.ts` SRP 분리, ETA(`~18초 남음`/`마무리 중`) · `generated / ~expected tok` · 중립 3칩 + Leica Red `종합` 칩 · `loadingRatio` · `step_durations` 배지 검증 | `AC-08` | `PASS` | [`critiqueTimelineHelpers.test.mjs`](../../../tests/frontend/critiqueTimelineHelpers.test.mjs) (`REFACTOR-16`/`17` 통합) |
+| `TC-CRT-44` | Happy | `CritiqueProgressWidget` 1px 수직 타임라인 레일·통일 아이콘 축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타·Step 3 `polishing` 4섹션 `✓` 전환 렌더링 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1936-L2083) |
+| `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2085-L2323) (`REFACTOR-16`/`17` 통합) |
+| `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2325-L2397) |
 
 ---
 
@@ -143,7 +143,7 @@
 
 ### [REFACTOR-15] Step 3 상태 정합성 보강 (`_resolve_active_section` Step 3/비정상 `sub_phase` 스코핑 및 Gemma 2차 정돈 UI 문구 역행 교정)
 - **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`critique_status.py :: _resolve_active_section`](../../../backend/app/services/critique_status.py#L125-L130) ([L371-L389](../../../backend/app/services/critique_status.py#L371-L389)), [`critiqueStatusHelpers.ts :: resolveCritiqueStep3Detail`](../../../src/utils/critiqueStatusHelpers.ts#L407-L439) (연동: [`chat_service.py`](../../../backend/app/services/chat_service.py#L306-L316), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L718-L734))
+- **위치**: [`critique_status.py :: _resolve_active_section`](../../../backend/app/services/critique_status.py), [`critiqueTimelineHelpers.ts :: resolveCritiqueStep3Detail`](../../../src/utils/critiqueTimelineHelpers.ts) (연동: [`chat_service.py`](../../../backend/app/services/chat_service.py), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py))
 - **위반 규칙**: `spec.md` Section 6.1 & 6.3 계약 정합성 (Spec Drift / Defensive Validation)
 - **발견된 문제**:
   - `_resolve_active_section`이 `step`, `status == "idle"`, 원본 `extra.get("sub_phase")` 유효성을 검사하지 않아 Step 1·2 또는 미지원 문자열 `sub_phase`(정제 후 `None`)에서도 `active_section`이 `None`으로 억제되지 않음.
@@ -151,9 +151,9 @@
 - **권장 개선안 (Suggested Diff)**:
   ```text
   // critique_status.py: pass step into _resolve_active_section; return None if status in TERMINAL_STATUSES | {"idle"} or step != DEFAULT_TOTAL_STEPS or (extra.get("sub_phase") is not None and sub_phase != "generating").
-  // critiqueStatusHelpers.ts: when activeIdx === null, use statusText: critiqueStatus?.message?.trim() || '비평 작성 준비 중'.
+  // critiqueTimelineHelpers.ts: when activeIdx === null, use statusText: critiqueStatus?.message?.trim() || '비평 작성 준비 중'.
   ```
-- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)
+- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~3 완료 — `sub_phase="polishing"` 연동 및 FE `resolveCritiqueStep3Detail` 폴백 교정 완료)
 
 ### [REFACTOR-16] 프론트엔드 타임라인 모듈 SRP 분리·데드 텔레메트리 export 정리 및 `CritiqueProgressWidget` `AnimatePresence` 직접 자식 `key`/exit 여백 교정
 - **심각도**: 🟡 Should Fix (권장 조치)
@@ -167,7 +167,7 @@
   // Extract timeline helpers (L186-614) to src/utils/critiqueTimelineHelpers.ts & prune 0-caller legacy formatters/tests.
   // Move key={`step-${stepView.step}-expanded`} onto <TimelineStepExpanded>, animate/pad 6px top offset inside clipped container, add type="button" & role="progressbar".
   ```
-- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)
+- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~4 완료 — `critiqueTimelineHelpers.ts` SRP 분리, 데드 포매터 제거, `<TimelineStepExpanded key={...} />` 직접 자식 `key`·exit 여백 점프 제거·`type="button"`·`role="progressbar"` 적용 및 `TC-CRT-45` 실마운트 검증 완료)
 
 ### [REFACTOR-17] ADR-07 백엔드·프론트엔드 테스트 격리(`critique_status_manager` 정리) 및 경계·오류 분기 커버리지 보강
 - **심각도**: 🟡 Should Fix (권장 조치)
@@ -181,4 +181,4 @@
   // Add autouse/finally critique_status_manager cleanup + total_steps<=0 / Step 1-2 active_section suppression / error & cancel end-to-end tests in BE.
   // Add null/invalid active_section, Step 2 prefill fallback, Pass 2 polishing, and mounted step transition + cancel click assertions in FE.
   ```
-- **현재 상태**: 🟡 OPEN (`ADR-08` Step 1~4 통합 해결 예정)
+- **현재 상태**: 🟢 RESOLVED (`ADR-08` Step 1~4 완료 — `autouse`/`finally` 격리, 경계/오류 분기 보강 및 `TC-CRT-42~46` 실마운트·단일 `중단` 클릭 검증 완료)
