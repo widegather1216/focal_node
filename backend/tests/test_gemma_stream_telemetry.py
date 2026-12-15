@@ -17,6 +17,28 @@ from services.critique_telemetry import EMA_ALPHA, EMA_KEY_GEMMA_OUTPUT, GEMMA_D
 from services.mlx_adapters import GemmaAdapter
 
 
+@pytest.fixture(autouse=True)
+def cleanup_global_critique_status():
+    """Ensures zero residual state leaks in global critique_status_manager between tests."""
+    yield
+    with critique_status_manager._lock:
+        photo_ids = (
+            set(critique_status_manager._statuses.keys())
+            | set(critique_status_manager._cancelled_ids)
+            | set(critique_status_manager._active_run_ids.keys())
+        )
+    for photo_id in photo_ids:
+        critique_status_manager.clear(photo_id)
+    with critique_status_manager._lock:
+        critique_status_manager._statuses.clear()
+        critique_status_manager._cancelled_ids.clear()
+        critique_status_manager._active_run_ids.clear()
+        critique_status_manager._run_cancel_events.clear()
+        critique_status_manager._run_started_at.clear()
+        critique_status_manager._run_step_tracking.clear()
+        critique_status_manager._explicit_elapsed_photos.clear()
+
+
 def _build_mock_processor():
     mock_tokenizer = MagicMock()
     mock_tokenizer.apply_chat_template.return_value = "<formatted_prompt>"
@@ -732,7 +754,9 @@ async def test_tc_crt_38_chat_service_3_step_and_skipped_steps_contracts(db_sess
         gemma_entry = next(e for e in direct_updates if e["progress"] == 50 and e.get("sub_phase") is None)
         assert gemma_entry["skipped_steps"] == [1, 2]
         assert gemma_entry["live_scores"] is None
-        structuring_entry = next(e for e in direct_updates if e["progress"] == 85 and e.get("sub_phase") is None)
+        structuring_entry = next(
+            e for e in direct_updates if e["progress"] == 85 and e.get("sub_phase") == "polishing"
+        )
         assert "skipped_steps" not in structuring_entry
         assert direct_updates[-2]["sub_phase"] == "saving"
         assert (direct_updates[-2]["step"], direct_updates[-2]["total_steps"]) == (3, 3)
@@ -793,5 +817,321 @@ async def test_tc_crt_38_chat_service_3_step_and_skipped_steps_contracts(db_sess
         assert final_ensemble["skipped_steps"] is None
         assert final_ensemble["active_section"] is None
         critique_status_manager.clear(photo_ensemble)
+    finally:
+        adapter.unload_model()
+
+
+def test_tc_crt_42_gemma_polishing_and_model_cache_hit_emission(monkeypatch):
+    """TC-CRT-42: mlx_adapters emits model_cache_hit (cold/warm) and sub_phase='polishing' on Pass 2."""
+    from services.critique_telemetry import TelemetryThrottler as OrigThrottler
+
+    adapter = GemmaAdapter()
+
+    def fake_load():
+        adapter.model = MagicMock(name="GemmaTc42Model")
+        adapter.processor = _build_mock_processor()
+
+    monkeypatch.setattr(adapter, "_load_model_locked", fake_load)
+
+    try:
+        # 1. Cold load -> loading_model(False) & prefill(False)
+        photo_cold = "tc_crt_42_cold"
+        run_cold = critique_status_manager.start_run(photo_cold)
+        cold_updates = _capture_status_updates(monkeypatch, photo_cold)
+        with patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            adapter.generate_perceptual_critique(
+                image_path="/fake/tc42_cold.jpg",
+                perceptual_anchor="Sharp contrast.",
+                photo_id=photo_cold,
+                run_id=run_cold,
+            )
+        assert cold_updates[0]["sub_phase"] == "loading_model"
+        assert cold_updates[0]["model_cache_hit"] is False
+        assert cold_updates[1]["sub_phase"] == "prefill"
+        assert cold_updates[1]["model_cache_hit"] is False
+        assert critique_status_manager.get(photo_cold)["model_cache_hit"] is False
+
+        # Pass 2 structuring preserves cold model_cache_hit=False and emits only sub_phase='polishing'
+        cold_polish_updates = _capture_status_updates(monkeypatch, photo_cold)
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            adapter.format_and_structure_critique(
+                "비평 초안 본문이 충분히 긴 문장으로 작성되었습니다. ## 1. 초안 내용입니다.",
+                photo_id=photo_cold,
+                run_id=run_cold,
+            )
+        assert cold_polish_updates
+        assert all(entry.get("sub_phase") == "polishing" for entry in cold_polish_updates)
+        assert all(entry.get("active_section") is None for entry in cold_polish_updates)
+        assert all(85 <= entry["progress"] <= 96 for entry in cold_polish_updates)
+        assert any((entry.get("generated_tokens") or 0) > 0 for entry in cold_polish_updates)
+        assert critique_status_manager.get(photo_cold)["model_cache_hit"] is False
+
+        # 2. Warm keep-alive hit (perceptual & deep) -> no loading_model, prefill emits model_cache_hit=True
+        for warm_idx, call_fn in enumerate(
+            (
+                lambda pid, rid: adapter.generate_perceptual_critique(
+                    image_path="/fake/tc42_warm.jpg",
+                    perceptual_anchor="Warm contrast.",
+                    photo_id=pid,
+                    run_id=rid,
+                ),
+                lambda pid, rid: adapter.generate_deep_critique(
+                    image_path="/fake/tc42_warm_deep.jpg",
+                    photo_id=pid,
+                    run_id=rid,
+                ),
+            )
+        ):
+            photo_warm = f"tc_crt_42_warm_{warm_idx}"
+            run_warm = critique_status_manager.start_run(photo_warm)
+            warm_updates = _capture_status_updates(monkeypatch, photo_warm)
+            with patch(
+                "services.critique_telemetry.TelemetryThrottler",
+                side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+            ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+                call_fn(photo_warm, run_warm)
+            assert not any(entry.get("sub_phase") == "loading_model" for entry in warm_updates)
+            assert warm_updates[0]["sub_phase"] == "prefill"
+            assert warm_updates[0]["model_cache_hit"] is True
+            assert critique_status_manager.get(photo_warm)["model_cache_hit"] is True
+
+        # Structuring after warm hit preserves model_cache_hit=True and stays in 'polishing'
+        warm_polish_updates = _capture_status_updates(monkeypatch, "tc_crt_42_warm_1")
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            adapter.format_and_structure_critique(
+                "비평 초안 본문이 충분히 긴 문장으로 작성되었습니다. ## 1. 초안 내용입니다.",
+                photo_id="tc_crt_42_warm_1",
+                run_id=critique_status_manager.resolve_run_id("tc_crt_42_warm_1"),
+            )
+        assert warm_polish_updates
+        assert all(entry.get("sub_phase") == "polishing" for entry in warm_polish_updates)
+        assert critique_status_manager.get("tc_crt_42_warm_1")["model_cache_hit"] is True
+    finally:
+        adapter.unload_model()
+
+
+@pytest.mark.asyncio
+async def test_tc_crt_42_chat_service_gemma4_polishing_cache_hit_and_step_durations(
+    db_session, monkeypatch, tmp_path
+):
+    """TC-CRT-42: End-to-end gemma4 emits polishing (85-96%), preserves cold/warm cache hit, and records step 3 duration."""
+    from services import critique_telemetry
+    from services.critique_telemetry import TelemetryThrottler as OrigThrottler
+
+    ema_path = tmp_path / "critique_telemetry_ema.json"
+    monkeypatch.setattr(critique_telemetry.telemetry_ema_store, "_storage_path", str(ema_path))
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    adapter = GemmaAdapter()
+
+    def fake_load():
+        adapter.model = MagicMock(name="GemmaEndToEnd")
+        adapter.processor = _build_mock_processor()
+
+    monkeypatch.setattr(adapter, "_load_model_locked", fake_load)
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: adapter)
+
+    try:
+        # 1. Cold run: Pass 1 generating -> Pass 2 polishing (85%..96%) -> saving -> completed with model_cache_hit=False
+        photo_cold = "tc_crt_42_e2e_cold"
+        _seed_test_image(db_session, tmp_path, photo_cold)
+        cold_updates = _capture_status_updates(monkeypatch, photo_cold)
+
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            cold_result = await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_cold, engine="gemma4")
+            )
+
+        assert cold_result["status"] == "completed"
+        assert any(e.get("sub_phase") == "generating" for e in cold_updates)
+        polishing_entries = [e for e in cold_updates if e.get("sub_phase") == "polishing"]
+        assert len(polishing_entries) >= 2
+        assert polishing_entries[0]["progress"] == 85
+        assert all(85 <= e["progress"] <= 96 for e in polishing_entries)
+        assert all(e.get("active_section") is None for e in polishing_entries)
+        assert cold_updates[-2]["sub_phase"] == "saving"
+        assert cold_updates[-1]["status"] == "completed"
+
+        cold_final = critique_status_manager.get(photo_cold)
+        assert cold_final["skipped_steps"] == [1, 2]
+        assert cold_final["model_cache_hit"] is False
+        assert cold_final["step_durations"] is not None
+        assert "3" in cold_final["step_durations"]
+        assert "1" not in cold_final["step_durations"] and "2" not in cold_final["step_durations"]
+
+        # 2. Warm run (adapter still loaded): ends with model_cache_hit=True and step_durations={"3": ...}
+        photo_warm = "tc_crt_42_e2e_warm"
+        _seed_test_image(db_session, tmp_path, photo_warm)
+        warm_updates = _capture_status_updates(monkeypatch, photo_warm)
+
+        with patch(
+            "services.critique_telemetry.TelemetryThrottler",
+            side_effect=lambda interval_sec=0.0, **kw: OrigThrottler(0.0, **kw),
+        ), patch("mlx_vlm.stream_generate", side_effect=_build_two_pass_stream):
+            warm_result = await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_warm, engine="gemma4")
+            )
+
+        assert warm_result["status"] == "completed"
+        assert not any(e.get("sub_phase") == "loading_model" for e in warm_updates)
+        assert any(e.get("sub_phase") == "polishing" for e in warm_updates)
+        warm_final = critique_status_manager.get(photo_warm)
+        assert warm_final["skipped_steps"] == [1, 2]
+        assert warm_final["model_cache_hit"] is True
+        assert warm_final["step_durations"] is not None
+        assert "3" in warm_final["step_durations"]
+        assert "1" not in warm_final["step_durations"] and "2" not in warm_final["step_durations"]
+    finally:
+        adapter.unload_model()
+
+
+@pytest.mark.asyncio
+async def test_refactor_17_gemma4_standalone_end_to_end_error_and_cancellation(
+    db_session, monkeypatch, tmp_path
+):
+    """REFACTOR-17: Gemma standalone error and cancellation (Pass 1 & Pass 2) reset telemetry and unload model."""
+    from services import critique_telemetry
+
+    ema_path = tmp_path / "critique_telemetry_ema.json"
+    monkeypatch.setattr(critique_telemetry.telemetry_ema_store, "_storage_path", str(ema_path))
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    adapter = GemmaAdapter()
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: adapter)
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: MagicMock())
+
+    # 1. Error path: MLX RuntimeError mid-stream transitions to error, clears telemetry, unloads model
+    photo_err = "refactor_17_gemma_err"
+    _seed_test_image(db_session, tmp_path, photo_err)
+    adapter.model = MagicMock(name="GemmaErrModel")
+    adapter.processor = _build_mock_processor()
+
+    def failing_stream(*args, **kwargs):
+        raise RuntimeError("Gemma MLX OOM")
+
+    try:
+        with patch("mlx_vlm.stream_generate", side_effect=failing_stream):
+            with pytest.raises(RuntimeError, match="Gemma MLX OOM"):
+                await ChatService.generate_photo_critique(
+                    schemas.CritiqueRequest(photo_id=photo_err, engine="gemma4")
+                )
+
+        err_snap = critique_status_manager.get(photo_err)
+        assert err_snap["status"] == "error"
+        assert err_snap["total_steps"] == 3
+        assert err_snap["active_section"] is None
+        assert err_snap["skipped_steps"] is None
+        assert err_snap["step_durations"] is None
+        assert err_snap["model_cache_hit"] is None
+        assert adapter.model is None
+
+        # 2. Cancellation mid-Pass 1 generating
+        photo_cancel_p1 = "refactor_17_gemma_cancel_p1"
+        _seed_test_image(db_session, tmp_path, photo_cancel_p1)
+        adapter.model = MagicMock(name="GemmaCancelP1")
+        adapter.processor = _build_mock_processor()
+
+        def cancel_on_pass1(*args, **kwargs):
+            yield SimpleNamespace(
+                text="> **한 줄 총평**: 시작",
+                is_draft=False,
+                prompt_tokens=80,
+                prompt_tps=300.0,
+                generation_tokens=5,
+                generation_tps=40.0,
+            )
+            critique_status_manager.request_cancel(photo_cancel_p1)
+            yield SimpleNamespace(
+                text="## 1. 계속",
+                is_draft=False,
+                prompt_tokens=80,
+                prompt_tps=300.0,
+                generation_tokens=10,
+                generation_tps=40.0,
+            )
+
+        with patch("mlx_vlm.stream_generate", side_effect=cancel_on_pass1):
+            cancel_res_p1 = await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_cancel_p1, engine="gemma4")
+            )
+
+        assert cancel_res_p1["status"] == "cancelled"
+        assert cancel_res_p1["engine_used"] == "gemma4"
+        cancel_snap_p1 = critique_status_manager.get(photo_cancel_p1)
+        assert cancel_snap_p1["status"] == "cancelled"
+        assert cancel_snap_p1["total_steps"] == 3
+        assert cancel_snap_p1["active_section"] is None
+        assert cancel_snap_p1["skipped_steps"] is None
+        assert cancel_snap_p1["step_durations"] is None
+        assert cancel_snap_p1["model_cache_hit"] is None
+        assert adapter.model is None
+
+        # 3. Cancellation mid-Pass 2 polishing
+        photo_cancel_p2 = "refactor_17_gemma_cancel_p2"
+        _seed_test_image(db_session, tmp_path, photo_cancel_p2)
+        adapter.model = MagicMock(name="GemmaCancelP2")
+        adapter.processor = _build_mock_processor()
+        stream_call_count = [0]
+
+        def cancel_on_pass2(*args, **kwargs):
+            stream_call_count[0] += 1
+            if stream_call_count[0] == 1:
+                return _build_two_pass_stream(*args, **kwargs)
+
+            def pass2_stream():
+                yield SimpleNamespace(
+                    text="> **한 줄 총평**: 정돈 중",
+                    is_draft=False,
+                    prompt_tokens=90,
+                    prompt_tps=320.0,
+                    generation_tokens=8,
+                    generation_tps=42.0,
+                )
+                critique_status_manager.request_cancel(photo_cancel_p2)
+                yield SimpleNamespace(
+                    text="## 1. 정돈 계속",
+                    is_draft=False,
+                    prompt_tokens=90,
+                    prompt_tps=320.0,
+                    generation_tokens=16,
+                    generation_tps=42.0,
+                )
+
+            return pass2_stream()
+
+        with patch("mlx_vlm.stream_generate", side_effect=cancel_on_pass2):
+            cancel_res_p2 = await ChatService.generate_photo_critique(
+                schemas.CritiqueRequest(photo_id=photo_cancel_p2, engine="gemma4")
+            )
+
+        assert cancel_res_p2["status"] == "cancelled"
+        assert cancel_res_p2["engine_used"] == "gemma4"
+        cancel_snap_p2 = critique_status_manager.get(photo_cancel_p2)
+        assert cancel_snap_p2["status"] == "cancelled"
+        assert cancel_snap_p2["total_steps"] == 3
+        assert cancel_snap_p2["active_section"] is None
+        assert cancel_snap_p2["skipped_steps"] is None
+        assert cancel_snap_p2["step_durations"] is None
+        assert cancel_snap_p2["model_cache_hit"] is None
+        assert adapter.model is None
     finally:
         adapter.unload_model()

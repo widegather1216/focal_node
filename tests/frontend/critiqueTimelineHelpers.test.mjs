@@ -39,17 +39,23 @@ registerHooks({
   },
 });
 
+const statusHelpers = await import('../../src/utils/critiqueStatusHelpers.ts');
 const {
   CRITIQUE_TIMELINE_TOTAL_STEPS,
   CRITIQUE_TIMELINE_STEPS,
   CRITIQUE_SECTION_LABELS,
+  extractCritiqueLiveScoreChips,
+  formatCritiqueEtaLabel,
+  formatCritiqueTokenBudget,
+  formatCritiqueStepDuration,
+  resolveCritiqueLoadingRatio,
   normalizeCritiqueTimelineStep,
   normalizeCritiqueSkippedSteps,
   resolveCritiqueActiveSectionIndex,
   resolveCritiqueTimelineStepState,
   resolveCritiqueStep3Detail,
   buildCritiqueTimelineViewModel,
-} = await import('../../src/utils/critiqueStatusHelpers.ts');
+} = await import('../../src/utils/critiqueTimelineHelpers.ts');
 
 test('ADR-07 Step 3.1: timeline constants and normalization helpers sanitize invalid inputs', () => {
   assert.equal(CRITIQUE_TIMELINE_TOTAL_STEPS, 3);
@@ -106,7 +112,11 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
   assert.equal(step1Loading.elapsedLabel, '00:04');
   assert.equal(step1Loading.activeStep, 1);
   assert.equal(step1Loading.steps[0].state, 'active');
-  assert.equal(step1Loading.steps[0].headerMeta, 'UniPercept 14B · 25/100 텐서');
+  assert.equal(step1Loading.steps[0].headerMeta, '25/100 텐서');
+  assert.equal(step1Loading.steps[0].modelLabel, 'UniPercept 14B');
+  assert.equal(step1Loading.steps[0].expandedSubLabel, 'UniPercept 14B');
+  assert.equal(step1Loading.steps[0].loadingRatio, 0.25);
+  assert.equal(step1Loading.steps[0].isWaiting, true);
   assert.equal(step1Loading.steps[0].detailText, '가중치 적재');
   assert.equal(step1Loading.steps[0].showLiveScores, false);
   assert.equal(step1Loading.steps[1].state, 'pending');
@@ -123,7 +133,8 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
     model_name: 'UniPercept 14B',
   });
   assert.equal(step1Encode.steps[0].detailText, '이미지 특징 인코딩');
-  assert.equal(step1Encode.steps[0].headerMeta, 'UniPercept 14B · 비전 인코딩');
+  assert.equal(step1Encode.steps[0].headerMeta, '비전 인코딩');
+  assert.equal(step1Encode.steps[0].isWaiting, true);
 
   const step1Scoring = buildCritiqueTimelineViewModel({
     photo_id: 'p1',
@@ -139,11 +150,12 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
     live_scores: { iaa: 86.4, iqa: 79 },
   });
   assert.equal(step1Scoring.steps[0].detailText, '3-Way 점수 채점');
-  assert.equal(step1Scoring.steps[0].headerMeta, 'UniPercept 14B · 2/3 항목');
+  assert.equal(step1Scoring.steps[0].headerMeta, '2/3 항목');
+  assert.equal(step1Scoring.steps[0].isWaiting, false);
   assert.equal(step1Scoring.steps[0].showLiveScores, true);
   assert.deepEqual(
-    step1Scoring.liveScoreChips.map((chip) => `${chip.label}:${chip.formatted}`),
-    ['IAA:86.4', 'IQA:79']
+    step1Scoring.liveScoreChips.map((chip) => `${chip.label}:${chip.formatted}:${chip.variant}`),
+    ['IAA:86.4:neutral', 'IQA:79:neutral']
   );
 
   const step2Generating = buildCritiqueTimelineViewModel({
@@ -156,16 +168,19 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
     sub_phase: 'generating',
     model_name: 'UniPercept 14B',
     generated_tokens: 96,
+    expected_tokens: 220,
     tokens_per_sec: 18.5,
     elapsed_sec: 12,
-    live_scores: { iaa: 86, iqa: 79, ista: 82 },
+    live_scores: { iaa: 86, iqa: 79, ista: 82, overall: 83.4 },
   });
   assert.equal(step2Generating.steps[0].state, 'done');
   assert.equal(step2Generating.steps[0].collapsedBadge, null);
   assert.equal(step2Generating.steps[0].showLiveScores, true);
   assert.equal(step2Generating.steps[1].state, 'active');
-  assert.equal(step2Generating.steps[1].headerMeta, 'UniPercept 14B · 18.5 tok/s');
-  assert.equal(step2Generating.steps[1].detailText, '영문 지각 앵커 추출 (96 tok)');
+  assert.equal(step2Generating.steps[1].headerMeta, '18.5 tok/s');
+  assert.equal(step2Generating.steps[1].expandedSubLabel, 'UniPercept 14B');
+  assert.equal(step2Generating.steps[1].tokenBudgetLabel, '96 / ~220 tok');
+  assert.equal(step2Generating.steps[1].detailText, '영문 지각 앵커 추출 (96 / ~220 tok)');
   assert.equal(step2Generating.steps[2].state, 'pending');
 
   const step2Prefill = buildCritiqueTimelineViewModel({
@@ -180,6 +195,7 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
     prompt_tokens: 410,
   });
   assert.equal(step2Prefill.steps[1].detailText, '프롬프트 분석 (Prefill 410 tok)');
+  assert.equal(step2Prefill.steps[1].isWaiting, true);
 
   const step2DoneStep3Active = buildCritiqueTimelineViewModel({
     photo_id: 'p1',
@@ -191,6 +207,7 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
     sub_phase: 'generating',
     model_name: 'Gemma 4 12B',
     generated_tokens: 340,
+    expected_tokens: 1400,
     tokens_per_sec: 44.3,
     active_section: 1,
     elapsed_sec: 21,
@@ -200,7 +217,8 @@ test('ADR-07 Step 3.2: Step 1 active sub-phases, live score inline chips, and St
   assert.equal(step2DoneStep3Active.steps[1].state, 'done');
   assert.equal(step2DoneStep3Active.steps[1].collapsedBadge, '완료');
   assert.equal(step2DoneStep3Active.steps[2].state, 'active');
-  assert.equal(step2DoneStep3Active.steps[2].headerMeta, 'Gemma 4 12B · 44.3 tok/s');
+  assert.equal(step2DoneStep3Active.steps[2].headerMeta, '44.3 tok/s');
+  assert.equal(step2DoneStep3Active.steps[2].expandedSubLabel, 'Gemma 4 12B · 340 / ~1,400 tok');
   assert.equal(step2DoneStep3Active.steps[2].detailText, null);
 });
 
@@ -265,6 +283,7 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
   assert.deepEqual(coldLoad, {
     mode: 'preparing',
     statusText: 'Gemma 4 12B 메모리 적재 중',
+    cacheHint: null,
     sections: [],
   });
 
@@ -278,10 +297,12 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
     sub_phase: 'prefill',
     prompt_tokens: 768,
     active_section: 1,
+    model_cache_hit: true,
   });
   assert.deepEqual(prefillWithTokens, {
     mode: 'preparing',
     statusText: '프롬프트 분석 중 · Prefill 768 tok',
+    cacheHint: '메모리 캐시 유지',
     sections: [],
   });
 
@@ -295,6 +316,7 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
     sub_phase: 'prefill',
   });
   assert.equal(prefillNoTokens.statusText, '프롬프트 분석 중');
+  assert.equal(prefillNoTokens.cacheHint, null);
 
   const noSectionYet = resolveCritiqueStep3Detail({
     photo_id: 'p3',
@@ -309,6 +331,7 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
   assert.deepEqual(noSectionYet, {
     mode: 'preparing',
     statusText: '비평 작성 준비 중',
+    cacheHint: null,
     sections: [],
   });
 
@@ -325,11 +348,12 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
   });
   assert.equal(checklistSection2.mode, 'checklist');
   assert.equal(checklistSection2.statusText, '구도 · 화질 결함 분석');
+  assert.equal(checklistSection2.cacheHint, null);
   assert.deepEqual(checklistSection2.sections, [
-    { index: 0, label: '한 줄 총평', state: 'done', tokenLabel: null },
-    { index: 1, label: '미학 · EXIF 광학 진단', state: 'done', tokenLabel: null },
-    { index: 2, label: '구도 · 화질 결함 분석', state: 'active', tokenLabel: '(615 tok)' },
-    { index: 3, label: '재촬영 · 보정 솔루션', state: 'pending', tokenLabel: null },
+    { index: 0, label: '한 줄 총평', state: 'done' },
+    { index: 1, label: '미학 · EXIF 광학 진단', state: 'done' },
+    { index: 2, label: '구도 · 화질 결함 분석', state: 'active' },
+    { index: 3, label: '재촬영 · 보정 솔루션', state: 'pending' },
   ]);
 
   // Legacy message fallback when active_section is null/undefined
@@ -361,8 +385,8 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
     );
   }
 
-  // Non-generating sub_phases suppress active section resolution
-  for (const blockedSubPhase of ['loading_model', 'vision_encode', 'scoring', 'prefill', 'saving']) {
+  // Non-generating sub_phases (including polishing & unknown) suppress active section resolution
+  for (const blockedSubPhase of ['loading_model', 'vision_encode', 'scoring', 'prefill', 'polishing', 'saving', 'unknown_phase']) {
     assert.equal(
       resolveCritiqueActiveSectionIndex({
         photo_id: 'p3',
@@ -389,11 +413,12 @@ test('ADR-07 Step 3.4: resolveCritiqueStep3Detail covers preparing, 4-section ch
   });
   assert.equal(savingState.mode, 'saving');
   assert.equal(savingState.statusText, '결과 저장 중...');
+  assert.equal(savingState.cacheHint, null);
   assert.deepEqual(savingState.sections, [
-    { index: 0, label: '한 줄 총평', state: 'done', tokenLabel: null },
-    { index: 1, label: '미학 · EXIF 광학 진단', state: 'done', tokenLabel: null },
-    { index: 2, label: '구도 · 화질 결함 분석', state: 'done', tokenLabel: null },
-    { index: 3, label: '재촬영 · 보정 솔루션', state: 'done', tokenLabel: null },
+    { index: 0, label: '한 줄 총평', state: 'done' },
+    { index: 1, label: '미학 · EXIF 광학 진단', state: 'done' },
+    { index: 2, label: '구도 · 화질 결함 분석', state: 'done' },
+    { index: 3, label: '재촬영 · 보정 솔루션', state: 'done' },
   ]);
 });
 
@@ -444,4 +469,327 @@ test('ADR-07 Step 3.5: null status, non-finite fields, and legacy step 4 safely 
   assert.equal(clampedHighVm.progress, 100);
   assert.equal(clampedHighVm.activeStep, 3);
   assert.equal(clampedHighVm.steps[2].state, 'active');
+});
+
+test('TC-CRT-43 & REFACTOR-16: SRP split removes dead formatters from critiqueStatusHelpers and computes ETA, token budget, chips, loadingRatio, and step_durations', () => {
+  // REFACTOR-16: dead 0-caller formatters & extracted timeline exports removed from critiqueStatusHelpers
+  assert.equal('formatCritiquePhaseMetric' in statusHelpers, false);
+  assert.equal('formatCritiqueTelemetryLine' in statusHelpers, false);
+  assert.equal('buildCritiqueTimelineViewModel' in statusHelpers, false);
+  assert.equal('extractCritiqueLiveScoreChips' in statusHelpers, false);
+  assert.equal(typeof statusHelpers.resolveCritiqueToastViewState, 'function');
+  assert.equal(typeof statusHelpers.formatCritiqueToastTelemetrySummary, 'function');
+
+  // formatCritiqueEtaLabel
+  assert.equal(
+    formatCritiqueEtaLabel({
+      photo_id: 'eta1',
+      step: 3,
+      total_steps: 3,
+      message: '생성 중',
+      progress: 70,
+      status: 'processing',
+      sub_phase: 'generating',
+      generated_tokens: 615,
+      expected_tokens: 1400,
+      tokens_per_sec: 44.3,
+    }),
+    '~18초 남음'
+  );
+  assert.equal(
+    formatCritiqueEtaLabel({
+      photo_id: 'eta2',
+      step: 3,
+      total_steps: 3,
+      message: '생성 중',
+      progress: 58,
+      status: 'processing',
+      sub_phase: 'generating',
+      generated_tokens: 20,
+      expected_tokens: 1400,
+      tokens_per_sec: 17.25,
+    }),
+    '~1분 20초 남음'
+  );
+  assert.equal(
+    formatCritiqueEtaLabel({
+      photo_id: 'eta3',
+      step: 3,
+      total_steps: 3,
+      message: '마무리',
+      progress: 94,
+      status: 'processing',
+      sub_phase: 'generating',
+      generated_tokens: 1420,
+      expected_tokens: 1400,
+      tokens_per_sec: 40,
+    }),
+    '마무리 중'
+  );
+  assert.equal(
+    formatCritiqueEtaLabel({
+      photo_id: 'eta4',
+      step: 3,
+      total_steps: 3,
+      message: '마무리',
+      progress: 94,
+      status: 'processing',
+      sub_phase: 'generating',
+      generated_tokens: 1398,
+      expected_tokens: 1400,
+      tokens_per_sec: 40,
+    }),
+    '마무리 중'
+  );
+  assert.equal(
+    formatCritiqueEtaLabel({
+      photo_id: 'eta5',
+      step: 3,
+      total_steps: 3,
+      message: '초기',
+      progress: 56,
+      status: 'processing',
+      sub_phase: 'generating',
+      generated_tokens: 9,
+      expected_tokens: 1400,
+      tokens_per_sec: 40,
+    }),
+    null
+  );
+  for (const waitingPhase of ['loading_model', 'vision_encode', 'prefill', 'polishing', 'saving']) {
+    assert.equal(
+      formatCritiqueEtaLabel({
+        photo_id: 'eta-wait',
+        step: 3,
+        total_steps: 3,
+        message: '대기',
+        progress: 55,
+        status: 'processing',
+        sub_phase: waitingPhase,
+        generated_tokens: 300,
+        expected_tokens: 1400,
+        tokens_per_sec: 40,
+      }),
+      null
+    );
+  }
+
+  // formatCritiqueTokenBudget
+  assert.equal(formatCritiqueTokenBudget(615, 1400), '615 / ~1,400 tok');
+  assert.equal(formatCritiqueTokenBudget(96, 220), '96 / ~220 tok');
+  assert.equal(formatCritiqueTokenBudget(615, null), '615 tok');
+  assert.equal(formatCritiqueTokenBudget(615, 0), '615 tok');
+  assert.equal(formatCritiqueTokenBudget(0, 1400), null);
+  assert.equal(formatCritiqueTokenBudget(-5, 1400), null);
+
+  // extractCritiqueLiveScoreChips (3 neutral + 1 accent '종합')
+  assert.deepEqual(
+    extractCritiqueLiveScoreChips({
+      photo_id: 'chips',
+      step: 1,
+      total_steps: 3,
+      message: '채점 완료',
+      progress: 28,
+      status: 'processing',
+      live_scores: { iaa: 88, iqa: 82.46, ista: 79, overall: 86.2 },
+    }),
+    [
+      { key: 'iaa', label: 'IAA', score: 88, formatted: '88', variant: 'neutral' },
+      { key: 'iqa', label: 'IQA', score: 82.46, formatted: '82.5', variant: 'neutral' },
+      { key: 'ista', label: 'ISTA', score: 79, formatted: '79', variant: 'neutral' },
+      { key: 'overall', label: '종합', score: 86.2, formatted: '86.2', variant: 'accent' },
+    ]
+  );
+
+  // resolveCritiqueLoadingRatio & formatCritiqueStepDuration
+  assert.equal(
+    resolveCritiqueLoadingRatio({
+      photo_id: 'load',
+      step: 1,
+      total_steps: 3,
+      message: '적재',
+      progress: 10,
+      status: 'processing',
+      sub_phase: 'loading_model',
+      loaded_items: 45,
+      total_items: 100,
+    }),
+    0.45
+  );
+  assert.equal(
+    resolveCritiqueLoadingRatio({
+      photo_id: 'load-clamp',
+      step: 1,
+      total_steps: 3,
+      message: '적재',
+      progress: 15,
+      status: 'processing',
+      sub_phase: 'loading_model',
+      loaded_items: 150,
+      total_items: 100,
+    }),
+    1
+  );
+  assert.equal(
+    resolveCritiqueLoadingRatio({
+      photo_id: 'load-other',
+      step: 1,
+      total_steps: 3,
+      message: '채점',
+      progress: 20,
+      status: 'processing',
+      sub_phase: 'scoring',
+      loaded_items: 2,
+      total_items: 3,
+    }),
+    null
+  );
+  assert.equal(formatCritiqueStepDuration(0), '0.0s');
+  assert.equal(formatCritiqueStepDuration(11.24), '11.2s');
+  assert.equal(formatCritiqueStepDuration(59.96), '1m 00s');
+  assert.equal(formatCritiqueStepDuration(65.2), '1m 05s');
+});
+
+test('TC-CRT-43, REFACTOR-15 & REFACTOR-17: Step 3 4 modes, polishing, cache hit, duration badges, and negative boundary guards', () => {
+  // REFACTOR-17: resolveCritiqueActiveSectionIndex(null) & invalid active_section do NOT fall back to message keywords
+  assert.equal(resolveCritiqueActiveSectionIndex(null), null);
+  for (const invalidSection of [-1, 4, 1.5, Number.NaN, '1']) {
+    assert.equal(
+      resolveCritiqueActiveSectionIndex({
+        photo_id: 'bad-sec',
+        step: 3,
+        total_steps: 3,
+        message: '[2/3] 구도 및 화질 결함 분석 작성 중',
+        progress: 70,
+        status: 'processing',
+        sub_phase: 'generating',
+        active_section: invalidSection,
+      }),
+      null
+    );
+  }
+
+  // REFACTOR-15: polishing mode (85-96%) & activeIdx===null message fallback
+  const polishingDetail = resolveCritiqueStep3Detail({
+    photo_id: 'polish',
+    step: 3,
+    total_steps: 3,
+    message: '리포트 문서 양식 다듬는 중...',
+    progress: 88,
+    status: 'processing',
+    sub_phase: 'polishing',
+    active_section: 2,
+    model_cache_hit: true,
+  });
+  assert.equal(polishingDetail.mode, 'polishing');
+  assert.equal(polishingDetail.statusText, '문서 양식 정돈 중...');
+  assert.equal(polishingDetail.cacheHint, null);
+  assert.deepEqual(
+    polishingDetail.sections.map((s) => s.state),
+    ['done', 'done', 'done', 'done']
+  );
+
+  const legacyPolishingMsgFallback = resolveCritiqueStep3Detail({
+    photo_id: 'polish-msg',
+    step: 3,
+    total_steps: 3,
+    message: '리포트 문서 양식 다듬는 중...',
+    progress: 85,
+    status: 'processing',
+    active_section: null,
+    model_cache_hit: true,
+  });
+  assert.equal(legacyPolishingMsgFallback.mode, 'preparing');
+  assert.equal(legacyPolishingMsgFallback.statusText, '리포트 문서 양식 다듬는 중...');
+  assert.equal(legacyPolishingMsgFallback.cacheHint, '메모리 캐시 유지');
+
+  // REFACTOR-17: Step 2 prefill without prompt_tokens
+  const step2PrefillNoTokens = buildCritiqueTimelineViewModel({
+    photo_id: 's2-prefill-none',
+    step: 2,
+    total_steps: 3,
+    message: 'Prefill',
+    progress: 31,
+    status: 'processing',
+    sub_phase: 'prefill',
+    model_name: 'UniPercept 14B',
+  });
+  assert.equal(step2PrefillNoTokens.steps[1].detailText, '프롬프트 분석 중');
+  assert.equal(step2PrefillNoTokens.steps[1].expandedSubLabel, 'UniPercept 14B');
+
+  // Build view model with step_durations, skipped_steps ignoring stray durations, and polishing token budget
+  const step3PolishVm = buildCritiqueTimelineViewModel({
+    photo_id: 'vm-polish',
+    step: 3,
+    total_steps: 3,
+    message: '리포트 문서 양식 다듬는 중...',
+    progress: 90,
+    status: 'processing',
+    sub_phase: 'polishing',
+    model_name: 'Gemma 4 12B',
+    generated_tokens: 180,
+    expected_tokens: 1400,
+    tokens_per_sec: 46.1,
+    elapsed_sec: 25,
+    skipped_steps: [1],
+    step_durations: { '1': 9.9, '2': 6.8 },
+    live_scores: { iaa: 88, iqa: 82, ista: 79, overall: 86 },
+  });
+  assert.equal(step3PolishVm.etaLabel, null);
+  assert.equal(step3PolishVm.steps[0].state, 'skipped');
+  assert.equal(step3PolishVm.steps[0].collapsedBadge, '생략');
+  assert.equal(step3PolishVm.steps[0].durationLabel, null);
+  assert.equal(step3PolishVm.steps[1].state, 'done');
+  assert.equal(step3PolishVm.steps[1].durationLabel, '6.8s');
+  assert.equal(step3PolishVm.steps[1].collapsedBadge, '6.8s');
+  assert.equal(step3PolishVm.steps[2].expandedSubLabel, 'Gemma 4 12B · 180 tok');
+  assert.equal(step3PolishVm.steps[2].step3Detail?.mode, 'polishing');
+
+  // Step 1 done with chips + durationLabel -> badge displays durationLabel
+  const step1DoneWithDuration = buildCritiqueTimelineViewModel({
+    photo_id: 'vm-s1-done',
+    step: 2,
+    total_steps: 3,
+    message: '앵커 생성',
+    progress: 35,
+    status: 'processing',
+    sub_phase: 'generating',
+    step_durations: { '1': 11.2 },
+    live_scores: { iaa: 88, iqa: 82, ista: 79, overall: 86 },
+  });
+  assert.equal(step1DoneWithDuration.steps[0].durationLabel, '11.2s');
+  assert.equal(step1DoneWithDuration.steps[0].collapsedBadge, '11.2s');
+
+  // TC-CRT-46: non-finite / negative / missing ADR-08 fields never leak NaN/Infinity/undefined
+  const badVm = buildCritiqueTimelineViewModel({
+    photo_id: 'bad-adr08',
+    step: 3,
+    total_steps: 3,
+    message: '생성 중',
+    progress: 65,
+    status: 'processing',
+    sub_phase: 'generating',
+    generated_tokens: Number.NaN,
+    expected_tokens: Number.POSITIVE_INFINITY,
+    tokens_per_sec: -10,
+    loaded_items: Number.NaN,
+    total_items: 0,
+    step_durations: { '1': -2, '2': Number.NaN },
+    live_scores: { iaa: 80, overall: Number.NaN },
+    model_cache_hit: null,
+  });
+  assert.equal(badVm.etaLabel, null);
+  assert.equal(badVm.steps[0].durationLabel, null);
+  assert.equal(badVm.steps[0].collapsedBadge, null);
+  assert.equal(badVm.steps[1].durationLabel, null);
+  assert.equal(badVm.steps[1].collapsedBadge, '완료');
+  assert.equal(badVm.steps[2].tokenBudgetLabel, null);
+  assert.deepEqual(
+    badVm.liveScoreChips.map((c) => c.key),
+    ['iaa']
+  );
+  const badJson = JSON.stringify(badVm);
+  assert.equal(badJson.includes('NaN'), false);
+  assert.equal(badJson.includes('Infinity'), false);
+  assert.equal(badJson.includes('undefined'), false);
 });

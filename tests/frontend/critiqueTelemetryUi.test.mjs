@@ -11,13 +11,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { api, configureApiPortProvider } from '../../src/services/api.ts';
 import { useAppStore } from '../../src/store/useAppStore.ts';
 import {
-  extractCritiqueLiveScoreChips,
   formatCritiqueElapsedTime,
-  formatCritiquePhaseMetric,
-  formatCritiqueTelemetryLine,
   formatCritiqueToastTelemetrySummary,
   resolveCritiqueToastViewState,
 } from '../../src/utils/critiqueStatusHelpers.ts';
+import { extractCritiqueLiveScoreChips } from '../../src/utils/critiqueTimelineHelpers.ts';
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -268,141 +266,13 @@ test('TC-CRT-29.1: useCritiqueStatusPolling uses 400ms default interval, preserv
   assert.equal(domEnv.findByTestId('toast-telemetry-summary'), null);
 });
 
-test('TC-CRT-29.2: telemetry formatters handle all 6 sub_phases, finite-number guards, live_scores chips, and toast priority', () => {
+test('TC-CRT-29.2: telemetry formatters handle finite-number guards, live_scores chips, and toast priority', () => {
   assert.equal(formatCritiqueElapsedTime(0), '00:00');
   assert.equal(formatCritiqueElapsedTime(125.9), '02:05');
   assert.equal(formatCritiqueElapsedTime(-1), null);
   assert.equal(formatCritiqueElapsedTime(Number.NaN), null);
   assert.equal(formatCritiqueElapsedTime(Number.POSITIVE_INFINITY), null);
   assert.equal(formatCritiqueElapsedTime(null), null);
-
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 1,
-      total_steps: 4,
-      message: '적재 중',
-      progress: 8,
-      status: 'processing',
-      sub_phase: 'loading_model',
-      loaded_items: 42,
-      total_items: 120,
-    }),
-    '42/120 텐서',
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 1,
-      total_steps: 4,
-      message: '인코딩',
-      progress: 16,
-      status: 'processing',
-      sub_phase: 'vision_encode',
-    }),
-    '비전 인코딩',
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 1,
-      total_steps: 4,
-      message: '채점 중',
-      progress: 24,
-      status: 'processing',
-      sub_phase: 'scoring',
-      loaded_items: 2,
-      total_items: 3,
-    }),
-    '2/3 항목',
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 2,
-      total_steps: 4,
-      message: '프리필',
-      progress: 32,
-      status: 'processing',
-      sub_phase: 'prefill',
-      prompt_tokens: 512,
-      prompt_tps: 148.24,
-    }),
-    'Prefill 512 tok (148.2 tok/s)',
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 3,
-      total_steps: 4,
-      message: '생성 중',
-      progress: 70,
-      status: 'processing',
-      sub_phase: 'generating',
-      generated_tokens: 340,
-      tokens_per_sec: 42.67,
-    }),
-    '340 tok · 42.7 tok/s',
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 4,
-      total_steps: 4,
-      message: '저장 중',
-      progress: 98,
-      status: 'processing',
-      sub_phase: 'saving',
-    }),
-    '결과 저장',
-  );
-
-  // NaN / negative guards prevent leaking broken strings
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 3,
-      total_steps: 4,
-      message: '오염 값',
-      progress: 60,
-      status: 'processing',
-      sub_phase: 'generating',
-      generated_tokens: Number.NaN,
-      tokens_per_sec: -5,
-    }),
-    null,
-  );
-  assert.equal(
-    formatCritiquePhaseMetric({
-      photo_id: 'p1',
-      step: 1,
-      total_steps: 4,
-      message: '음수 텐서',
-      progress: 5,
-      status: 'processing',
-      sub_phase: 'loading_model',
-      loaded_items: -1,
-      total_items: 0,
-    }),
-    null,
-  );
-
-  assert.equal(
-    formatCritiqueTelemetryLine({
-      photo_id: 'p1',
-      step: 3,
-      total_steps: 4,
-      message: '작성 중',
-      progress: 74,
-      status: 'processing',
-      sub_phase: 'generating',
-      model_name: 'Gemma 4 12B',
-      generated_tokens: 210,
-      tokens_per_sec: 38.5,
-      elapsed_sec: 19,
-    }),
-    'Gemma 4 12B · 210 tok · 38.5 tok/s · 00:19',
-  );
 
   assert.equal(
     formatCritiqueToastTelemetrySummary({
@@ -446,8 +316,9 @@ test('TC-CRT-29.2: telemetry formatters handle all 6 sub_phases, finite-number g
       live_scores: { iaa: 84, iqa: 78.46, ista: Number.NaN, overall: 82 },
     }),
     [
-      { key: 'iaa', label: 'IAA', score: 84, formatted: '84' },
-      { key: 'iqa', label: 'IQA', score: 78.46, formatted: '78.5' },
+      { key: 'iaa', label: 'IAA', score: 84, formatted: '84', variant: 'neutral' },
+      { key: 'iqa', label: 'IQA', score: 78.46, formatted: '78.5', variant: 'neutral' },
+      { key: 'overall', label: '종합', score: 82, formatted: '82', variant: 'accent' },
     ],
   );
 
@@ -500,7 +371,7 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
   assert.equal(loadingHtml.includes('AI 비평 분석 중'), true);
   assert.equal(loadingHtml.includes('data-testid="critique-step-1"'), true);
   assert.equal(loadingHtml.includes('data-step-state="active"'), true);
-  assert.equal(loadingHtml.includes('UniPercept 14B · 25/100 텐서'), true);
+  assert.equal(loadingHtml.includes('25/100 텐서'), true);
   assert.equal(loadingHtml.includes('가중치 적재'), true);
   assert.equal(loadingHtml.includes('00:04'), true);
   assert.equal(loadingHtml.includes('data-testid="critique-live-scores"'), false);
@@ -521,7 +392,6 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       },
     }),
   );
-  assert.equal(prefillHtml.includes('UniPercept 14B'), true);
   assert.equal(prefillHtml.includes('프롬프트 분석 (Prefill 640 tok)'), true);
   assert.equal(prefillHtml.includes('00:11'), true);
 
@@ -544,9 +414,8 @@ test('TC-CRT-29.3: CritiqueProgressWidget SSR renders loading_model, prefill, ge
       },
     }),
   );
-  assert.equal(generatingHtml.includes('Gemma 4 12B · 44.3 tok/s'), true);
+  assert.equal(generatingHtml.includes('44.3 tok/s'), true);
   assert.equal(generatingHtml.includes('00:27'), true);
-  assert.equal(generatingHtml.includes('(520 tok)'), true);
   assert.equal(generatingHtml.includes('data-testid="critique-live-scores"'), true);
   assert.equal(generatingHtml.includes('IAA'), true);
   assert.equal(generatingHtml.includes('86'), true);
@@ -608,9 +477,8 @@ test('TC-CRT-30: legacy payloads, null status, and standalone gemma4 fallback re
       },
     }),
   );
-  assert.equal(gemmaStandaloneHtml.includes('Gemma 4 12B · 46.1 tok/s'), true);
+  assert.equal(gemmaStandaloneHtml.includes('46.1 tok/s'), true);
   assert.equal(gemmaStandaloneHtml.includes('00:07'), true);
-  assert.equal(gemmaStandaloneHtml.includes('(185 tok)'), true);
   assert.equal(gemmaStandaloneHtml.includes('생략'), true);
   assert.equal(gemmaStandaloneHtml.includes('data-testid="critique-live-scores"'), false);
   assert.equal(gemmaStandaloneHtml.includes('NaN'), false);
@@ -1723,7 +1591,7 @@ test('TC-CRT-39: CritiqueProgressWidget renders 3-step vertical timeline accordi
   assert.equal(step2Html.includes('data-testid="critique-step-2" data-step-state="active"'), true);
   assert.equal(step2Html.includes('data-testid="critique-step-3" data-step-state="pending"'), true);
   assert.equal(step2Html.includes('data-testid="critique-live-scores"'), true);
-  assert.equal(step2Html.includes('UniPercept 14B · 18.5 tok/s'), true);
+  assert.equal(step2Html.includes('18.5 tok/s'), true);
   assert.equal(step2Html.includes('영문 지각 앵커 추출 (96 tok)'), true);
   assert.equal(step2Html.includes('data-testid="critique-step-1-detail"'), false);
 
@@ -1763,7 +1631,7 @@ test('TC-CRT-39: CritiqueProgressWidget renders 3-step vertical timeline accordi
       },
     }),
   );
-  assert.equal(step3PrefillHtml.includes('Gemma 4 12B · 120.4 tok/s'), true);
+  assert.equal(step3PrefillHtml.includes('120.4 tok/s'), true);
   assert.equal(step3PrefillHtml.includes('프롬프트 분석 중 · Prefill 768 tok'), true);
   assert.equal(step3PrefillHtml.includes('data-testid="critique-step3-checklist"'), false);
 
@@ -1812,7 +1680,6 @@ test('TC-CRT-39: CritiqueProgressWidget renders 3-step vertical timeline accordi
   assert.equal(step3ChecklistHtml.includes('미학 · EXIF 광학 진단'), true);
   assert.equal(step3ChecklistHtml.includes('구도 · 화질 결함 분석'), true);
   assert.equal(step3ChecklistHtml.includes('재촬영 · 보정 솔루션'), true);
-  assert.equal(step3ChecklistHtml.includes('(615 tok)'), true);
   const checklistStart = step3ChecklistHtml.indexOf('data-testid="critique-step3-checklist"');
   const checklistSlice = step3ChecklistHtml.slice(checklistStart);
   assert.equal(checklistSlice.includes('text-overflow:ellipsis'), false);
@@ -2064,4 +1931,467 @@ test('TC-CRT-41: CritiqueProgressWidget safely falls back for null status, non-f
   assert.equal(legacyStep4Html.includes('평론 완성'), false);
   assert.equal(legacyStep4Html.includes('NaN'), false);
   assert.equal(legacyStep4Html.includes('undefined'), false);
+});
+
+test('TC-CRT-44: CritiqueProgressWidget renders 1px rail, uniform 16px icons, recessed surface, 2px accent/shimmer/mini-bar, tabular-nums meta, chips hierarchy, ETA, and polishing mode', () => {
+  const step1LoadingHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-44',
+        step: 1,
+        total_steps: 3,
+        message: 'UniPercept 적재 중',
+        progress: 9,
+        status: 'processing',
+        sub_phase: 'loading_model',
+        model_name: 'UniPercept 14B',
+        loaded_items: 25,
+        total_items: 100,
+        elapsed_sec: 4,
+      },
+    }),
+  );
+  assert.equal(step1LoadingHtml.includes('var(--shadow-nav)'), false);
+  assert.equal(step1LoadingHtml.includes('margin-bottom:14px'), false);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-rail-1"'), true);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-rail-2"'), true);
+  for (const stepNum of [1, 2, 3]) {
+    assert.equal(step1LoadingHtml.includes(`data-testid="critique-step-${stepNum}-icon"`), true);
+  }
+  assert.equal(step1LoadingHtml.includes('class="critique-wait-shimmer"'), true);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-step-1-card" data-waiting="true"'), true);
+  assert.equal(step1LoadingHtml.includes('border-left:2px solid var(--accent-focal)'), true);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-step-1-loading-bar" data-loading-ratio="0.250"'), true);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-step-1-sublabel"'), true);
+  assert.equal(step1LoadingHtml.includes('UniPercept 14B'), true);
+  assert.equal(step1LoadingHtml.includes('data-testid="critique-step-1-meta"'), true);
+  assert.equal(step1LoadingHtml.includes('25/100 텐서'), true);
+  assert.equal(step1LoadingHtml.includes('font-variant-numeric:tabular-nums'), true);
+
+  const step2GeneratingHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-44',
+        step: 2,
+        total_steps: 3,
+        message: '영문 지각 앵커 추출 중',
+        progress: 42,
+        status: 'processing',
+        sub_phase: 'generating',
+        model_name: 'UniPercept 14B',
+        generated_tokens: 96,
+        expected_tokens: 220,
+        tokens_per_sec: 18.5,
+        elapsed_sec: 14,
+        step_durations: { '1': 11.2 },
+        live_scores: { iaa: 86, iqa: 79, ista: 82, overall: 84 },
+      },
+    }),
+  );
+  assert.equal(step2GeneratingHtml.includes('data-testid="critique-rail-1" data-rail-state="done"'), true);
+  assert.equal(step2GeneratingHtml.includes('data-testid="critique-step-1-badge"'), true);
+  assert.equal(step2GeneratingHtml.includes('>11.2s</span>'), true);
+  assert.equal((step2GeneratingHtml.match(/data-chip-variant="neutral"/g) || []).length, 3);
+  assert.equal((step2GeneratingHtml.match(/data-chip-variant="accent"/g) || []).length, 1);
+  assert.equal(step2GeneratingHtml.includes('종합'), true);
+  assert.equal(step2GeneratingHtml.includes('data-testid="critique-eta-label"'), true);
+  assert.equal(step2GeneratingHtml.includes('영문 지각 앵커 추출 (96 / ~220 tok)'), true);
+  assert.equal(step2GeneratingHtml.includes('data-testid="critique-step-2-card" data-waiting="false"'), true);
+
+  const step3PrefillCacheHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-44',
+        step: 3,
+        total_steps: 3,
+        message: '프롬프트 분석 중',
+        progress: 54,
+        status: 'processing',
+        sub_phase: 'prefill',
+        model_name: 'Gemma 4 12B',
+        prompt_tokens: 768,
+        prompt_tps: 120.4,
+        model_cache_hit: true,
+      },
+    }),
+  );
+  assert.equal(step3PrefillCacheHtml.includes('data-testid="critique-step3-cache-hint"'), true);
+  assert.equal(step3PrefillCacheHtml.includes('메모리 캐시 유지'), true);
+  assert.equal(step3PrefillCacheHtml.includes('class="critique-wait-shimmer"'), true);
+  assert.equal(step3PrefillCacheHtml.includes('data-testid="critique-eta-label"'), false);
+
+  const step3GeneratingHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-44',
+        step: 3,
+        total_steps: 3,
+        message: '[2/3] 구도 및 화질 결함·왜곡 분석 작성 중',
+        progress: 76,
+        status: 'processing',
+        sub_phase: 'generating',
+        model_name: 'Gemma 4 12B',
+        generated_tokens: 615,
+        expected_tokens: 1400,
+        tokens_per_sec: 44.3,
+        elapsed_sec: 25,
+        active_section: 2,
+        step_durations: { '1': 11.2, '2': 6.8 },
+      },
+    }),
+  );
+  assert.equal(step3GeneratingHtml.includes('data-testid="critique-eta-label"'), true);
+  assert.equal(step3GeneratingHtml.includes('~18초 남음'), true);
+  assert.equal(step3GeneratingHtml.includes('data-testid="critique-step-2-badge"'), true);
+  assert.equal(step3GeneratingHtml.includes('>6.8s</span>'), true);
+  assert.equal(step3GeneratingHtml.includes('data-testid="critique-step-3-sublabel"'), true);
+  assert.equal(step3GeneratingHtml.includes('Gemma 4 12B · 615 / ~1,400 tok'), true);
+  assert.equal(step3GeneratingHtml.includes('data-testid="critique-step-3-meta"'), true);
+  assert.equal(step3GeneratingHtml.includes('44.3 tok/s'), true);
+  assert.equal(step3GeneratingHtml.includes('white-space:nowrap'), true);
+
+  const step3PolishingHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-44',
+        step: 3,
+        total_steps: 3,
+        message: '리포트 문서 양식 다듬는 중...',
+        progress: 88,
+        status: 'processing',
+        sub_phase: 'polishing',
+        model_name: 'Gemma 4 12B',
+        generated_tokens: 180,
+        expected_tokens: 1400,
+        tokens_per_sec: 44.3,
+        elapsed_sec: 28,
+      },
+    }),
+  );
+  for (const idx of [0, 1, 2, 3]) {
+    assert.equal(step3PolishingHtml.includes(`data-testid="critique-section-${idx}" data-section-state="done"`), true);
+  }
+  assert.equal(step3PolishingHtml.includes('data-testid="critique-step3-polishing"'), true);
+  assert.equal(step3PolishingHtml.includes('문서 양식 정돈 중...'), true);
+  assert.equal(step3PolishingHtml.includes('data-testid="critique-eta-label"'), false);
+  assert.equal(step3PolishingHtml.includes('비평 작성 준비 중'), false);
+
+  const appCssPath = path.resolve(process.cwd(), 'src/App.css');
+  const appCssSource = fs.readFileSync(appCssPath, 'utf8');
+  assert.equal(appCssSource.includes('@keyframes critique-wait-shimmer'), true);
+  assert.equal(appCssSource.includes('.critique-wait-shimmer'), true);
+});
+
+test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility attrs, mounted step 1->2->3 transitions, and single cancel click', async (t) => {
+  const widgetSourcePath = path.resolve(process.cwd(), 'src/components/critique/CritiqueProgressWidget.tsx');
+  const widgetSource = fs.readFileSync(widgetSourcePath, 'utf8');
+  assert.equal(widgetSource.includes('<TimelineStepExpanded key='), true);
+  assert.equal(widgetSource.includes('expandedArea: { overflow: \'hidden\' }'), true);
+
+  const standaloneHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-45-ssr',
+        step: 2,
+        total_steps: 3,
+        message: '앵커 생성',
+        progress: 37,
+        status: 'processing',
+      },
+      onCancel: () => {},
+    }),
+  );
+  assert.equal(standaloneHtml.includes('role="progressbar"'), true);
+  assert.equal(standaloneHtml.includes('aria-valuemin="0"'), true);
+  assert.equal(standaloneHtml.includes('aria-valuemax="100"'), true);
+  assert.equal(standaloneHtml.includes('aria-valuenow="37"'), true);
+  assert.equal(standaloneHtml.includes('<button type="button"'), true);
+
+  const domEnv = createMinimalReactDomEnv();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const initialState = useAppStore.getState();
+  const root = createRoot(domEnv.rootContainer);
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    useAppStore.setState({
+      selectedPhotoId: initialState.selectedPhotoId,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+    });
+    domEnv.restore();
+  });
+
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+
+  // 1. Standalone mounted cancel button click fires once
+  let standaloneCancelCount = 0;
+  await React.act(async () => {
+    root.render(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: 'photo-45-mount',
+          step: 1,
+          total_steps: 3,
+          message: '적재 중',
+          progress: 12,
+          status: 'processing',
+          sub_phase: 'loading_model',
+          loaded_items: 12,
+          total_items: 100,
+        },
+        onCancel: () => {
+          standaloneCancelCount += 1;
+        },
+      }),
+    );
+  });
+  const standaloneCancelBtn = domEnv.findByAttribute('title', '비평 생성 중단');
+  assert.ok(standaloneCancelBtn);
+  assert.equal(standaloneCancelBtn.getAttribute('type'), 'button');
+  await React.act(async () => {
+    domEnv.triggerClick(standaloneCancelBtn);
+  });
+  assert.equal(standaloneCancelCount, 1);
+
+  // 2. Mounted Step 1 -> Step 2 -> Step 3 (generating -> polishing -> saving) transitions
+  const progressBar = domEnv.findByAttribute('role', 'progressbar');
+  assert.equal(progressBar?.getAttribute('aria-valuenow'), '12');
+  assert.equal(domEnv.findByTestId('critique-step-1')?.getAttribute('data-step-state'), 'active');
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: 'photo-45-mount',
+          step: 2,
+          total_steps: 3,
+          message: '앵커 생성',
+          progress: 40,
+          status: 'processing',
+          sub_phase: 'generating',
+          model_name: 'UniPercept 14B',
+          generated_tokens: 96,
+          expected_tokens: 220,
+          tokens_per_sec: 19.4,
+          step_durations: { '1': 11.2 },
+          live_scores: { iaa: 86, iqa: 80, ista: 82, overall: 84 },
+        },
+      }),
+    );
+  });
+  assert.equal(domEnv.findByAttribute('role', 'progressbar')?.getAttribute('aria-valuenow'), '40');
+  assert.equal(domEnv.findByTestId('critique-step-1')?.getAttribute('data-step-state'), 'done');
+  assert.equal(domEnv.findByTestId('critique-step-2')?.getAttribute('data-step-state'), 'active');
+  assert.equal(domEnv.collectText(domEnv.findByTestId('critique-step-1-badge')), '11.2s');
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: 'photo-45-mount',
+          step: 3,
+          total_steps: 3,
+          message: '[1/3] 미학 진단',
+          progress: 72,
+          status: 'processing',
+          sub_phase: 'generating',
+          model_name: 'Gemma 4 12B',
+          generated_tokens: 520,
+          expected_tokens: 1400,
+          tokens_per_sec: 44.1,
+          active_section: 1,
+          step_durations: { '1': 11.2, '2': 6.8 },
+        },
+      }),
+    );
+  });
+  assert.equal(domEnv.findByTestId('critique-step-2')?.getAttribute('data-step-state'), 'done');
+  assert.equal(domEnv.findByTestId('critique-step-3')?.getAttribute('data-step-state'), 'active');
+  assert.equal(domEnv.collectText(domEnv.findByTestId('critique-step-2-badge')), '6.8s');
+  assert.equal(domEnv.findByTestId('critique-section-0')?.getAttribute('data-section-state'), 'done');
+  assert.equal(domEnv.findByTestId('critique-section-1')?.getAttribute('data-section-state'), 'active');
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: 'photo-45-mount',
+          step: 3,
+          total_steps: 3,
+          message: '리포트 문서 양식 다듬는 중...',
+          progress: 90,
+          status: 'processing',
+          sub_phase: 'polishing',
+          model_name: 'Gemma 4 12B',
+          generated_tokens: 180,
+          tokens_per_sec: 44.1,
+        },
+      }),
+    );
+  });
+  assert.ok(domEnv.findByTestId('critique-step3-polishing'));
+  assert.equal(domEnv.findByTestId('critique-section-3')?.getAttribute('data-section-state'), 'done');
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: 'photo-45-mount',
+          step: 3,
+          total_steps: 3,
+          message: '결과 저장 중...',
+          progress: 98,
+          status: 'processing',
+          sub_phase: 'saving',
+        },
+      }),
+    );
+  });
+  assert.equal(domEnv.findByAttribute('role', 'progressbar')?.getAttribute('aria-valuenow'), '98');
+  assert.ok(domEnv.findByTestId('critique-step3-saving'));
+
+  // 3. Mounted PhotoCritiqueView keeps single cancel button and invokes onCancelCritique once; GlobalCritiqueToast stays 260px
+  let viewCancelCount = 0;
+  api.getCritiqueStatus = async (photoId) => ({
+    photo_id: photoId,
+    step: 3,
+    total_steps: 3,
+    message: '[1/3] 미학 진단',
+    progress: 68,
+    status: 'processing',
+    sub_phase: 'generating',
+    model_name: 'Gemma 4 12B',
+    active_section: 1,
+    generated_tokens: 300,
+    expected_tokens: 1400,
+    tokens_per_sec: 44.0,
+  });
+  await React.act(async () => {
+    useAppStore.setState({ selectedPhotoId: 'photo-45-view' });
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(PhotoCritiqueView, {
+          photoId: 'photo-45-view',
+          critique: null,
+          loadingCritique: true,
+          onRequestCritique: () => {},
+          onCancelCritique: () => {
+            viewCancelCount += 1;
+          },
+        }),
+      ),
+    );
+    await Promise.resolve();
+  });
+  assert.equal((domEnv.collectText().match(/중단/g) || []).length, 1);
+  const viewCancelBtn = domEnv.findByAttribute('title', '진행 중인 비평 생성을 안전하게 중단합니다');
+  assert.ok(viewCancelBtn);
+  await React.act(async () => {
+    domEnv.triggerClick(viewCancelBtn);
+  });
+  assert.equal(viewCancelCount, 1);
+
+  await React.act(async () => {
+    useAppStore.setState({
+      selectedPhotoId: null,
+      activeCritiqueJob: { photoId: 'photo-45-toast', fileName: 'toast45.ARW', runKey: 45 },
+      generatingCritiquePhotoIds: new Set(['photo-45-toast']),
+    });
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(GlobalCritiqueToast),
+      ),
+    );
+    await Promise.resolve();
+  });
+  assert.equal(domEnv.rootContainer.children[0]?.style?.width, '260px');
+});
+
+test('TC-CRT-46: negative and non-finite ADR-08 telemetry fields and blocking sub-phases omit ETA and degrade cleanly without NaN or undefined', () => {
+  const degradedHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-46-bad',
+        step: 3,
+        total_steps: 3,
+        message: '심층 비평 작성 중',
+        progress: 70,
+        status: 'processing',
+        sub_phase: 'generating',
+        generated_tokens: Number.NaN,
+        expected_tokens: Number.POSITIVE_INFINITY,
+        tokens_per_sec: -12,
+        loaded_items: Number.NaN,
+        total_items: 0,
+        step_durations: { '1': -5, '2': Number.NaN },
+        live_scores: { iaa: 85, iqa: 80, ista: 82, overall: Number.NaN },
+        model_cache_hit: null,
+      },
+    }),
+  );
+  assert.equal(degradedHtml.includes('data-testid="critique-eta-label"'), false);
+  assert.equal(degradedHtml.includes('data-testid="critique-step-1-loading-bar"'), false);
+  assert.equal(degradedHtml.includes('data-testid="critique-step3-cache-hint"'), false);
+  assert.equal(degradedHtml.includes('종합'), false);
+  assert.equal(degradedHtml.includes('data-testid="critique-step-2-badge"'), true);
+  assert.equal(degradedHtml.includes('>완료</span>'), true);
+  assert.equal(degradedHtml.includes('NaN'), false);
+  assert.equal(degradedHtml.includes('Infinity'), false);
+  assert.equal(degradedHtml.includes('undefined'), false);
+
+  const step1BadRatioHtml = renderToStaticMarkup(
+    React.createElement(CritiqueProgressWidget, {
+      status: {
+        photo_id: 'photo-46-ratio',
+        step: 1,
+        total_steps: 3,
+        message: '적재 중',
+        progress: 10,
+        status: 'processing',
+        sub_phase: 'loading_model',
+        loaded_items: Number.NaN,
+        total_items: 0,
+      },
+    }),
+  );
+  assert.equal(step1BadRatioHtml.includes('data-testid="critique-step-1-loading-bar"'), false);
+  assert.equal(step1BadRatioHtml.includes('NaN'), false);
+
+  for (const waitingSubPhase of ['loading_model', 'vision_encode', 'prefill', 'polishing', 'saving']) {
+    const stepNumber = waitingSubPhase === 'loading_model' || waitingSubPhase === 'vision_encode' ? 1 : 3;
+    const html = renderToStaticMarkup(
+      React.createElement(CritiqueProgressWidget, {
+        status: {
+          photo_id: `photo-46-${waitingSubPhase}`,
+          step: stepNumber,
+          total_steps: 3,
+          message: '대기 중',
+          progress: 55,
+          status: 'processing',
+          sub_phase: waitingSubPhase,
+          generated_tokens: 450,
+          expected_tokens: 1400,
+          tokens_per_sec: 44.0,
+        },
+      }),
+    );
+    assert.equal(html.includes('data-testid="critique-eta-label"'), false);
+    assert.equal(html.includes('NaN'), false);
+    assert.equal(html.includes('undefined'), false);
+  }
 });

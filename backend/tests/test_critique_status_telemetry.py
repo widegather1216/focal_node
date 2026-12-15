@@ -7,6 +7,28 @@ import schemas
 from services.critique_status import CritiqueStatusManager, critique_status_manager
 
 
+@pytest.fixture(autouse=True)
+def cleanup_global_critique_status():
+    """Ensures zero residual state leaks in global critique_status_manager between tests."""
+    yield
+    with critique_status_manager._lock:
+        photo_ids = (
+            set(critique_status_manager._statuses.keys())
+            | set(critique_status_manager._cancelled_ids)
+            | set(critique_status_manager._active_run_ids.keys())
+        )
+    for photo_id in photo_ids:
+        critique_status_manager.clear(photo_id)
+    with critique_status_manager._lock:
+        critique_status_manager._statuses.clear()
+        critique_status_manager._cancelled_ids.clear()
+        critique_status_manager._active_run_ids.clear()
+        critique_status_manager._run_cancel_events.clear()
+        critique_status_manager._run_started_at.clear()
+        critique_status_manager._run_step_tracking.clear()
+        critique_status_manager._explicit_elapsed_photos.clear()
+
+
 def test_critique_status_response_legacy_defaults_and_full_telemetry():
     legacy = schemas.CritiqueStatusResponse(
         photo_id="p_legacy",
@@ -841,3 +863,377 @@ def test_tc_crt_37_http_status_serialization_and_fallbacks(client, db_session):
     assert db_json["total_steps"] == 3
     assert db_json["active_section"] is None
     assert db_json["skipped_steps"] is None
+
+
+def test_tc_crt_42_schema_polishing_step_durations_model_cache_hit_and_total_steps_guard():
+    """TC-CRT-42 (1/4) & REFACTOR-17: schema validation for polishing, step_durations, model_cache_hit, total_steps."""
+    default_resp = schemas.CritiqueStatusResponse(
+        photo_id="p_tc42_def",
+        step=0,
+        message="준비 중...",
+        progress=0,
+        status="idle",
+    )
+    assert default_resp.step_durations is None
+    assert default_resp.model_cache_hit is None
+
+    polishing_resp = schemas.CritiqueStatusResponse(
+        photo_id="p_tc42_polish",
+        step=3,
+        total_steps=3,
+        message="리포트 문서 양식 다듬는 중...",
+        progress=88,
+        status="processing",
+        sub_phase="polishing",
+        step_durations={"1": 11.24, "2": 6.8, "3": 12},
+        model_cache_hit=True,
+    )
+    assert polishing_resp.sub_phase == "polishing"
+    assert polishing_resp.step_durations == {"1": 11.2, "2": 6.8, "3": 12.0}
+    assert polishing_resp.model_cache_hit is True
+
+    false_cache = schemas.CritiqueStatusResponse(
+        photo_id="p_tc42_cold",
+        step=3,
+        message="모델 적재 중",
+        progress=50,
+        status="processing",
+        step_durations={},
+        model_cache_hit=False,
+    )
+    assert false_cache.step_durations is None
+    assert false_cache.model_cache_hit is False
+
+    for bad_durations in (
+        {"0": 1.0},
+        {"4": 1.0},
+        {1: 1.0},
+        {"1": -0.1},
+        {"1": float("nan")},
+        {"1": float("inf")},
+        {"1": float("-inf")},
+        {"1": True},
+        [1.0],
+        "1:1.0",
+    ):
+        with pytest.raises(ValidationError):
+            schemas.CritiqueStatusResponse(
+                photo_id="p_bad_dur",
+                step=3,
+                message="오류",
+                progress=50,
+                status="processing",
+                step_durations=bad_durations,
+            )
+
+    for bad_cache_hit in (1, 0, "true"):
+        with pytest.raises(ValidationError):
+            schemas.CritiqueStatusResponse(
+                photo_id="p_bad_cache",
+                step=3,
+                message="오류",
+                progress=50,
+                status="processing",
+                model_cache_hit=bad_cache_hit,
+            )
+
+    for bad_total_steps in (0, -1):
+        with pytest.raises(ValidationError):
+            schemas.CritiqueStatusResponse(
+                photo_id="p_bad_total",
+                step=1,
+                total_steps=bad_total_steps,
+                message="오류",
+                progress=10,
+                status="processing",
+            )
+
+
+def test_tc_crt_42_resolve_active_section_hardening():
+    """TC-CRT-42 (2/4) & REFACTOR-15: _resolve_active_section scopes strictly to active Step 3 generating."""
+    mgr = CritiqueStatusManager()
+    run_id = mgr.start_run("tc42_sec")
+
+    # Step 1 and Step 2 suppress active_section even if sub_phase="generating"
+    for non_step3 in (1, 2):
+        mgr.update(
+            "tc42_sec",
+            non_step3,
+            3,
+            "생성 중",
+            40,
+            run_id=run_id,
+            sub_phase="generating",
+            active_section=1,
+        )
+        assert mgr.get("tc42_sec")["active_section"] is None
+
+    # status="idle" suppresses active_section even at step=3
+    mgr.update(
+        "tc42_sec",
+        3,
+        3,
+        "대기",
+        0,
+        status="idle",
+        run_id=run_id,
+        sub_phase="generating",
+        active_section=1,
+    )
+    assert mgr.get("tc42_sec")["active_section"] is None
+
+    # sub_phase="polishing" and invalid/unknown raw sub_phases suppress active_section
+    for non_gen_raw_phase in ("polishing", "unknown_phase", 123):
+        mgr.update(
+            "tc42_sec",
+            3,
+            3,
+            "정돈 중",
+            88,
+            status="processing",
+            run_id=run_id,
+            sub_phase=non_gen_raw_phase,
+            active_section=2,
+        )
+        assert mgr.get("tc42_sec")["active_section"] is None
+
+    # Valid Step 3 processing with generating or omitted sub_phase accepts 0..3
+    mgr.update(
+        "tc42_sec",
+        3,
+        3,
+        "생성 중",
+        70,
+        status="processing",
+        run_id=run_id,
+        sub_phase="generating",
+        active_section=2,
+    )
+    assert mgr.get("tc42_sec")["active_section"] == 2
+
+    mgr.update(
+        "tc42_sec",
+        3,
+        3,
+        "생성 중",
+        75,
+        status="processing",
+        run_id=run_id,
+        active_section=3,
+    )
+    assert mgr.get("tc42_sec")["active_section"] == 3
+
+
+def test_tc_crt_42_step_durations_monotonic_tracking_defensive_copy_and_lifecycle(
+    db_session, monkeypatch
+):
+    """TC-CRT-42 (3/4): monotonic step_durations tracking, defensive copy, fallback pruning, eviction."""
+    clock = [100.0]
+    monkeypatch.setattr("services.critique_status.time.monotonic", lambda: clock[0])
+
+    mgr = CritiqueStatusManager(max_history=2)
+    run_1 = mgr.start_run("tc42_dur")
+    assert mgr.get("tc42_dur")["step_durations"] is None
+
+    # Step 1 active -> step_durations still None
+    mgr.update("tc42_dur", 1, 3, "적재 중", 10, run_id=run_1, sub_phase="loading_model")
+    assert mgr.get("tc42_dur")["step_durations"] is None
+
+    # Transition 1 -> 2 records Step 1 duration (11.2s)
+    clock[0] = 111.24
+    mgr.update("tc42_dur", 2, 3, "지각 앵커", 35, run_id=run_1, sub_phase="generating")
+    assert mgr.get("tc42_dur")["step_durations"] == {"1": 11.2}
+
+    # Transition 2 -> 3 records Step 2 duration (6.8s), preserved through polishing & saving
+    clock[0] = 118.04
+    mgr.update("tc42_dur", 3, 3, "심층 비평", 55, run_id=run_1, sub_phase="loading_model")
+    assert mgr.get("tc42_dur")["step_durations"] == {"1": 11.2, "2": 6.8}
+
+    clock[0] = 125.0
+    mgr.update("tc42_dur", 3, 3, "문서 양식 다듬는 중...", 88, run_id=run_1, sub_phase="polishing")
+    assert mgr.get("tc42_dur")["step_durations"] == {"1": 11.2, "2": 6.8}
+
+    clock[0] = 129.0
+    mgr.update("tc42_dur", 3, 3, "저장 중", 98, run_id=run_1, sub_phase="saving")
+    assert mgr.get("tc42_dur")["step_durations"] == {"1": 11.2, "2": 6.8}
+
+    # Completed closes Step 3 duration (12.5s)
+    clock[0] = 130.54
+    mgr.update("tc42_dur", 3, 3, "완료", 100, status="completed", run_id=run_1)
+    done_snap = mgr.get("tc42_dur")
+    assert done_snap["step_durations"] == {"1": 11.2, "2": 6.8, "3": 12.5}
+
+    # Defensive copy check
+    done_snap["step_durations"]["1"] = 999.0
+    assert mgr.get("tc42_dur")["step_durations"] == {"1": 11.2, "2": 6.8, "3": 12.5}
+
+    # Gemma standalone: skipped_steps=[1, 2] directly on Step 3 -> None during Step 3, {"3": ...} on completed
+    clock[0] = 200.0
+    run_gemma = mgr.start_run("tc42_gemma")
+    mgr.update(
+        "tc42_gemma", 3, 3, "Gemma 단독", 55, run_id=run_gemma,
+        sub_phase="loading_model", skipped_steps=[1, 2],
+    )
+    assert mgr.get("tc42_gemma")["step_durations"] is None
+    clock[0] = 214.3
+    mgr.update("tc42_gemma", 3, 3, "완료", 100, status="completed", run_id=run_gemma)
+    assert mgr.get("tc42_gemma")["step_durations"] == {"3": 14.3}
+
+    # Mid-run UniPercept -> Gemma fallback prunes prior Step 1/2 durations
+    clock[0] = 300.0
+    run_fb = mgr.start_run("tc42_fb")
+    mgr.update("tc42_fb", 1, 3, "채점", 15, run_id=run_fb, sub_phase="scoring")
+    clock[0] = 305.0
+    mgr.update("tc42_fb", 2, 3, "앵커", 35, run_id=run_fb, sub_phase="generating")
+    assert mgr.get("tc42_fb")["step_durations"] == {"1": 5.0}
+    clock[0] = 308.0
+    mgr.update(
+        "tc42_fb", 3, 3, "Gemma 폴백", 55, run_id=run_fb,
+        sub_phase="loading_model", skipped_steps=[1, 2],
+    )
+    assert mgr.get("tc42_fb")["step_durations"] is None
+    clock[0] = 317.4
+    mgr.update("tc42_fb", 3, 3, "완료", 100, status="completed", run_id=run_fb)
+    assert mgr.get("tc42_fb")["step_durations"] == {"3": 9.4}
+
+    # Explicit step_durations sanitization & None clearing
+    run_exp = mgr.start_run("tc42_exp")
+    mgr.update(
+        "tc42_exp", 3, 3, "명시", 70, run_id=run_exp,
+        step_durations={"1": 4.56, "2": -1, "4": 9.0, "3": float("nan")},
+    )
+    assert mgr.get("tc42_exp")["step_durations"] == {"1": 4.6}
+    mgr.update("tc42_exp", 3, 3, "초기화", 75, run_id=run_exp, step_durations=None)
+    assert mgr.get("tc42_exp")["step_durations"] is None
+
+    # Resets on error, cancelled, request_cancel, start_run, reset, idle, DB fallback
+    for term_status in ("error", "cancelled"):
+        run_term = mgr.start_run("tc42_term")
+        mgr.update("tc42_term", 1, 3, "채점", 15, run_id=run_term)
+        clock[0] += 2.0
+        mgr.update("tc42_term", 2, 3, "앵커", 35, run_id=run_term)
+        assert mgr.get("tc42_term")["step_durations"] == {"1": 2.0}
+        mgr.update("tc42_term", 0, 3, "종료", 0, status=term_status, run_id=run_term)
+        assert mgr.get("tc42_term")["step_durations"] is None
+
+    run_cancel = mgr.start_run("tc42_cancel")
+    mgr.update("tc42_cancel", 1, 3, "채점", 15, run_id=run_cancel)
+    clock[0] += 3.0
+    mgr.update("tc42_cancel", 2, 3, "앵커", 35, run_id=run_cancel)
+    mgr.request_cancel("tc42_cancel")
+    assert mgr.get("tc42_cancel")["step_durations"] is None
+
+    run_reset = mgr.start_run("tc42_reset")
+    mgr.update("tc42_reset", 1, 3, "채점", 15, run_id=run_reset)
+    clock[0] += 1.5
+    mgr.update("tc42_reset", 2, 3, "앵커", 35, run_id=run_reset)
+    mgr.start_run("tc42_reset")
+    assert mgr.get("tc42_reset")["step_durations"] is None
+    mgr.reset("tc42_reset")
+    assert mgr.get("tc42_reset")["step_durations"] is None
+    assert mgr.get("tc42_never_started")["step_durations"] is None
+
+    # Eviction bounds _run_step_tracking alongside _run_cancel_events (max_history * 4 = 8)
+    for idx in range(15):
+        rid = mgr.start_run(f"tc42_evict_{idx}")
+        mgr.update(f"tc42_evict_{idx}", 3, 3, "완료", 100, status="completed", run_id=rid)
+    assert len(mgr._run_step_tracking) <= 8
+
+
+def test_tc_crt_42_model_cache_hit_lifecycle_and_http_serialization(
+    client, db_session, monkeypatch
+):
+    """TC-CRT-42 (4/4): model_cache_hit lifecycle, sanitization, and HTTP serialization."""
+    mgr = CritiqueStatusManager()
+    run_id = mgr.start_run("tc42_cache")
+    assert mgr.get("tc42_cache")["model_cache_hit"] is None
+
+    mgr.update("tc42_cache", 3, 3, "적재", 50, run_id=run_id, model_cache_hit=True)
+    assert mgr.get("tc42_cache")["model_cache_hit"] is True
+
+    # Persists across active updates and completed when omitted
+    mgr.update("tc42_cache", 3, 3, "정돈", 88, run_id=run_id, sub_phase="polishing")
+    assert mgr.get("tc42_cache")["model_cache_hit"] is True
+    mgr.update("tc42_cache", 3, 3, "완료", 100, status="completed", run_id=run_id)
+    assert mgr.get("tc42_cache")["model_cache_hit"] is True
+
+    # Invalid non-bool and explicit None sanitize/clear to None
+    for bad_bool in (1, "true", None):
+        mgr.update("tc42_cache", 3, 3, "적재", 50, run_id=run_id, model_cache_hit=False)
+        assert mgr.get("tc42_cache")["model_cache_hit"] is False
+        mgr.update("tc42_cache", 3, 3, "갱신", 55, run_id=run_id, model_cache_hit=bad_bool)
+        assert mgr.get("tc42_cache")["model_cache_hit"] is None
+
+    # Resets on error, cancelled, request_cancel, start_run, reset
+    for term_status in ("error", "cancelled"):
+        mgr.update("tc42_cache", 3, 3, "적재", 50, run_id=run_id, model_cache_hit=True)
+        mgr.update("tc42_cache", 0, 3, "종료", 0, status=term_status, run_id=run_id)
+        assert mgr.get("tc42_cache")["model_cache_hit"] is None
+
+    mgr.update("tc42_cache", 3, 3, "적재", 50, run_id=run_id, model_cache_hit=True)
+    mgr.request_cancel("tc42_cache")
+    assert mgr.get("tc42_cache")["model_cache_hit"] is None
+
+    run_2 = mgr.start_run("tc42_cache")
+    assert mgr.get("tc42_cache")["model_cache_hit"] is None
+    mgr.update("tc42_cache", 3, 3, "적재", 50, run_id=run_2, model_cache_hit=False)
+    mgr.reset("tc42_cache")
+    assert mgr.get("tc42_cache")["model_cache_hit"] is None
+
+    # HTTP serialization: idle
+    resp_idle = client.get("/api/chat/critique/status/tc42_http_idle")
+    assert resp_idle.status_code == 200
+    idle_json = resp_idle.json()
+    assert idle_json["step_durations"] is None
+    assert idle_json["model_cache_hit"] is None
+
+    # HTTP serialization: active polishing with step_durations & model_cache_hit
+    clock = [500.0]
+    monkeypatch.setattr("services.critique_status.time.monotonic", lambda: clock[0])
+    pid = "tc42_http_active"
+    http_run = critique_status_manager.start_run(pid)
+    critique_status_manager.update(pid, 1, 3, "채점", 15, run_id=http_run, sub_phase="scoring")
+    clock[0] = 511.2
+    critique_status_manager.update(pid, 2, 3, "앵커", 40, run_id=http_run, sub_phase="generating")
+    clock[0] = 518.0
+    critique_status_manager.update(
+        pid,
+        3,
+        3,
+        "리포트 문서 양식 다듬는 중...",
+        88,
+        status="processing",
+        run_id=http_run,
+        sub_phase="polishing",
+        model_name="Gemma 4 12B",
+        active_section=2,
+        model_cache_hit=True,
+    )
+    resp_active = client.get(f"/api/chat/critique/status/{pid}")
+    assert resp_active.status_code == 200
+    active_json = resp_active.json()
+    assert active_json["sub_phase"] == "polishing"
+    assert active_json["active_section"] is None
+    assert active_json["step_durations"] == {"1": 11.2, "2": 6.8}
+    assert active_json["model_cache_hit"] is True
+
+    # HTTP serialization: DB fallback
+    db_session.add(
+        models.Image(
+            id="tc42_http_db",
+            parent_dir="/fake",
+            file_name="tc42_db.jpg",
+            file_path="/fake/tc42_db.jpg",
+            file_size=1024,
+            file_mtime=1.0,
+            mime_type="image/jpeg",
+        )
+    )
+    db_session.add(models.AIAnalysis(image_id="tc42_http_db", critique="DB 비평", overall_score=91.0))
+    db_session.commit()
+
+    resp_db = client.get("/api/chat/critique/status/tc42_http_db")
+    assert resp_db.status_code == 200
+    db_json = resp_db.json()
+    assert db_json["step_durations"] is None
+    assert db_json["model_cache_hit"] is None

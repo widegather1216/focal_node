@@ -27,6 +27,28 @@ from services.unipercept_adapter import UniPerceptAdapter
 from services.unipercept_runtime import load_unipercept_components
 
 
+@pytest.fixture(autouse=True)
+def cleanup_global_critique_status():
+    """Ensures zero residual state leaks in global critique_status_manager between tests."""
+    yield
+    with critique_status_manager._lock:
+        photo_ids = (
+            set(critique_status_manager._statuses.keys())
+            | set(critique_status_manager._cancelled_ids)
+            | set(critique_status_manager._active_run_ids.keys())
+        )
+    for photo_id in photo_ids:
+        critique_status_manager.clear(photo_id)
+    with critique_status_manager._lock:
+        critique_status_manager._statuses.clear()
+        critique_status_manager._cancelled_ids.clear()
+        critique_status_manager._active_run_ids.clear()
+        critique_status_manager._run_cancel_events.clear()
+        critique_status_manager._run_started_at.clear()
+        critique_status_manager._run_step_tracking.clear()
+        critique_status_manager._explicit_elapsed_photos.clear()
+
+
 def test_rule_2_5_critique_telemetry_lazy_imports_in_subprocess():
     """Verifies importing services.critique_telemetry does not eagerly load torch or transformers."""
     backend_app_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "app"))
@@ -866,6 +888,9 @@ def test_tc_crt_38_section_index_monotonic_and_unipercept_total_steps_3(monkeypa
             for entry in recorded_updates
             if entry.get("sub_phase") in ("prefill", "generating")
         )
+        step_durations = critique_status_manager.get(photo_id)["step_durations"]
+        assert step_durations is not None
+        assert isinstance(step_durations.get("1"), float) and step_durations["1"] >= 0.0
     finally:
         adapter.unload_model()
         critique_status_manager.clear(photo_id)
