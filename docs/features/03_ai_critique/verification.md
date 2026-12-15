@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (Deep Bug Hunt 완료 · DEFECT-18~22 5건 오픈)`
-- **인수 조건 통과율**: `46 / 51 (90%)`
-- **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-18 해결 · DEFECT-19~22 4건 오픈)`
+- **인수 조건 통과율**: `47 / 51 (92%)`
+- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -123,7 +123,7 @@
 | `TC-CRT-44` | Happy | `CritiqueProgressWidget` 1px 수직 타임라인 레일·통일 아이콘 축·리세스 표면·좌측 2px 액센트/대기 쉬머·2px 텐서 미니 바·단일줄 `tabular-nums` 메타·Step 3 `polishing` 4섹션 `✓` 전환 렌더링 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L1936-L2083) |
 | `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2085-L2323) (`REFACTOR-16`/`17` 통합) |
 | `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2325-L2397) |
-| `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `FAIL (DEFECT-18)` | Deep Bug Hunt `weakref` 실증 |
+| `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500) |
 | `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `FAIL (DEFECT-19)` | Deep Bug Hunt 실증 |
 | `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `FAIL (DEFECT-20)` | Deep Bug Hunt Node 실증 |
 | `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `FAIL (DEFECT-21)` | Deep Bug Hunt SQLite/TestClient 실증 |
@@ -139,11 +139,11 @@
 > - **2차 헌팅 (`DEFECT-12~17`)**: 상세 내역 [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-31~36`).
 
 ### [DEFECT-18] UniPercept 로드·추론 실패 폴백 시 중첩 `except` 프레임 피닝 및 `finally` `del` 무효화로 대형 모델(28GB×2+56GB×2)·MPS 텐서 누수
-- **심각도**: 🔴 P0 Critical (`Memory/GPU Leak & OOM Crash`)
-- **발생 위치**: [`unipercept_runtime.py :: _load_components_with_kwargs / load_unipercept_components`](../../../backend/app/services/unipercept_runtime.py#L104-L162), [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L247-L255), [`unipercept_adapter.py :: _release_pixel_values / _cleanup_ensemble_resources / generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L214-L220) ([L647-L651](../../../backend/app/services/unipercept_adapter.py#L647-L651), [L880-L884](../../../backend/app/services/unipercept_adapter.py#L880-L884), [L932-L975](../../../backend/app/services/unipercept_adapter.py#L932-L975))
-- **원인 및 실증**: 중첩 `except` 내부에서 폴백(`float32`·원격 재시도·Gemma 4)을 호출해 실패 모델 4개가 `exc.__traceback__`/`__context__`에 피닝되고(`weakref` 실증: `model_1..4: True` during Gemma 4), `finally` 헬퍼의 `del vit_embeds`/`del pixel_values`가 매개변수 바인딩만 해제해 `unload_model()`·Gemma 폴백 중 MPS 텐서가 잔류(`pv_alive_at_unload=True`, `vit_alive_during_gemma=True`).
-- **최소 수정 방향**: `except` 밖에서 폴백 실행 + `traceback.clear_frames` + `gc.collect()`/`clear_mps_cache(synchronize=True)`, 호출자 `finally`에서 로컬 `vit_embeds = None; pixel_values = None` 선해제.
-- **현재 상태**: 🟡 OPEN
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`base_model.py :: clear_exception_frames`](../../../backend/app/services/base_model.py#L95-L116), [`unipercept_runtime.py :: _load_components_with_kwargs / load_unipercept_components`](../../../backend/app/services/unipercept_runtime.py#L60-L216), [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L238-L275), [`unipercept_adapter.py :: generate_vr_scores / generate_perceptual_anchor_vqa / generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L648-L657) ([L886-L895](../../../backend/app/services/unipercept_adapter.py#L886-L895), [L943-L999](../../../backend/app/services/unipercept_adapter.py#L943-L999))
+  - **원인 및 조치**: `CritiqueCancelledException` 즉시 재전파를 유지한 채 일반 예외 경로에서 `clear_exception_frames` 후 `except` 블록 바깥에서 `gc.collect()` + `GPU_LOCK` 하 `clear_mps_cache(synchronize=True)` 선행 후 폴백(`float32`/원격 재시도/Gemma 4)을 실행하고, 3개 어댑터 `finally`에서 호출자 프레임 `vit_embeds = None; pixel_values = None; pil_img = None` 및 `clear_active_exception_frames()`를 먼저 수행한 뒤 `clear_mps_cache`·`unload_model()`을 실행하도록 교정(`GPU_LOCK -> self.lock` 준수).
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`83 passed`)
 
 ### [DEFECT-19] 진행 중 비평 삭제(`DELETE /api/chat/critique/{id}`·폴더 삭제) 시 활성 태스크 미취소로 재요청 하이재킹·언로드 우회·좀비 DB 부활·좀비 토스트 발생
 - **심각도**: 🔴 P0 Critical (`Multi-Store Desync / Zombie State / Memory Leak`)

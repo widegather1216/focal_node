@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `46/51 (90%)` | **미해결 티켓**: `🚨 DEFECT: 5건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `47/51 (92%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,12 +48,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / deep-bug-hunter / 3-Lens 병렬 헌팅 완료 (DEFECT-18~22 5건 발권 · P0 2건, P1 3건 · Debugging 전환)` — 3개 렌즈(`Lens A` 동시성/수명주기, `Lens B` 경계면/상태오염/은폐에러, `Lens C` Mock 해체/패키지 실증) 병렬 탐색 및 교차 검증 결과 `DEFECT-18`(P0, 중첩 `except` 모델 피닝 & `finally` `del` 값 전달 무효화), `DEFECT-19`(P0, 진행 중 비평/폴더 삭제 시 태스크·언로드·DB·FE 스토어 4중 불일치), `DEFECT-20`(P1, 재분석 실패 시 구 DB 폴백 거짓 성공 위장), `DEFECT-21`(P1, 비유한 점수 API 500·백필 롤백 & `COALESCE` 누락 덮어쓰기), `DEFECT-22`(P1, `_TqdmTelemetryProxy.update(n=...)` 시그니처 충돌)을 실증하고 [`verification.md`](./verification.md) 및 [`gotchas.md`](../00_core_foundation/gotchas.md#gotcha-14)(`GOTCHA-14`)에 등재함.
+- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-18 (P0) 해결 완료 (TC-CRT-47 PASS)` — [`base_model.py`](../../../backend/app/services/base_model.py#L95-L116)(`clear_exception_frames`·`clear_active_exception_frames`), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L60-L216)(`_load_components_with_kwargs`·`load_unipercept_components`), [`chat_service.py`](../../../backend/app/services/chat_service.py#L238-L275)(`_execute_unipercept_critique_pipeline`), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L648-L999)(`generate_vr_scores`·`generate_perceptual_anchor_vqa`·`generate_full_ensemble_critique` `finally`)에서 `except` 블록 외부 폴백 실행·트레이스백 프레임 정리·`gc.collect()`+`clear_mps_cache(synchronize=True)` 및 호출자 프레임 로컬 참조 선해제를 적용하고 `weakref` 기반 Red ➔ Green 회귀 테스트 4종([`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500))을 추가해 통과함.
 - **검증 완료된 테스트 실행 명령어**:
-  - `node --test tests/frontend/critiqueTelemetryUi.test.mjs` (`16 passed`)
-  - `node --test tests/frontend/*.test.mjs` (`145 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`52 passed`)
-  - `npx tsc --noEmit && npm run build` (`PASS`, `CritiqueProgressWidget.tsx` 290줄 · `any` `0건`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`83 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-18~22` 5건(`P0` 2건, `P1` 3건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 P0 `DEFECT-18`부터 우선 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-18 티켓 해결해줘"` (또는 연속 해결 시 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`)
+  - `DEFECT-19~22` 4건(`P0` 1건, `P1` 3건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 남은 P0 `DEFECT-19`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-19 티켓 해결해줘"`
