@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-18~19 해결 · DEFECT-20~22 3건 오픈)`
-- **인수 조건 통과율**: `48 / 51 (94%)`
-- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-18~20 해결 · DEFECT-21~22 2건 오픈)`
+- **인수 조건 통과율**: `49 / 51 (96%)`
+- **미해결 티켓**: `🚨 DEFECT: 2건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -125,7 +125,7 @@
 | `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2325-L2397) |
 | `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500) |
 | `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2001-L2313) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L652-L717) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1056-L1196) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L198-L341) |
-| `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `FAIL (DEFECT-20)` | Deep Bug Hunt Node 실증 |
+| `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `PASS (Fixed in DEFECT-20)` | [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs#L721-L1096) |
 | `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `FAIL (DEFECT-21)` | Deep Bug Hunt SQLite/TestClient 실증 |
 | `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `FAIL (DEFECT-22)` | Deep Bug Hunt `tqdm` 실증 |
 
@@ -153,11 +153,11 @@
   - **회귀 테스트 결과**: `pytest`(10개 스위트 `193 passed` + `test_api_indexing.py` 포함 `56 passed`), `node --test tests/frontend/*.test.mjs` (`147 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-20] 기존 비평 보유 사진 재분석 실패·백엔드 재시작 시 DB 폴백에 의한 거짓 성공 위장 (`Silent Degradation`)
-- **심각도**: 🟠 P1 High (`Silent Degradation`)
-- **발생 위치**: [`critiqueStatusHelpers.ts :: evaluateRecoveryPollStatus / recoverInterruptedCritique`](../../../src/utils/critiqueStatusHelpers.ts#L211-L295), [`critiqueRequestHelpers.ts :: executeCritiqueRequest`](../../../src/utils/critiqueRequestHelpers.ts#L336-L380), [`critique_status.py :: _query_db_critique_fallback`](../../../backend/app/services/critique_status.py#L236-L264)
-- **원인 및 실증**: 재분석 `POST`가 `start_run()` 전 실패하거나 서버 재시작 후 `pollAndRecoverCritiqueWith`가 `GET /status`를 조회하면 `_query_db_critique_fallback`이 과거 DB 비평을 `status="completed"`로 반환하며, `evaluateRecoveryPollStatus`가 `critique_updated_at` 신선도를 검증하지 않아 에러를 삼키고 성공 처리함(Node 실증: `["RECOVERED_AS_SUCCESS", "OLD_STALE_CRITIQUE_FROM_LAST_WEEK"]`).
-- **최소 수정 방향**: 요청 전 기존 `critique_updated_at`(및 요청 시작 UTC 시각) 스냅샷을 복구 폴러에 전달해 미갱신/이전 타임스탬프의 `completed` 응답을 stale 폴백으로 거부.
-- **현재 상태**: 🟡 OPEN
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critiqueStatusHelpers.ts :: isStaleCompletedCritique / pollAndRecoverCritiqueWith`](../../../src/utils/critiqueStatusHelpers.ts#L233-L390), [`critiqueRequestHelpers.ts :: executeCritiqueRequest / createRecoveryDeps`](../../../src/utils/critiqueRequestHelpers.ts#L285-L399), [`usePhotoDetail.ts :: handleRequestCritique`](../../../src/hooks/usePhotoDetail.ts#L204-L225), [`useCritiqueStatusPolling.ts :: pollAndRecoverCritique`](../../../src/hooks/useCritiqueStatusPolling.ts#L281-L291)
+  - **원인 및 조치**: `executeCritiqueRequest` 진입 시 `baselineUpdatedAt`(`photo?.ai_analysis?.critique_updated_at`)과 `requestStartedAtMs` 스냅샷을 복구 폴러(`CritiqueRecoveryDeps`/`CritiqueRecoveryPollOptions`)에 전달하고, `parseCritiqueUtcTimestampMs`로 SQLite naive UTC 문자열과 `Z`/`+00:00` 시각을 통일 파싱한 뒤 `isStaleCompletedCritique`가 `baselineUpdatedAt` 일치·동일/이전 시각·`critique_updated_at` 누락(baseline 존재 시)·`requestStartedAtMs - 5000` 이전 완료 응답을 stale로 거부하고 연속 `maxConsecutiveStale`(기본 `maxConsecutiveIdle=3`) 초과 시 `{ status: 'timeout', critique: null }`을 반환해 `recoverInterruptedCritique`가 `onRecoveryFailed()`를 정상 호출하도록 교정(최초 생성 및 5초 시계 오차 내 신규 완료 복구 보존).
+  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`149 passed`), `npx tsc --noEmit && npm run build` (`PASS`, `usePhotoDetail.ts` 294줄 · `any` `0건`)
 
 ### [DEFECT-21] SQLite 비유한(`Inf`) 점수 레코드의 API HTTP 500·적응형 백필 롤백 및 `_backfill_critique_scores` 기존 하위 점수 `NULL` 덮어쓰기
 - **심각도**: 🟠 P1 High (`Crash / Migration Rollback & Data Loss`)

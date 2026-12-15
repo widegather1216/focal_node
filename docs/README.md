@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-15 (by `systematic-debugger` — `03_ai_critique` `DEFECT-19` 해결 · `DEFECT-20~22` 3건 오픈)
+> **최종 업데이트**: 2026-12-15 (by `systematic-debugger` — `03_ai_critique` `DEFECT-20` 해결 · `DEFECT-21~22` 2건 오픈)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 0`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-18~19 해결 완료 · DEFECT-20~22 3건 오픈, P1 DEFECT-20 우선 해결)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-19` (P0, 비평/폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB/토스트 차단 및 타 폴더 보존) 수정·회귀 검증(`TC-CRT-48` `PASS`, pytest `193 passed` · `node --test` `147 passed` · `tsc && vite build` `PASS`) 완료
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique DEFECT-18~20 해결 완료 · DEFECT-21~22 2건 오픈, P1 DEFECT-21 우선 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-20` (P1, 재분석 실패·서버 재시작 시 구 DB 폴백 `critique_updated_at` 신선도 검증으로 거짓 성공 위장 차단 및 `onRecoveryFailed` 정상 호출) 수정·회귀 검증(`TC-CRT-49` `PASS`, `node --test` `149 passed` · `tsc && vite build` `PASS`) 완료
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 DEFECT-20 티켓 해결해줘"` *(또는 남은 3건 연속 처리 시 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`)*
+  > `"03_ai_critique 도메인의 DEFECT-21 티켓 해결해줘"` *(또는 남은 2건 연속 처리 시 `"03_ai_critique 도메인의 남은 DEFECT 티켓 전부 해결해줘"`)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `48/51 (94%)` | `3 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-15 / systematic-debugger / DEFECT-19 (P0) 해결 완료 (TC-CR... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `49/51 (96%)` | `2 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-15 / systematic-debugger / DEFECT-20 (P1) 해결 완료 (TC-CR... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([2026-11~12 초 아카이브](./archive/changelog-2026-12-early.md) · [2026-10~11 아카이브](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-15]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-20` (`🟠 P1`) 해결 완료 (`critiqueStatusHelpers.ts` `parseCritiqueUtcTimestampMs`·`isStaleCompletedCritique`·`evaluateRecoveryPollStatus`·`pollAndRecoverCritiqueWith`·`recoverInterruptedCritique`, `critiqueRequestHelpers.ts` `executeCritiqueRequest`·`createRecoveryDeps`, `usePhotoDetail.ts` `baselineUpdatedAt` 스냅샷 전달, `useCritiqueStatusPolling.ts` `pollAndRecoverCritique` 옵션 전달로 재분석 실패·서버 재시작 시 구 DB 폴백 거짓 성공 위장을 차단하고 `onRecoveryFailed()`를 정상 호출하도록 교정, 최초 생성·시계 오차 내 신규 완료 복구 보존; `TC-CRT-49` `PASS`, `node --test` `149 passed`, `tsc && vite build` `PASS`).
 
 - **`[2026-12-15]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-19` (`🔴 P0`) 해결 완료 (`chat_service.py` `cancel_active_critique_if_running`·`unload_critique_models`, `chat.py` `delete_photo_critique`, `critique_status.py` `deletion_generation`·`is_run_valid_for_persistence`, `critique_db_helpers.py` 재진입 RWLock·`photo_critique_mutation_lock`·커밋 전 유효성/이미지 존재 검증, `folder_manager.py`·`indexing_service.py`·`folders.py` 폴더/좀비/단일 삭제 동기화 및 `deleted_photo_ids` 반환으로 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 유휴 Keep-alive 보존; FE `critiqueRequestHelpers.ts` `cleanupCritiqueClientStateForPhotoIds`·`CritiqueView.tsx` `deleteMutation`·`folderDeletion.ts`·`folderSlice.ts`·`FolderList.tsx`·`usePhotoDetail.ts`로 삭제 대상 컨트롤러/진행상태/토스트만 동기 정리 및 타 폴더 보존; `TC-CRT-48` `PASS`, pytest `193 passed`, `node --test` `147 passed`, `tsc && vite build` `PASS`).
 
