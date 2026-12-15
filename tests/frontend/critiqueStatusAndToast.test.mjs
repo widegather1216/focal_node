@@ -717,3 +717,380 @@ test('REFACTOR-09.1: normalizeCritiqueProgress and resolveCritiqueToastViewState
     100,
   );
 });
+
+test('TC-CRT-49.1: DEFECT-20 pollAndRecoverCritiqueWith rejects stale completed DB fallbacks and triggers onRecoveryFailed', async () => {
+  const origWarn = console.warn;
+  const origError = console.error;
+  console.warn = () => {};
+  console.error = () => {};
+  try {
+    // Case 1: baselineUpdatedAt matches SQLite naive UTC timestamp even within clock-skew window
+    const nowMs = Date.now();
+    const recentBaselineIso = new Date(nowMs - 1000).toISOString();
+    const naiveSameInstant = recentBaselineIso.replace('Z', '');
+    let stalePolls = 0;
+    const staleResult = await pollAndRecoverCritiqueWith(
+      'photo-stale-same',
+      new AbortController().signal,
+      async () => {
+        stalePolls += 1;
+        return {
+          photo_id: 'photo-stale-same',
+          step: 3,
+          total_steps: 3,
+          message: '비평 완료',
+          progress: 100,
+          status: 'completed',
+          critique: 'OLD_STALE_CRITIQUE_FROM_LAST_WEEK',
+          critique_updated_at: naiveSameInstant,
+        };
+      },
+      {
+        maxAttempts: 10,
+        intervalMs: 1,
+        maxConsecutiveIdle: 3,
+        baselineUpdatedAt: recentBaselineIso,
+        requestStartedAtMs: nowMs,
+      },
+    );
+    assert.deepEqual(staleResult, { status: 'timeout', critique: null });
+    assert.equal(stalePolls, 3);
+
+    // Case 2: baselineUpdatedAt exists, but completed response omits critique_updated_at -> rejected as stale
+    let missingTsPolls = 0;
+    let recoveredCount = 0;
+    let failedCount = 0;
+    await recoverInterruptedCritique(
+      {
+        photoId: 'photo-missing-ts',
+        signal: new AbortController().signal,
+        baselineUpdatedAt: '2026-12-08T10:00:00Z',
+        requestStartedAtMs: nowMs,
+        recoverCritique: (id, sig, opts) =>
+          pollAndRecoverCritiqueWith(
+            id,
+            sig,
+            async () => {
+              missingTsPolls += 1;
+              return {
+                photo_id: id,
+                step: 3,
+                total_steps: 3,
+                message: '비평 완료',
+                progress: 100,
+                status: 'completed',
+                critique: 'OLD_CRITIQUE_WITHOUT_TIMESTAMP',
+              };
+            },
+            { maxAttempts: 5, intervalMs: 1, maxConsecutiveIdle: 2, ...opts },
+          ),
+        getSelectedPhotoId: () => 'photo-missing-ts',
+        onRecoveredCritique: () => {
+          recoveredCount += 1;
+        },
+        onRecoveryFailed: () => {
+          failedCount += 1;
+        },
+        invalidateCritiqueQueries: () => {},
+      },
+      new Error('POST failed before start_run'),
+    );
+    assert.equal(missingTsPolls, 2);
+    assert.equal(recoveredCount, 0);
+    assert.equal(failedCount, 1);
+
+    // Case 3: No baselineUpdatedAt cached, but critique_updated_at predates requestStartedAtMs -> rejected as stale
+    const oldTsResult = await pollAndRecoverCritiqueWith(
+      'photo-old-ts',
+      new AbortController().signal,
+      async () => ({
+        photo_id: 'photo-old-ts',
+        step: 3,
+        total_steps: 3,
+        message: '비평 완료',
+        progress: 100,
+        status: 'completed',
+        critique: 'LAST_WEEK_CRITIQUE',
+        critique_updated_at: '2026-12-01T00:00:00',
+      }),
+      {
+        maxAttempts: 5,
+        intervalMs: 1,
+        maxConsecutiveIdle: 2,
+        baselineUpdatedAt: null,
+        requestStartedAtMs: nowMs,
+      },
+    );
+    assert.deepEqual(oldTsResult, { status: 'timeout', critique: null });
+
+    // Case 4: Stale poll followed by real backend processing -> fresh timestamp (within minor clock skew) recovers!
+    let mixedPolls = 0;
+    const freshIso = new Date(nowMs - 2000).toISOString();
+    const mixedResult = await pollAndRecoverCritiqueWith(
+      'photo-mixed-recover',
+      new AbortController().signal,
+      async () => {
+        mixedPolls += 1;
+        if (mixedPolls === 1) {
+          return {
+            photo_id: 'photo-mixed-recover',
+            step: 3,
+            total_steps: 3,
+            message: '비평 완료',
+            progress: 100,
+            status: 'completed',
+            critique: 'OLD_STALE_CRITIQUE',
+            critique_updated_at: '2026-12-01T00:00:00Z',
+          };
+        }
+        if (mixedPolls === 2) {
+          return {
+            photo_id: 'photo-mixed-recover',
+            step: 2,
+            total_steps: 3,
+            message: '지각 앵커 추출 중',
+            progress: 40,
+            status: 'processing',
+          };
+        }
+        return {
+          photo_id: 'photo-mixed-recover',
+          step: 3,
+          total_steps: 3,
+          message: '비평 완료',
+          progress: 100,
+          status: 'completed',
+          critique: 'FRESH_RECOVERED_CRITIQUE',
+          critique_updated_at: freshIso,
+        };
+      },
+      {
+        maxAttempts: 5,
+        intervalMs: 1,
+        maxConsecutiveIdle: 2,
+        baselineUpdatedAt: '2026-12-01T00:00:00Z',
+        requestStartedAtMs: nowMs,
+      },
+    );
+    assert.deepEqual(mixedResult, { status: 'completed', critique: 'FRESH_RECOVERED_CRITIQUE' });
+    assert.equal(mixedPolls, 3);
+
+    // Case 5: First-time critique (no baselineUpdatedAt) recovers cleanly both with fresh timestamp and omitted timestamp
+    const firstTimeNoTs = await pollAndRecoverCritiqueWith(
+      'photo-first-no-ts',
+      new AbortController().signal,
+      async () => ({
+        photo_id: 'photo-first-no-ts',
+        step: 3,
+        total_steps: 3,
+        message: '비평 완료',
+        progress: 100,
+        status: 'completed',
+        critique: 'FIRST_TIME_CRITIQUE_NO_TS',
+      }),
+      {
+        maxAttempts: 3,
+        intervalMs: 1,
+        baselineUpdatedAt: null,
+        requestStartedAtMs: nowMs,
+      },
+    );
+    assert.deepEqual(firstTimeNoTs, { status: 'completed', critique: 'FIRST_TIME_CRITIQUE_NO_TS' });
+  } finally {
+    console.warn = origWarn;
+    console.error = origError;
+  }
+});
+
+test('TC-CRT-49.2: DEFECT-20 executeCritiqueRequest and usePhotoDetail block stale DB fallback false success and recover fresh completions', async (t) => {
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origGetPhotoDetail = api.getPhotoDetail;
+  const origGetPhotoCritique = api.getPhotoCritique;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origWarn = console.warn;
+  const origError = console.error;
+  const initialState = useAppStore.getState();
+
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  console.warn = () => {};
+  console.error = () => {};
+
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    helpers.clearAllPhotoJobCleanupTimers(helpers.activeCritiqueCleanupTimers);
+    api.getCritiqueStatus = origGetCritiqueStatus;
+    api.getPhotoDetail = origGetPhotoDetail;
+    api.getPhotoCritique = origGetPhotoCritique;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    console.warn = origWarn;
+    console.error = origError;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({
+      activeCritiqueJob: initialState.activeCritiqueJob,
+      selectedPhotoId: initialState.selectedPhotoId,
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+      apiPort: initialState.apiPort,
+    });
+    domEnv.restore();
+  });
+
+  // 1. Direct executeCritiqueRequest with fast polling verifies baselineUpdatedAt + requestStartedAtMs propagation
+  const controllersByPhoto = new Map();
+  const timersByPhoto = new Map();
+  const generatingIds = new Set();
+  let activeText = '기존 비평입니다.';
+  let recordedError = null;
+
+  await helpers.executeCritiqueRequest({
+    photoId: 'photo-req-stale',
+    baselineUpdatedAt: '2026-12-10T08:00:00Z',
+    controllersByPhoto,
+    timersByPhoto,
+    isGenerating: (id) => generatingIds.has(id),
+    isMounted: () => true,
+    getSelectedPhotoId: () => 'photo-req-stale',
+    requestCritique: async () => {
+      throw new Error('Backend restarted before start_run');
+    },
+    recoverCritique: (id, sig, opts) =>
+      pollAndRecoverCritiqueWith(
+        id,
+        sig,
+        async () => ({
+          photo_id: id,
+          step: 3,
+          total_steps: 3,
+          message: '비평 완료',
+          progress: 100,
+          status: 'completed',
+          critique: 'OLD_STALE_CRITIQUE_FROM_LAST_WEEK',
+          critique_updated_at: '2026-12-10T08:00:00',
+        }),
+        { maxAttempts: 5, intervalMs: 1, maxConsecutiveIdle: 2, ...opts },
+      ),
+    recoverInterruptedCritique,
+    addGeneratingPhotoId: (id) => generatingIds.add(id),
+    removeGeneratingPhotoId: (id) => generatingIds.delete(id),
+    setActiveCritiqueJob: () => {},
+    getActiveCritiqueJobPhotoId: () => 'photo-req-stale',
+    onSetActiveCritiqueText: (text) => {
+      activeText = text;
+    },
+    onSetError: (_id, msg) => {
+      recordedError = msg;
+    },
+    onClearError: () => {
+      recordedError = null;
+    },
+    invalidateCritiqueQueries: () => {},
+  });
+  assert.equal(activeText, '기존 비평입니다.');
+  assert.equal(recordedError, helpers.DEFAULT_CRITIQUE_ERROR_MESSAGE);
+  helpers.clearAllPhotoJobCleanupTimers(timersByPhoto);
+
+  // 2. Real usePhotoDetail integration: existing critique re-analysis failure + DB fallback must surface error
+  configureApiPortProvider(() => 43210);
+  const existingUpdatedAt = '2026-12-13T10:00:00Z';
+  let currentPhotoCritique = '기존 저장된 비평 본문입니다.';
+  let currentPhotoUpdatedAt = existingUpdatedAt;
+
+  api.getPhotoDetail = async (id) => ({
+    id,
+    file_name: 'reanalyze20.jpg',
+    file_path: '/photos/reanalyze20.jpg',
+    file_size: 2048,
+    mime_type: 'image/jpeg',
+    is_favorite: false,
+    metadata: null,
+    ai_analysis: {
+      caption: 'Caption',
+      tags: ['portrait'],
+      aesthetic_tags: [],
+      is_user_edited: false,
+      critique: currentPhotoCritique,
+      critique_en: null,
+      overall_score: 88,
+      iaa_score: 90,
+      iqa_score: 85,
+      ista_score: 86,
+      critique_updated_at: currentPhotoUpdatedAt,
+    },
+  });
+
+  let latestDetail = null;
+  function DetailProbe20() {
+    latestDetail = usePhotoDetail();
+    return null;
+  }
+
+  await React.act(async () => {
+    useAppStore.setState({
+      apiPort: 43210,
+      selectedPhotoId: 'photo-20-reanalyze',
+      activeCritiqueJob: null,
+      generatingCritiquePhotoIds: new Set(),
+    });
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(DetailProbe20)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  assert.equal(latestDetail?.critique, '기존 저장된 비평 본문입니다.');
+
+  // Speed up recovery polling via setTimeout patch scoped to 1500ms recovery interval?
+  // Instead, use a short wait: 3 stale polls * 1500ms = 3000ms (2 intervals between 3 attempts).
+  api.getPhotoCritique = async () => {
+    throw new Error('500 Internal Server Error before start_run');
+  };
+  api.getCritiqueStatus = async (id) => ({
+    photo_id: id,
+    step: 3,
+    total_steps: 3,
+    message: '비평 완료',
+    progress: 100,
+    status: 'completed',
+    critique: 'OLD_STALE_CRITIQUE_FROM_LAST_WEEK',
+    critique_updated_at: '2026-12-13T10:00:00',
+  });
+
+  await React.act(async () => {
+    await latestDetail.handleRequestCritique();
+  });
+  assert.equal(latestDetail.critique, '기존 저장된 비평 본문입니다.');
+  assert.equal(latestDetail.critiqueError, helpers.DEFAULT_CRITIQUE_ERROR_MESSAGE);
+
+  // 3. Re-analysis recovers properly when backend actually completes with a fresh critique_updated_at
+  const freshCompletedAt = new Date(Date.now() + 1000).toISOString();
+  currentPhotoCritique = '새로운 AI 비평 본문입니다.';
+  currentPhotoUpdatedAt = freshCompletedAt;
+  api.getCritiqueStatus = async (id) => ({
+    photo_id: id,
+    step: 3,
+    total_steps: 3,
+    message: '비평 완료',
+    progress: 100,
+    status: 'completed',
+    critique: '새로운 AI 비평 본문입니다.',
+    critique_updated_at: freshCompletedAt,
+  });
+
+  await React.act(async () => {
+    await latestDetail.handleRequestCritique();
+  });
+  assert.equal(latestDetail.critique, '새로운 AI 비평 본문입니다.');
+  assert.equal(latestDetail.critiqueError, null);
+});
