@@ -1135,3 +1135,368 @@ def test_refactor_14_unipercept_input_validation_enforces_file_check_even_with_c
         adapter._validate_vqa_inputs(missing_path, pil_img=None)
 
 
+def test_defect_18_load_unipercept_releases_failed_models_outside_except_before_fallback(monkeypatch):
+    """
+    DEFECT-18 / TC-CRT-47 (Red -> Green):
+    When primary (bfloat16) or local-snapshot fallback (float32) model loads fail,
+    failed model instances must NOT remain pinned by except frame tracebacks/__context__
+    when subsequent fallback/remote loads execute.
+    """
+    import gc
+    import weakref
+    import transformers
+    import services.unipercept_runtime as runtime_mod
+
+    created_refs = []
+    alive_at_stage_start = []
+    mps_sync_calls = []
+
+    class TrackedModel:
+        def __init__(self, label: str, fail_on_to: bool = True):
+            self.label = label
+            self.fail_on_to = fail_on_to
+            self.self_cycle = self  # Simulate nn.Module reference cycle
+
+        def to(self, device):
+            if self.fail_on_to:
+                raise RuntimeError(f"MPS OOM in {self.label}")
+            return self
+
+        def eval(self):
+            return self
+
+    stage_labels = ["local_bfloat16", "local_float32", "remote_bfloat16", "remote_float32"]
+
+    def fake_from_pretrained(model_id, *args, **kwargs):
+        gc.collect()
+        stage_idx = len(created_refs)
+        alive_at_stage_start.append((stage_labels[stage_idx], [ref() is not None for ref in created_refs]))
+        should_fail = stage_idx < 3
+        model_obj = TrackedModel(stage_labels[stage_idx], fail_on_to=should_fail)
+        created_refs.append(weakref.ref(model_obj))
+        return model_obj
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", fake_from_pretrained)
+    monkeypatch.setattr(runtime_mod, "_has_cached_model_snapshot", lambda *a: True)
+    monkeypatch.setattr(
+        "services.base_model.clear_mps_cache",
+        lambda synchronize=False: mps_sync_calls.append(synchronize) or True,
+    )
+    monkeypatch.setattr(
+        runtime_mod,
+        "clear_mps_cache",
+        lambda synchronize=False: mps_sync_calls.append(synchronize) or True,
+        raising=False,
+    )
+
+    loaded_model, _, _, _ = runtime_mod.load_unipercept_components(
+        "widegather/unipercept-mirror", "cpu", "bfloat16", False
+    )
+    assert loaded_model.label == "remote_float32"
+    assert alive_at_stage_start == [
+        ("local_bfloat16", []),
+        ("local_float32", [False]),
+        ("remote_bfloat16", [False, False]),
+        ("remote_float32", [False, False, False]),
+    ]
+    assert True in mps_sync_calls
+
+
+@pytest.mark.asyncio
+async def test_defect_18_chat_pipeline_releases_failed_unipercept_model_before_gemma_fallback(monkeypatch, tmp_path):
+    """
+    DEFECT-18 / TC-CRT-47 (Red -> Green):
+    When _run_unipercept_stage fails with a failed model/tensor in traceback frames,
+    _execute_unipercept_critique_pipeline must exit the except block, clear frames,
+    gc.collect() + synchronize MPS under GPU_LOCK, and only then invoke Gemma 4 fallback.
+    """
+    import gc
+    import weakref
+    import services.chat_service as chat_mod
+    from services.critique_status import CritiqueCancelledException, critique_status_manager
+
+    class PinObject:
+        def __init__(self, tag: str):
+            self.tag = tag
+            self.cycle = self
+
+    pinned_refs = []
+    alive_during_gemma = []
+    mps_sync_before_gemma = []
+
+    async def failing_unipercept_stage(file_path, meta_data, photo_id, run_id=None):
+        failed_model = PinObject("failed_uni_model")
+        failed_vit = PinObject("failed_vit_embeds")
+        pinned_refs.extend([weakref.ref(failed_model), weakref.ref(failed_vit)])
+        raise RuntimeError("UniPercept VQA crashed mid-inference")
+
+    async def spy_gemma_pipeline(file_path, meta_data, photo_id, run_id=None):
+        gc.collect()
+        alive_during_gemma.extend(ref() is not None for ref in pinned_refs)
+        return "Gemma 4 fallback critique", None, None
+
+    monkeypatch.setattr(chat_mod, "_run_unipercept_stage", failing_unipercept_stage)
+    monkeypatch.setattr(chat_mod, "_execute_gemma_critique_pipeline", spy_gemma_pipeline)
+    monkeypatch.setattr(
+        chat_mod,
+        "clear_mps_cache",
+        lambda synchronize=False: mps_sync_before_gemma.append(synchronize) or True,
+    )
+
+    outcome = {"engine_used": "unipercept"}
+    critique_text, _, _ = await chat_mod._execute_unipercept_critique_pipeline(
+        str(tmp_path / "img.jpg"), {}, "defect_18_chat_photo", run_id=None, engine_outcome=outcome
+    )
+    assert critique_text == "Gemma 4 fallback critique"
+    assert outcome["engine_used"] == "gemma4"
+    assert alive_during_gemma == [False, False]
+    assert mps_sync_before_gemma == [True]
+
+    # Cancellation must still propagate immediately without Gemma fallback
+    async def cancelled_unipercept_stage(file_path, meta_data, photo_id, run_id=None):
+        raise CritiqueCancelledException("cancelled")
+
+    monkeypatch.setattr(chat_mod, "_run_unipercept_stage", cancelled_unipercept_stage)
+    with pytest.raises(CritiqueCancelledException):
+        await chat_mod._execute_unipercept_critique_pipeline(
+            str(tmp_path / "img.jpg"), {}, "defect_18_chat_cancel", run_id=critique_status_manager.reset("defect_18_chat_cancel")
+        )
+
+
+def test_defect_18_adapter_finally_releases_vit_embeds_and_pixel_values_before_unload(monkeypatch, tmp_path):
+    """
+    DEFECT-18 / TC-CRT-47 (Red -> Green):
+    generate_full_ensemble_critique, generate_vr_scores, and generate_perceptual_anchor_vqa
+    must drop caller-frame references to pixel_values/vit_embeds BEFORE clear_mps_cache and
+    unload_model() execute in finally (both on success and on exception).
+    """
+    import gc
+    import weakref
+    from PIL import Image
+    import services.unipercept_adapter as uni_mod
+
+    img_file = tmp_path / "sample.jpg"
+    Image.new("RGB", (16, 16)).save(str(img_file), format="JPEG")
+
+    class TrackedTensor:
+        def __init__(self, label: str):
+            self.label = label
+            self.cycle = self
+
+    def make_adapter():
+        adapter = UniPerceptAdapter()
+        adapter.device = "cpu"
+        adapter.model = type("StubModel", (), {"extract_feature": lambda self, pv: TrackedTensor("vit_embeds")})()
+        adapter.tokenizer = object()
+        monkeypatch.setattr(
+            adapter,
+            "_load_model_locked",
+            lambda **kw: setattr(adapter, "model", type("StubModel", (), {})())
+            or setattr(adapter, "tokenizer", object()),
+        )
+        return adapter
+
+    # 1. generate_full_ensemble_critique on error mid-pipeline
+    adapter1 = make_adapter()
+    refs_ensemble = {}
+    alive_at_unload = []
+    alive_at_mps_clear = []
+
+    def make_pv(pil_img, **kw):
+        pv = TrackedTensor("ensemble_pv")
+        refs_ensemble["pv"] = weakref.ref(pv)
+        return pv
+
+    def make_vit(pv, **kw):
+        vit = TrackedTensor("ensemble_vit")
+        refs_ensemble["vit"] = weakref.ref(vit)
+        return vit
+
+    monkeypatch.setattr(adapter1, "_safe_prepare_pixel_values", make_pv)
+    monkeypatch.setattr(adapter1, "_extract_shared_visual_embeddings", make_vit)
+
+    def fail_during_vqa(*args, **kwargs):
+        raise RuntimeError("VQA inference failed")
+
+    monkeypatch.setattr(adapter1, "generate_vr_scores", lambda *a, **kw: {"overall": 80, "iaa": 80, "iqa": 80, "ista": 80})
+    monkeypatch.setattr(adapter1, "generate_perceptual_anchor_vqa", fail_during_vqa)
+
+    orig_unload = adapter1.unload_model
+
+    def spy_unload():
+        gc.collect()
+        alive_at_unload.append((refs_ensemble["pv"]() is not None, refs_ensemble["vit"]() is not None))
+        return orig_unload()
+
+    def spy_clear_ensemble_mps(synchronize=False):
+        gc.collect()
+        alive_at_mps_clear.append((refs_ensemble["pv"]() is not None, refs_ensemble["vit"]() is not None))
+        return True
+
+    monkeypatch.setattr(adapter1, "unload_model", spy_unload)
+    monkeypatch.setattr(uni_mod, "clear_mps_cache", spy_clear_ensemble_mps)
+
+    with pytest.raises(RuntimeError, match="VQA inference failed"):
+        adapter1.generate_full_ensemble_critique(str(img_file))
+
+    assert alive_at_unload == [(False, False)], f"Refs alive at unload_model(): {alive_at_unload}"
+    assert alive_at_mps_clear and all(entry == (False, False) for entry in alive_at_mps_clear), (
+        f"Refs alive at clear_mps_cache(): {alive_at_mps_clear}"
+    )
+
+    # 1b. generate_full_ensemble_critique on SUCCESS also releases pv/vit before unload while preserving pil_img in result
+    alive_at_unload.clear()
+    alive_at_mps_clear.clear()
+    monkeypatch.setattr(
+        adapter1,
+        "generate_perceptual_anchor_vqa",
+        lambda *a, **kw: "Sharp framing and natural light.",
+    )
+    success_res = adapter1.generate_full_ensemble_critique(str(img_file))
+    assert success_res["pil_img"] is not None
+    assert alive_at_unload == [(False, False)]
+    assert alive_at_mps_clear and all(entry == (False, False) for entry in alive_at_mps_clear)
+
+    # 2. generate_vr_scores standalone (creates its own pixel_values) on error
+    adapter2 = make_adapter()
+    vr_pv_ref = []
+    vr_alive_at_clear = []
+
+    def make_vr_pv(pil_img, **kw):
+        pv = TrackedTensor("vr_pv")
+        vr_pv_ref.append(weakref.ref(pv))
+        return pv
+
+    def spy_clear_vr_mps(synchronize=False):
+        gc.collect()
+        vr_alive_at_clear.append(vr_pv_ref[0]() is not None)
+        return True
+
+    monkeypatch.setattr(adapter2, "_safe_prepare_pixel_values", make_vr_pv)
+    monkeypatch.setattr(adapter2, "_run_vr_domains", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("VR fail")))
+    monkeypatch.setattr(uni_mod, "clear_mps_cache", spy_clear_vr_mps)
+
+    with pytest.raises(RuntimeError, match="VR fail"):
+        adapter2.generate_vr_scores(str(img_file))
+    assert vr_alive_at_clear and all(alive is False for alive in vr_alive_at_clear)
+
+    # 3. generate_perceptual_anchor_vqa standalone (creates its own pixel_values) on error
+    adapter3 = make_adapter()
+    vqa_pv_ref = []
+    vqa_alive_at_clear = []
+
+    def make_vqa_pv(pil_img, **kw):
+        pv = TrackedTensor("vqa_pv")
+        vqa_pv_ref.append(weakref.ref(pv))
+        return pv
+
+    def spy_clear_vqa_mps(synchronize=False):
+        gc.collect()
+        vqa_alive_at_clear.append(vqa_pv_ref[0]() is not None)
+        return True
+
+    monkeypatch.setattr(adapter3, "_safe_prepare_pixel_values", make_vqa_pv)
+    monkeypatch.setattr(
+        adapter3,
+        "_run_single_vqa_domain_inference",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("VQA standalone fail")),
+    )
+    monkeypatch.setattr(uni_mod, "clear_mps_cache", spy_clear_vqa_mps)
+
+    with pytest.raises(RuntimeError, match="VQA standalone fail"):
+        adapter3.generate_perceptual_anchor_vqa(str(img_file))
+    assert vqa_alive_at_clear and all(alive is False for alive in vqa_alive_at_clear)
+
+
+def test_defect_18_load_model_locked_fallback_preserves_gpu_lock_hierarchy(monkeypatch):
+    """
+    DEFECT-18 / GOTCHA-04:
+    When UniPerceptAdapter.load_model() triggers primary->fallback inside _load_model_locked
+    (while GPU_LOCK -> self.lock are held), _release_failed_load_memory must NOT invert
+    self.lock -> GPU_LOCK.
+    """
+    import threading
+    import transformers
+    import services.base_model as base_mod
+    import services.unipercept_adapter as uni_mod
+    import services.unipercept_runtime as runtime_mod
+
+    held_state = threading.local()
+
+    def held_names():
+        names = getattr(held_state, "names", None)
+        if names is None:
+            names = []
+            held_state.names = names
+        return names
+
+    class OrderCheckedRLock:
+        def __init__(self, name: str):
+            self.name = name
+            self._lock = threading.RLock()
+
+        def acquire(self, blocking: bool = True, timeout: float = -1):
+            if self.name == "GPU_LOCK" and any(n.endswith(".lock") for n in held_names()):
+                raise AssertionError(f"Lock inversion: {held_names()} -> GPU_LOCK")
+            ok = self._lock.acquire(blocking) if timeout < 0 else self._lock.acquire(blocking, timeout)
+            if ok:
+                held_names().append(self.name)
+            return ok
+
+        def release(self):
+            names = held_names()
+            if names and names[-1] == self.name:
+                names.pop()
+            self._lock.release()
+
+        def __enter__(self):
+            self.acquire()
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            self.release()
+            return False
+
+        def _is_owned(self) -> bool:
+            return self.name in held_names()
+
+    tracked_gpu = OrderCheckedRLock("GPU_LOCK")
+    monkeypatch.setattr(base_mod, "GPU_LOCK", tracked_gpu)
+    monkeypatch.setattr(uni_mod, "GPU_LOCK", tracked_gpu)
+    monkeypatch.setattr(runtime_mod, "GPU_LOCK", tracked_gpu)
+
+    class DummyModel:
+        def to(self, device):
+            return self
+
+        def eval(self):
+            return self
+
+    attempts = []
+
+    def fail_first_succeed_second(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError("Primary load failed")
+        return DummyModel()
+
+    monkeypatch.setattr(transformers.AutoTokenizer, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoProcessor, "from_pretrained", lambda *a, **kw: object())
+    monkeypatch.setattr(transformers.AutoModel, "from_pretrained", fail_first_succeed_second)
+    monkeypatch.setattr(runtime_mod, "_has_cached_model_snapshot", lambda *a: False)
+
+    adapter = UniPerceptAdapter()
+    adapter.device = "cpu"
+    adapter.torch_dtype = "bfloat16"
+    adapter.lock = OrderCheckedRLock("uni.lock")
+    adapter._state_cond = threading.Condition(adapter.lock)
+
+    adapter.load_model()
+    assert len(attempts) == 2
+    assert adapter.model is not None
+    adapter.unload_model()
+
+
+
