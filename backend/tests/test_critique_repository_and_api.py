@@ -717,5 +717,107 @@ async def test_defect_19_api_delete_critique_while_running_clears_status_and_blo
     assert res["status"] == "cancelled"
 
 
+def test_defect_21_non_finite_db_scores_and_f_number_do_not_crash_endpoints(client, db_session):
+    """
+    DEFECT-21 / TC-CRT-50 (Red -> Green):
+    Non-finite float values (inf/-inf/nan/bool) persisted in SQLite or ORM objects
+    must be sanitized to None by _to_critique_item_response, AIAnalysis.to_dict,
+    and Image.to_detail_dict without causing HTTP 500 on /api/chat/critiques or /api/photos/{id}.
+    """
+    from sqlalchemy import text
+    from api.chat import _to_critique_item_response
+
+    now = datetime.now(timezone.utc)
+    img_bad, meta_bad = _create_test_photo(db_session, "def21_bad", "def21_bad.jpg")
+    meta_bad.f_number = float("inf")
+    ai_bad = models.AIAnalysis(
+        image_id="def21_bad",
+        critique="Corrupted scores critique",
+        critique_updated_at=now,
+        overall_score=float("inf"),
+        iaa_score=float("-inf"),
+        iqa_score=82.0,
+        ista_score=float("inf"),
+    )
+
+    _create_test_photo(db_session, "def21_good", "def21_good.jpg")
+    ai_good = models.AIAnalysis(
+        image_id="def21_good",
+        critique="Healthy scores critique",
+        critique_updated_at=now,
+        overall_score=88.0,
+        iaa_score=90.0,
+        iqa_score=86.0,
+        ista_score=87.0,
+    )
+    db_session.add_all([ai_bad, ai_good])
+    db_session.commit()
+
+    # Also test string 'nan' stored in SQLite dynamic float column for a third row
+    img_nan, meta_nan = _create_test_photo(db_session, "def21_nan", "def21_nan.jpg")
+    db_session.commit()
+    db_session.execute(
+        text(
+            "INSERT INTO ai_analysis (image_id, critique, critique_updated_at, is_user_edited, overall_score, iaa_score, iqa_score, ista_score) "
+            "VALUES (:id, :critique, :ts, 0, 'nan', 'inf', '-inf', 79.5)"
+        ),
+        {"id": "def21_nan", "critique": "String NaN critique", "ts": now},
+    )
+    db_session.commit()
+
+    # 1. GET /api/chat/critiques must succeed with HTTP 200 and sanitize non-finite values to None
+    critiques_resp = client.get("/api/chat/critiques?sort_by=recent")
+    assert critiques_resp.status_code == 200
+    by_id = {item["photo_id"]: item for item in critiques_resp.json()}
+
+    assert by_id["def21_bad"]["overall_score"] is None
+    assert by_id["def21_bad"]["iaa_score"] is None
+    assert by_id["def21_bad"]["iqa_score"] == 82.0
+    assert by_id["def21_bad"]["ista_score"] is None
+    assert by_id["def21_bad"]["f_number"] is None
+
+    assert by_id["def21_nan"]["overall_score"] is None
+    assert by_id["def21_nan"]["iaa_score"] is None
+    assert by_id["def21_nan"]["iqa_score"] is None
+    assert by_id["def21_nan"]["ista_score"] == 79.5
+
+    assert by_id["def21_good"]["overall_score"] == 88.0
+    assert by_id["def21_good"]["f_number"] == 1.4
+
+    # 2. GET /api/photos/{id} must succeed with HTTP 200 and sanitize non-finite values to None
+    detail_resp = client.get("/api/photos/def21_bad")
+    assert detail_resp.status_code == 200
+    detail_json = detail_resp.json()
+    assert detail_json["metadata"]["f_number"] is None
+    assert detail_json["ai_analysis"]["overall_score"] is None
+    assert detail_json["ai_analysis"]["iaa_score"] is None
+    assert detail_json["ai_analysis"]["iqa_score"] == 82.0
+    assert detail_json["ai_analysis"]["ista_score"] is None
+
+    # 3. Direct in-memory NaN / bool sanitization check on to_dict and _to_critique_item_response
+    transient_ai = models.AIAnalysis(
+        image_id="def21_bad",
+        critique="Transient",
+        overall_score=float("nan"),
+        iaa_score=True,
+        iqa_score=float("-inf"),
+        ista_score=85.0,
+    )
+    transient_dict = transient_ai.to_dict()
+    assert transient_dict["overall_score"] is None
+    assert transient_dict["iaa_score"] is None
+    assert transient_dict["iqa_score"] is None
+    assert transient_dict["ista_score"] == 85.0
+
+    transient_meta = models.ImageMetadata(image_id="def21_bad", f_number=float("nan"))
+    item_resp = _to_critique_item_response(transient_ai, img_bad, transient_meta)
+    assert item_resp.f_number is None
+    assert item_resp.overall_score is None
+    assert item_resp.iaa_score is None
+    assert item_resp.iqa_score is None
+    assert item_resp.ista_score == 85.0
+
+
+
 
 

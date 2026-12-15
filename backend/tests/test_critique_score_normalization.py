@@ -392,3 +392,151 @@ def test_defect_08_non_finite_scores_sanitized_for_db_and_json_response(db_sessi
             assert items[0]["ista_score"] == 84.0
     finally:
         app.dependency_overrides.clear()
+
+
+def test_defect_21_adaptive_backfill_skips_corrupted_rows_without_rollback():
+    """
+    DEFECT-21 / TC-CRT-50 (Red -> Green):
+    Corrupted non-finite scores in one row must not crash _backfill_adaptive_overall_scores
+    or roll back updates for valid rows; non-finite EXIF optics must fall back to Mode D.
+    """
+    from database import _backfill_adaptive_overall_scores
+
+    fresh_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    run_migrations(fresh_engine)
+
+    Session = sessionmaker(bind=fresh_engine)
+    with Session() as session:
+        images = [
+            models.Image(id=pid, parent_dir="/test", file_name=f"{pid}.jpg", file_path=f"/test/{pid}.jpg", file_size=100, file_mtime=1.0, mime_type="image/jpeg")
+            for pid in ("p_corrupt_iaa", "p_corrupt_iqa", "p_corrupt_optics", "p_good", "p_heal_overall")
+        ]
+        session.add_all(images)
+        session.add_all([
+            models.ImageMetadata(image_id="p_corrupt_optics", f_number=float("inf"), iso=100),
+            models.ImageMetadata(image_id="p_good", f_number=1.4, iso=100),
+        ])
+        session.add_all([
+            models.AIAnalysis(
+                image_id="p_corrupt_iaa",
+                critique="c1",
+                iaa_score=float("inf"),
+                iqa_score=80.0,
+                ista_score=80.0,
+                overall_score=70.0,
+            ),
+            models.AIAnalysis(
+                image_id="p_corrupt_iqa",
+                critique="c2",
+                iaa_score=85.0,
+                iqa_score=float("-inf"),
+                ista_score=80.0,
+                overall_score=70.0,
+            ),
+            models.AIAnalysis(
+                image_id="p_corrupt_optics",
+                critique="c3",
+                iaa_score=90.0,
+                iqa_score=70.0,
+                ista_score=60.0,
+                overall_score=75.0,
+            ),
+            models.AIAnalysis(
+                image_id="p_good",
+                critique="c4",
+                iaa_score=90.0,
+                iqa_score=70.0,
+                ista_score=60.0,
+                overall_score=75.0,
+            ),
+            models.AIAnalysis(
+                image_id="p_heal_overall",
+                critique="c5",
+                iaa_score=80.0,
+                iqa_score=70.0,
+                ista_score=60.0,
+                overall_score=float("inf"),
+            ),
+        ])
+        session.commit()
+
+    _backfill_adaptive_overall_scores(fresh_engine)
+
+    with Session() as session:
+        p_good = session.query(models.AIAnalysis).filter_by(image_id="p_good").first()
+        p_corrupt_optics = session.query(models.AIAnalysis).filter_by(image_id="p_corrupt_optics").first()
+        p_heal_overall = session.query(models.AIAnalysis).filter_by(image_id="p_heal_overall").first()
+        p_corrupt_iaa = session.query(models.AIAnalysis).filter_by(image_id="p_corrupt_iaa").first()
+        p_corrupt_iqa = session.query(models.AIAnalysis).filter_by(image_id="p_corrupt_iqa").first()
+
+        assert p_good.overall_score == 86.0
+        assert p_corrupt_optics.overall_score == 84.0
+        assert p_heal_overall.overall_score == 76.0
+        assert p_corrupt_iaa.overall_score == 70.0
+        assert p_corrupt_iqa.overall_score == 70.0
+
+
+def test_defect_21_backfill_critique_scores_coalesce_preserves_existing_subscores():
+    """
+    DEFECT-21 / TC-CRT-50 (Red -> Green):
+    _backfill_critique_scores must use COALESCE so existing non-NULL sub-scores
+    (iaa_score/iqa_score/ista_score) are preserved instead of overwritten with NULL.
+    """
+    fresh_engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    run_migrations(fresh_engine)
+
+    Session = sessionmaker(bind=fresh_engine)
+    with Session() as session:
+        session.add_all([
+            models.Image(id="p_preserve", parent_dir="/test", file_name="p_preserve.jpg", file_path="/test/p_preserve.jpg", file_size=100, file_mtime=1.0, mime_type="image/jpeg"),
+            models.Image(id="p_partial", parent_dir="/test", file_name="p_partial.jpg", file_path="/test/p_partial.jpg", file_size=100, file_mtime=1.0, mime_type="image/jpeg"),
+        ])
+        session.add_all([
+            models.AIAnalysis(
+                image_id="p_preserve",
+                critique="[품질/미학 점수: 80점 / 100점]\n비평 본문...",
+                overall_score=None,
+                iaa_score=85.0,
+                iqa_score=75.0,
+                ista_score=70.0,
+            ),
+            models.AIAnalysis(
+                image_id="p_partial",
+                critique=(
+                    "[6-Way 앙상블 비평 스코어보드]\n"
+                    "- 최종 종합 평점: 88점 / 100점\n"
+                    "- 미학 및 구도 (IAA): 91점\n"
+                    "- 화질 및 선명도 (IQA): 84점\n"
+                    "- 구조 및 질감 (ISTA): 86점\n"
+                ),
+                overall_score=None,
+                iaa_score=95.0,
+                iqa_score=None,
+                ista_score=None,
+            ),
+        ])
+        session.commit()
+
+    _backfill_critique_scores(fresh_engine)
+
+    with Session() as session:
+        preserved = session.query(models.AIAnalysis).filter_by(image_id="p_preserve").first()
+        assert preserved.overall_score == 80.0
+        assert preserved.iaa_score == 85.0
+        assert preserved.iqa_score == 75.0
+        assert preserved.ista_score == 70.0
+
+        partial = session.query(models.AIAnalysis).filter_by(image_id="p_partial").first()
+        assert partial.overall_score == 88.0
+        assert partial.iaa_score == 95.0
+        assert partial.iqa_score == 84.0
+        assert partial.ista_score == 86.0
+
