@@ -2,7 +2,7 @@ import datetime
 import json
 from sqlalchemy import Column, String, Integer, Float, DateTime, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
-from database import Base
+from database import Base, sanitize_finite_float
 
 def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
@@ -43,11 +43,11 @@ class Image(Base):
         capture_date_str = image_metadata.capture_date.isoformat() if image_metadata and image_metadata.capture_date else None
         lightweight_metadata = (
             {
-                "f_number": image_metadata.f_number,
+                "f_number": sanitize_finite_float(image_metadata.f_number),
                 "shutter_speed": image_metadata.shutter_speed,
                 "iso": image_metadata.iso,
-                "focal_length": image_metadata.focal_length,
-                "focal_length_35mm": image_metadata.focal_length_35mm,
+                "focal_length": sanitize_finite_float(image_metadata.focal_length),
+                "focal_length_35mm": sanitize_finite_float(image_metadata.focal_length_35mm),
             }
             if image_metadata
             else None
@@ -75,10 +75,10 @@ class Image(Base):
             "color_space": meta.color_space if meta else "sRGB",
             "camera_model": meta.camera_model if meta else None,
             "lens_model": meta.lens_model if meta else None,
-            "f_number": meta.f_number if meta else None,
-            "focal_length": meta.focal_length if meta else None,
-            "focal_length_35mm": meta.focal_length_35mm if meta else None,
-            "crop_factor": meta.crop_factor if meta else None,
+            "f_number": sanitize_finite_float(meta.f_number) if meta else None,
+            "focal_length": sanitize_finite_float(meta.focal_length) if meta else None,
+            "focal_length_35mm": sanitize_finite_float(meta.focal_length_35mm) if meta else None,
+            "crop_factor": sanitize_finite_float(meta.crop_factor) if meta else None,
             "sensor_format": meta.sensor_format if meta else None,
             "shutter_speed": meta.shutter_speed if meta else None,
             "iso": meta.iso if meta else None,
@@ -166,10 +166,10 @@ class AIAnalysis(Base):
             "is_user_edited": bool(self.is_user_edited),
             "critique": self.critique,
             "critique_en": self.critique_en,
-            "overall_score": self.overall_score,
-            "iaa_score": self.iaa_score,
-            "iqa_score": self.iqa_score,
-            "ista_score": self.ista_score,
+            "overall_score": sanitize_finite_float(self.overall_score),
+            "iaa_score": sanitize_finite_float(self.iaa_score),
+            "iqa_score": sanitize_finite_float(self.iqa_score),
+            "ista_score": sanitize_finite_float(self.ista_score),
             "critique_updated_at": updated_at_str,
         }
 

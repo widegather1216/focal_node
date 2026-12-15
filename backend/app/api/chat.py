@@ -4,7 +4,7 @@ from typing import List, Literal, Optional
 import models
 
 import schemas
-from database import get_db
+from database import get_db, sanitize_finite_float
 from repositories.photo_repository import PhotoRepository
 from services.chat_service import ChatService, PhotoNotFoundError
 
@@ -58,15 +58,15 @@ def _to_critique_item_response(
         capture_date=capture_date_str,
         camera_model=meta.camera_model if meta else None,
         lens_model=meta.lens_model if meta else None,
-        f_number=meta.f_number if meta else None,
+        f_number=sanitize_finite_float(meta.f_number) if meta else None,
         shutter_speed=meta.shutter_speed if meta else None,
         iso=meta.iso if meta else None,
         critique=ai.critique,
         critique_en=ai.critique_en,
-        overall_score=ai.overall_score,
-        iaa_score=ai.iaa_score,
-        iqa_score=ai.iqa_score,
-        ista_score=ai.ista_score,
+        overall_score=sanitize_finite_float(ai.overall_score),
+        iaa_score=sanitize_finite_float(ai.iaa_score),
+        iqa_score=sanitize_finite_float(ai.iqa_score),
+        ista_score=sanitize_finite_float(ai.ista_score),
         critique_updated_at=updated_at_str,
     )
 

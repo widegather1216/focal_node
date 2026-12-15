@@ -2,8 +2,9 @@
 
 import json
 import logging
+import math
 import os
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import OperationalError
@@ -113,20 +114,37 @@ def _resolve_overall_calculator() -> Optional[Callable]:
             return None
 
 
+def sanitize_finite_float(value: Any) -> Optional[float]:
+    """Coerces a numeric value to a finite float, returning None for bool, NaN, Inf, or invalid types."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return numeric if math.isfinite(numeric) else None
+
+
 def _apply_critique_score_backfill_row(conn, image_id: str, critique_text: str, parser_fn: Callable) -> bool:
     scores = parser_fn(critique_text)
-    if not any(val is not None for val in scores.values()):
+    overall = sanitize_finite_float(scores.get("overall"))
+    iaa = sanitize_finite_float(scores.get("iaa"))
+    iqa = sanitize_finite_float(scores.get("iqa"))
+    ista = sanitize_finite_float(scores.get("ista"))
+    if overall is None and iaa is None and iqa is None and ista is None:
         return False
     conn.execute(
         text(
-            "UPDATE ai_analysis SET overall_score = :overall, iaa_score = :iaa, "
-            "iqa_score = :iqa, ista_score = :ista WHERE image_id = :image_id"
+            "UPDATE ai_analysis SET overall_score = COALESCE(overall_score, :overall), "
+            "iaa_score = COALESCE(iaa_score, :iaa), "
+            "iqa_score = COALESCE(iqa_score, :iqa), "
+            "ista_score = COALESCE(ista_score, :ista) WHERE image_id = :image_id"
         ),
         {
-            "overall": scores.get("overall"),
-            "iaa": scores.get("iaa"),
-            "iqa": scores.get("iqa"),
-            "ista": scores.get("ista"),
+            "overall": overall,
+            "iaa": iaa,
+            "iqa": iqa,
+            "ista": ista,
             "image_id": image_id,
         },
     )
@@ -157,14 +175,31 @@ def _apply_adaptive_backfill_row(conn, row: tuple, calculator_fn: Callable) -> b
     image_id, iaa_raw, iqa_raw, ista_raw, current_raw, f_num_raw, iso_raw = row
     if iaa_raw is None:
         return False
-    iaa = float(iaa_raw)
-    iqa = float(iqa_raw) if iqa_raw is not None else iaa
-    ista = float(ista_raw) if ista_raw is not None else iaa
-    current_overall = float(current_raw) if current_raw is not None else None
-    f_number = float(f_num_raw) if f_num_raw is not None else None
-    iso = float(iso_raw) if iso_raw is not None else None
+    iaa = sanitize_finite_float(iaa_raw)
+    if iaa is None:
+        logger.warning("[Database] Skipping adaptive backfill for %s: invalid iaa_score=%r", image_id, iaa_raw)
+        return False
 
-    new_overall = float(calculator_fn(iaa=iaa, iqa=iqa, ista=ista, f_number=f_number, iso=iso))
+    iqa = iaa if iqa_raw is None else sanitize_finite_float(iqa_raw)
+    ista = iaa if ista_raw is None else sanitize_finite_float(ista_raw)
+    if iqa is None or ista is None:
+        logger.warning(
+            "[Database] Skipping adaptive backfill for %s: invalid sub-score (iqa=%r, ista=%r)",
+            image_id,
+            iqa_raw,
+            ista_raw,
+        )
+        return False
+
+    current_overall = sanitize_finite_float(current_raw)
+    f_number = sanitize_finite_float(f_num_raw)
+    iso = sanitize_finite_float(iso_raw)
+
+    new_overall = sanitize_finite_float(
+        calculator_fn(iaa=iaa, iqa=iqa, ista=ista, f_number=f_number, iso=iso)
+    )
+    if new_overall is None:
+        return False
     if current_overall is not None and round(current_overall, 2) == round(new_overall, 2):
         return False
     conn.execute(text("UPDATE ai_analysis SET overall_score = :score WHERE image_id = :id"), {"score": new_overall, "id": image_id})
