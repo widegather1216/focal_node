@@ -29,6 +29,7 @@ export type CritiqueSubPhase =
   | 'scoring'
   | 'prefill'
   | 'generating'
+  | 'polishing'
   | 'saving';
 
 export interface CritiqueLiveScores {
@@ -65,6 +66,8 @@ export interface CritiqueStatus {
   live_scores?: CritiqueLiveScores | null;
   active_section?: number | null;
   skipped_steps?: number[] | null;
+  step_durations?: Record<string, number> | null;
+  model_cache_hit?: boolean | null;
 }
 
 export interface CritiqueResponse {
