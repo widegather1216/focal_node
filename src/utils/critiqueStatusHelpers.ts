@@ -98,12 +98,21 @@ export interface CritiqueRecoveryPollOptions {
   maxAttempts?: number;
   intervalMs?: number;
   maxConsecutiveIdle?: number;
+  maxConsecutiveStale?: number;
+  baselineUpdatedAt?: string | null;
+  requestStartedAtMs?: number;
 }
 
 export interface CritiqueRecoveryDeps {
   photoId: string;
   signal: AbortSignal;
-  recoverCritique: (photoId: string, signal: AbortSignal) => Promise<CritiqueRecoveryResult>;
+  baselineUpdatedAt?: string | null;
+  requestStartedAtMs?: number;
+  recoverCritique: (
+    photoId: string,
+    signal: AbortSignal,
+    options?: CritiqueRecoveryPollOptions,
+  ) => Promise<CritiqueRecoveryResult>;
   getSelectedPhotoId: () => string | null;
   onRecoveredCritique: (critiqueText: string) => void;
   onRecoveryFailed: () => void;
@@ -208,7 +217,72 @@ async function fetchCritiqueStatusSafely(
   }
 }
 
-function evaluateRecoveryPollStatus(critiqueStatus: CritiqueStatus): CritiqueRecoveryResult | null {
+const RECOVERY_CLOCK_SKEW_TOLERANCE_MS = 5000;
+const ISO_NAIVE_DATETIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+function normalizeTimestampText(rawTimestamp: string | null | undefined): string | null {
+  if (typeof rawTimestamp !== 'string') return null;
+  const trimmed = rawTimestamp.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+/**
+ * Parses an ISO timestamp as UTC when timezone offset is omitted so SQLite
+ * naive UTC strings compare accurately against client UTC timestamps.
+ */
+export function parseCritiqueUtcTimestampMs(rawTimestamp: string | null | undefined): number | null {
+  const trimmed = normalizeTimestampText(rawTimestamp);
+  if (!trimmed) return null;
+  const isoCandidate = trimmed.includes(' ') && !trimmed.includes('T')
+    ? trimmed.replace(' ', 'T')
+    : trimmed;
+  const utcNormalized = ISO_NAIVE_DATETIME_RE.test(isoCandidate) ? `${isoCandidate}Z` : isoCandidate;
+  const parsedMs = Date.parse(utcNormalized);
+  return Number.isFinite(parsedMs) ? parsedMs : null;
+}
+
+/**
+ * Rejects completed recovery poll responses that reflect pre-existing DB rows
+ * rather than a newly finished critique run.
+ */
+export function isStaleCompletedCritique(
+  critiqueStatus: CritiqueStatus,
+  options?: CritiqueRecoveryPollOptions,
+): boolean {
+  const baselineRaw = normalizeTimestampText(options?.baselineUpdatedAt);
+  const requestStartedAtMs = isFiniteNumber(options?.requestStartedAtMs) ? options.requestStartedAtMs : null;
+  if (baselineRaw === null && requestStartedAtMs === null) {
+    return false;
+  }
+
+  const updatedRaw = normalizeTimestampText(critiqueStatus.critique_updated_at);
+  if (updatedRaw === null) {
+    return baselineRaw !== null;
+  }
+  if (baselineRaw !== null && updatedRaw === baselineRaw) {
+    return true;
+  }
+
+  const updatedMs = parseCritiqueUtcTimestampMs(updatedRaw);
+  if (updatedMs === null) {
+    return true;
+  }
+  if (baselineRaw !== null) {
+    const baselineMs = parseCritiqueUtcTimestampMs(baselineRaw);
+    if (baselineMs !== null && updatedMs <= baselineMs) {
+      return true;
+    }
+  }
+  if (requestStartedAtMs !== null && updatedMs < requestStartedAtMs - RECOVERY_CLOCK_SKEW_TOLERANCE_MS) {
+    return true;
+  }
+  return false;
+}
+
+function evaluateRecoveryPollStatus(
+  critiqueStatus: CritiqueStatus,
+  options?: CritiqueRecoveryPollOptions,
+): CritiqueRecoveryResult | null {
   if (critiqueStatus.status === 'error') {
     throw new CritiqueRecoveryError(critiqueStatus.message || '비평 생성 오류');
   }
@@ -216,12 +290,36 @@ function evaluateRecoveryPollStatus(critiqueStatus: CritiqueStatus): CritiqueRec
     return { status: 'cancelled', critique: null };
   }
   if (critiqueStatus.status === 'completed') {
+    if (isStaleCompletedCritique(critiqueStatus, options)) {
+      return null;
+    }
     if (critiqueStatus.critique && critiqueStatus.critique.trim()) {
       return { status: 'completed', critique: critiqueStatus.critique };
     }
     throw new CritiqueRecoveryError(critiqueStatus.message || '비평 결과가 비어 있습니다.');
   }
   return null;
+}
+
+interface RecoveryPollCounters {
+  idle: number;
+  stale: number;
+}
+
+function resolveRepeatedWaitTimeout(
+  critiqueStatus: CritiqueStatus,
+  counters: RecoveryPollCounters,
+  maxConsecutiveIdle: number,
+  maxConsecutiveStale: number,
+): boolean {
+  if (critiqueStatus.status === 'completed') {
+    counters.stale += 1;
+    counters.idle = 0;
+    return counters.stale >= maxConsecutiveStale;
+  }
+  counters.stale = 0;
+  counters.idle = critiqueStatus.status === 'idle' ? counters.idle + 1 : 0;
+  return counters.idle >= maxConsecutiveIdle;
 }
 
 /**
@@ -237,7 +335,8 @@ export async function pollAndRecoverCritiqueWith(
   const maxAttempts = options?.maxAttempts ?? 35;
   const intervalMs = options?.intervalMs ?? 1500;
   const maxConsecutiveIdle = options?.maxConsecutiveIdle ?? 3;
-  let consecutiveIdleCount = 0;
+  const maxConsecutiveStale = options?.maxConsecutiveStale ?? maxConsecutiveIdle;
+  const counters: RecoveryPollCounters = { idle: 0, stale: 0 };
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     if (signal.aborted) {
@@ -245,18 +344,31 @@ export async function pollAndRecoverCritiqueWith(
     }
     const critiqueStatus = await fetchCritiqueStatusSafely(photoId, getCritiqueStatus);
     if (critiqueStatus) {
-      const terminalResult = evaluateRecoveryPollStatus(critiqueStatus);
+      const terminalResult = evaluateRecoveryPollStatus(critiqueStatus, options);
       if (terminalResult) {
         return terminalResult;
       }
-      consecutiveIdleCount = critiqueStatus.status === 'idle' ? consecutiveIdleCount + 1 : 0;
-      if (consecutiveIdleCount >= maxConsecutiveIdle) {
+      if (resolveRepeatedWaitTimeout(critiqueStatus, counters, maxConsecutiveIdle, maxConsecutiveStale)) {
         return { status: 'timeout', critique: null };
       }
     }
     await sleepWithAbort(intervalMs, signal);
   }
   return signal.aborted ? { status: 'aborted', critique: null } : { status: 'timeout', critique: null };
+}
+
+function buildRecoveryPollOptions(
+  deps: CritiqueRecoveryDeps,
+): CritiqueRecoveryPollOptions | undefined {
+  const hasBaseline = deps.baselineUpdatedAt !== undefined;
+  const hasStartedAt = deps.requestStartedAtMs !== undefined;
+  if (!hasBaseline && !hasStartedAt) {
+    return undefined;
+  }
+  return {
+    ...(hasBaseline ? { baselineUpdatedAt: deps.baselineUpdatedAt } : {}),
+    ...(hasStartedAt ? { requestStartedAtMs: deps.requestStartedAtMs } : {}),
+  };
 }
 
 /**
@@ -271,7 +383,10 @@ export async function recoverInterruptedCritique(
     return;
   }
   try {
-    const recoveryResult = await deps.recoverCritique(deps.photoId, deps.signal);
+    const recoveryOptions = buildRecoveryPollOptions(deps);
+    const recoveryResult = recoveryOptions
+      ? await deps.recoverCritique(deps.photoId, deps.signal, recoveryOptions)
+      : await deps.recoverCritique(deps.photoId, deps.signal);
     if (deps.signal.aborted || recoveryResult.status === 'aborted') {
       return;
     }

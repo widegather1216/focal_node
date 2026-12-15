@@ -209,6 +209,7 @@ export function usePhotoDetail() {
       photoId: targetPhotoId,
       fileName: matchingPhoto?.file_name,
       filePath: matchingPhoto?.file_path,
+      baselineUpdatedAt: matchingPhoto?.ai_analysis?.critique_updated_at ?? null,
       isGenerating: (targetId) => useAppStore.getState().generatingCritiquePhotoIds.has(targetId),
       requestCritique: (targetId, signal) => api.getPhotoCritique(targetId, signal),
       recoverCritique: pollAndRecoverCritique,

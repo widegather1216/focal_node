@@ -3,6 +3,7 @@ import { api } from '../services/api';
 import { CritiqueStatus } from '../types/critique';
 import {
   CritiqueRecoveryError,
+  CritiqueRecoveryPollOptions,
   CritiqueRecoveryResult,
   isTerminalCritiqueStatus,
   pollAndRecoverCritiqueWith,
@@ -279,11 +280,13 @@ export function useCritiqueStatusPolling(
  */
 export async function pollAndRecoverCritique(
   photoId: string,
-  signal: AbortSignal
+  signal: AbortSignal,
+  options?: CritiqueRecoveryPollOptions,
 ): Promise<CritiqueRecoveryResult> {
   return pollAndRecoverCritiqueWith(
     photoId,
     signal,
     (targetId) => api.getCritiqueStatus(targetId, signal),
+    options,
   );
 }

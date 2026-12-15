@@ -1,6 +1,10 @@
 import type { PhotoDetail } from '../types/photo.ts';
 import type { CritiqueCancelResponse, CritiqueResponse } from '../types/critique.ts';
-import type { CritiqueRecoveryDeps, CritiqueRecoveryResult } from './critiqueStatusHelpers.ts';
+import type {
+  CritiqueRecoveryDeps,
+  CritiqueRecoveryPollOptions,
+  CritiqueRecoveryResult,
+} from './critiqueStatusHelpers.ts';
 import { formatPhotoErrorMessage } from './photoMetadataEdit.ts';
 
 export const DEFAULT_CRITIQUE_ERROR_MESSAGE = '비평을 생성하는 도중 오류가 발생했습니다.';
@@ -79,13 +83,19 @@ export interface ExecuteCritiqueRequestDeps {
   photoId: string | null;
   fileName?: string;
   filePath?: string;
+  baselineUpdatedAt?: string | null;
+  requestStartedAtMs?: number;
   controllersByPhoto: Map<string, AbortController>;
   timersByPhoto?: Map<string, ReturnType<typeof setTimeout>>;
   isGenerating: (photoId: string) => boolean;
   isMounted: () => boolean;
   getSelectedPhotoId: () => string | null;
   requestCritique: (photoId: string, signal: AbortSignal) => Promise<CritiqueResponse>;
-  recoverCritique: (photoId: string, signal: AbortSignal) => Promise<CritiqueRecoveryResult>;
+  recoverCritique: (
+    photoId: string,
+    signal: AbortSignal,
+    options?: CritiqueRecoveryPollOptions,
+  ) => Promise<CritiqueRecoveryResult>;
   recoverInterruptedCritique: (deps: CritiqueRecoveryDeps, originalError: unknown) => Promise<void>;
   addGeneratingPhotoId: (photoId: string) => void;
   removeGeneratingPhotoId: (photoId: string) => void;
@@ -276,10 +286,14 @@ function createRecoveryDeps(
   deps: ExecuteCritiqueRequestDeps,
   photoId: string,
   signal: AbortSignal,
+  baselineUpdatedAt: string | null,
+  requestStartedAtMs: number,
 ): CritiqueRecoveryDeps {
   return {
     photoId,
     signal,
+    baselineUpdatedAt,
+    requestStartedAtMs,
     recoverCritique: deps.recoverCritique,
     getSelectedPhotoId: deps.getSelectedPhotoId,
     onRecoveredCritique: (recoveredCritique) => {
@@ -344,6 +358,8 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
 
   const cleanupTimers = deps.timersByPhoto ?? activeCritiqueCleanupTimers;
   clearPhotoJobCleanupTimer(cleanupTimers, photoId);
+  const baselineUpdatedAt = deps.baselineUpdatedAt ?? null;
+  const requestStartedAtMs = deps.requestStartedAtMs ?? Date.now();
   const abortController = registerCritiqueAbortController(controllersByPhoto, photoId);
   if (deps.filePath) {
     activeCritiquePhotoPaths.set(photoId, deps.filePath);
@@ -377,7 +393,7 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
   } catch (caughtError: unknown) {
     clearCritiquePostPending(photoId, abortController);
     await deps.recoverInterruptedCritique(
-      createRecoveryDeps(deps, photoId, abortController.signal),
+      createRecoveryDeps(deps, photoId, abortController.signal, baselineUpdatedAt, requestStartedAtMs),
       caughtError,
     );
   } finally {
