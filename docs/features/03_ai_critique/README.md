@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `47/51 (92%)` | **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `48/51 (94%)` | **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,9 +48,11 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-18 (P0) 해결 완료 (TC-CRT-47 PASS)` — [`base_model.py`](../../../backend/app/services/base_model.py#L95-L116)(`clear_exception_frames`·`clear_active_exception_frames`), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L60-L216)(`_load_components_with_kwargs`·`load_unipercept_components`), [`chat_service.py`](../../../backend/app/services/chat_service.py#L238-L275)(`_execute_unipercept_critique_pipeline`), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L648-L999)(`generate_vr_scores`·`generate_perceptual_anchor_vqa`·`generate_full_ensemble_critique` `finally`)에서 `except` 블록 외부 폴백 실행·트레이스백 프레임 정리·`gc.collect()`+`clear_mps_cache(synchronize=True)` 및 호출자 프레임 로컬 참조 선해제를 적용하고 `weakref` 기반 Red ➔ Green 회귀 테스트 4종([`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500))을 추가해 통과함.
+- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-19 (P0) 해결 완료 (TC-CRT-48 PASS)` — [`chat_service.py`](../../../backend/app/services/chat_service.py#L639-L657)(`cancel_active_critique_if_running`·`unload_critique_models`), [`chat.py`](../../../backend/app/api/chat.py#L89-L106)(`delete_photo_critique`), [`critique_status.py`](../../../backend/app/services/critique_status.py#L365-L390)(`deletion_generation`·`is_run_valid_for_persistence`), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L18-L270)(재진입 RWLock·`photo_critique_mutation_lock`·커밋 직전 유효성/이미지 존재 검증), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L58-L157)(`execute_folder_deletion`·`purge_photo_records_batch`·`delete_photo_atomic_sync`·`_clear_critique_statuses`), [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L153-L162)·[`folders.py`](../../../backend/app/api/folders.py#L38-L43)(`deleted_photo_ids` 반환) 및 FE [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L401-L456)·[`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L59-L73)·[`folderDeletion.ts`](../../../src/utils/folderDeletion.ts#L130-L337)·[`folderSlice.ts`](../../../src/store/slices/folderSlice.ts#L50-L71)·[`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L186-L205)·[`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L195-L249)에서 삭제 대상 비평 컨트롤러/진행상태/토스트만 동기 정리하고 타 폴더 활성 비평을 보존하도록 수정함.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`83 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_repository_and_api.py backend/tests/test_api_folders.py backend/tests/test_critique_service_save.py backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_concurrency_hardening.py backend/tests/test_backend_hardening.py -q` (`193 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_repository_and_api.py backend/tests/test_api_indexing.py -q` (`56 passed`)
+  - `node --test tests/frontend/*.test.mjs` (`147 passed`) · `npx tsc --noEmit && npm run build` (`PASS`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-19~22` 4건(`P0` 1건, `P1` 3건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 남은 P0 `DEFECT-19`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-19 티켓 해결해줘"`
+  - `DEFECT-20~22` 3건(`P1` 3건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 다음 `DEFECT-20`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-20 티켓 해결해줘"`

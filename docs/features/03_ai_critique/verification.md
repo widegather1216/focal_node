@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-18 해결 · DEFECT-19~22 4건 오픈)`
-- **인수 조건 통과율**: `47 / 51 (92%)`
-- **미해결 티켓**: `🚨 DEFECT: 4건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🩹 Debugging (DEFECT-18~19 해결 · DEFECT-20~22 3건 오픈)`
+- **인수 조건 통과율**: `48 / 51 (94%)`
+- **미해결 티켓**: `🚨 DEFECT: 3건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -124,7 +124,7 @@
 | `TC-CRT-45` | Boundary | `AnimatePresence` 직접 자식 `key`·마운트 `step 1→2→3` 전환·단일 `중단` 버튼 클릭 호출·`type="button"`/`role="progressbar"` 접근성 및 `GlobalCritiqueToast` 현행 보존 | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2085-L2323) (`REFACTOR-16`/`17` 통합) |
 | `TC-CRT-46` | Negative | `expected_tokens`/`tokens_per_sec`/`step_durations`/`live_scores.overall` 누락·0·`NaN`/`Inf` 및 블로킹 대기 구간 ETA 미노출·안전 폴백 (`NaN`/`undefined` 0건) | `AC-08` | `PASS` | [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2325-L2397) |
 | `TC-CRT-47` | Negative | UniPercept 로드/추론 실패 폴백 및 `finally` 정리 시 중첩 `except` 프레임 피닝·`del` 값 전달 무효화 없이 대형 모델·MPS 텐서 즉시 해제 | `AC-01` | `PASS (Fixed in DEFECT-18)` | [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1138-L1500) |
-| `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `FAIL (DEFECT-19)` | Deep Bug Hunt 실증 |
+| `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2001-L2313) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L652-L717) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1056-L1196) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L198-L341) |
 | `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `FAIL (DEFECT-20)` | Deep Bug Hunt Node 실증 |
 | `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `FAIL (DEFECT-21)` | Deep Bug Hunt SQLite/TestClient 실증 |
 | `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `FAIL (DEFECT-22)` | Deep Bug Hunt `tqdm` 실증 |
@@ -146,11 +146,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`83 passed`)
 
 ### [DEFECT-19] 진행 중 비평 삭제(`DELETE /api/chat/critique/{id}`·폴더 삭제) 시 활성 태스크 미취소로 재요청 하이재킹·언로드 우회·좀비 DB 부활·좀비 토스트 발생
-- **심각도**: 🔴 P0 Critical (`Multi-Store Desync / Zombie State / Memory Leak`)
-- **발생 위치**: [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L98), [`folder_manager.py :: _clear_critique_statuses`](../../../backend/app/services/folder_manager.py#L54-L63), [`chat_service.py :: _finalize_critique_success / _get_or_create_critique_task`](../../../backend/app/services/chat_service.py#L396-L408) ([L594-L615](../../../backend/app/services/chat_service.py#L594-L615)), [`CritiqueView.tsx :: deleteMutation`](../../../src/components/CritiqueView.tsx#L49-L56), [`folderDeletion.ts :: cleanupFolderDeletionStateAndCache`](../../../src/utils/folderDeletion.ts#L96-L140)
-- **원인 및 실증**: 삭제 경로가 `ChatService.cancel_critique` 없이 `critique_status_manager.clear`만 호출해 `_critique_tasks`가 잔존(실증: `task_still_registered=True`, `res2_hijacked_cancelled=True`, `unload_calls_on_cancel=[]`, `_save_critique_to_db` 경계에서 `after_task_exit_critique_in_db=NEW_ZOMBIE_CRITIQUE`), FE 삭제 핸들러도 `activeCritiqueAbortControllers`·`generatingCritiquePhotoIds`·`activeCritiqueJob` 미정리로 좀비 토스트 무한 `idle` 폴링 유발.
-- **최소 수정 방향**: BE 삭제 경로에서 활성 태스크 취소 후 `clear` 및 `_save_critique_to_db` 커밋 경계 `run_id` 검증; FE 삭제 성공 시 컨트롤러 중단 및 진행/토스트 스토어 동기 정리.
-- **현재 상태**: 🟡 OPEN
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`chat_service.py :: cancel_active_critique_if_running`](../../../backend/app/services/chat_service.py#L639-L657), [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L106), [`critique_status.py :: is_run_valid_for_persistence`](../../../backend/app/services/critique_status.py#L365-L390), [`critique_db_helpers.py :: save_critique_with_session`](../../../backend/app/services/critique_db_helpers.py#L18-L270), [`folder_manager.py :: _clear_critique_statuses`](../../../backend/app/services/folder_manager.py#L58-L157) ([`execute_folder_deletion`](../../../backend/app/services/folder_manager.py#L376-L426)), [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L153-L162), [`folders.py`](../../../backend/app/api/folders.py#L38-L43), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L59-L73), [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L401-L456), [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts#L130-L337), [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts#L50-L71), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L186-L205), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L195-L249), [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts#L9-L14), [`api.ts`](../../../src/services/api.ts#L197-L216)
+  - **원인 및 조치**: `ChatService.cancel_active_critique_if_running`으로 활성 태스크·processing 상태 존재 시에만 취소·언로드하고(유휴 삭제 시 Gemma keep-alive 보존), 재진입 RWLock + 사진별 `photo_critique_mutation_lock` + `run_id`/삭제 세대/이미지 존재 검증으로 좀비 DB 부활을 차단함. FE는 `cleanupCritiqueClientStateForPhotoIds`와 `deleted_photo_ids`·`InfiniteData`/`critiques`/`photoDetail` 캐시·NFD/NFC 경로 매칭으로 삭제 대상 컨트롤러/진행상태/토스트만 동기 정리하고 타 폴더·타 사진 활성 비평을 보존함.
+  - **회귀 테스트 결과**: `pytest`(10개 스위트 `193 passed` + `test_api_indexing.py` 포함 `56 passed`), `node --test tests/frontend/*.test.mjs` (`147 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
 
 ### [DEFECT-20] 기존 비평 보유 사진 재분석 실패·백엔드 재시작 시 DB 폴백에 의한 거짓 성공 위장 (`Silent Degradation`)
 - **심각도**: 🟠 P1 High (`Silent Degradation`)
