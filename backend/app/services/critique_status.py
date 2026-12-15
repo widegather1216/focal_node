@@ -19,10 +19,12 @@ VALID_SUB_PHASES: FrozenSet[str] = frozenset({
     "scoring",
     "prefill",
     "generating",
+    "polishing",
     "saving",
 })
 TERMINAL_STATUSES: FrozenSet[str] = frozenset({"completed", "cancelled", "error"})
 LIVE_SCORE_KEYS: Tuple[str, ...] = ("iaa", "iqa", "ista", "overall")
+STEP_DURATION_KEYS: Tuple[str, ...] = ("1", "2", "3")
 
 
 _active_run_context: contextvars.ContextVar[Optional[Tuple[str, int]]] = contextvars.ContextVar(
@@ -69,6 +71,8 @@ def _empty_telemetry_fields() -> Dict[str, Any]:
         "live_scores": None,
         "active_section": None,
         "skipped_steps": None,
+        "step_durations": None,
+        "model_cache_hit": None,
     }
 
 
@@ -102,6 +106,57 @@ def _sanitize_model_name(value: Any) -> Optional[str]:
     return None
 
 
+def _sanitize_optional_bool(value: Any) -> Optional[bool]:
+    return value if isinstance(value, bool) else None
+
+
+def _sanitize_step_durations(raw_durations: Any) -> Optional[Dict[str, float]]:
+    if not isinstance(raw_durations, dict):
+        return None
+    cleaned: Dict[str, float] = {}
+    for key in STEP_DURATION_KEYS:
+        val = _sanitize_non_negative_float(raw_durations.get(key))
+        if val is not None:
+            cleaned[key] = round(val, 1)
+    return cleaned or None
+
+
+def _normalize_trackable_step(step: Any) -> Optional[int]:
+    if isinstance(step, int) and not isinstance(step, bool) and MIN_SKIPPABLE_STEP <= step <= DEFAULT_TOTAL_STEPS:
+        return step
+    return None
+
+
+def _prune_skipped_durations(durations: Dict[str, float], skipped_steps: Optional[List[int]]) -> None:
+    if not skipped_steps:
+        return
+    for skipped_step in skipped_steps:
+        durations.pop(str(skipped_step), None)
+
+
+def _advance_step_tracker(tracker: Dict[str, Any], step: int, status: str, now: float) -> None:
+    prev_step = tracker["current_step"]
+    prev_started = tracker["step_started_at"]
+    if status == "completed":
+        if prev_step is not None and prev_started is not None:
+            tracker["durations"][str(prev_step)] = round(max(0.0, now - prev_started), 1)
+        tracker["current_step"] = None
+        tracker["step_started_at"] = None
+        return
+    incoming_step = _normalize_trackable_step(step)
+    if incoming_step is None:
+        return
+    if prev_step is None:
+        tracker["current_step"] = incoming_step
+        tracker["step_started_at"] = now
+        return
+    if incoming_step > prev_step:
+        if prev_started is not None:
+            tracker["durations"][str(prev_step)] = round(max(0.0, now - prev_started), 1)
+        tracker["current_step"] = incoming_step
+        tracker["step_started_at"] = now
+
+
 def _sanitize_live_scores(raw_scores: Any) -> Optional[Dict[str, float]]:
     if raw_scores is None:
         return None
@@ -122,10 +177,12 @@ def _sanitize_active_section(value: Any) -> Optional[int]:
     return None
 
 
-def _resolve_active_section(status: str, sub_phase: Optional[str], extra: Dict[str, Any]) -> Optional[int]:
-    if status in TERMINAL_STATUSES:
+def _resolve_active_section(step: int, status: str, sub_phase: Optional[str], extra: Dict[str, Any]) -> Optional[int]:
+    if status in TERMINAL_STATUSES or status == "idle":
         return None
-    if sub_phase is not None and sub_phase != "generating":
+    if isinstance(step, bool) or step != DEFAULT_TOTAL_STEPS:
+        return None
+    if extra.get("sub_phase") is not None and sub_phase != "generating":
         return None
     return _sanitize_active_section(extra.get("active_section"))
 
@@ -216,6 +273,7 @@ class CritiqueStatusManager:
         self._active_run_ids: Dict[str, int] = {}
         self._run_cancel_events: Dict[int, threading.Event] = {}
         self._run_started_at: Dict[int, float] = {}
+        self._run_step_tracking: Dict[int, Dict[str, Any]] = {}
         self._explicit_elapsed_photos: Set[str] = set()
         self._run_seq: int = 0
         self._lock = threading.Lock()
@@ -260,7 +318,9 @@ class CritiqueStatusManager:
             for stale_run in inactive_runs[: len(self._run_cancel_events) - keep]:
                 self._run_cancel_events.pop(stale_run, None)
                 self._run_started_at.pop(stale_run, None)
+                self._run_step_tracking.pop(stale_run, None)
         _evict_inactive_run_entries(self._run_started_at, active_run_set, limit, keep)
+        _evict_inactive_run_entries(self._run_step_tracking, active_run_set, limit, keep)
 
     @staticmethod
     def _resolve_context_run_id(photo_id: Optional[str], run_id: Optional[int]) -> Optional[int]:
@@ -368,10 +428,52 @@ class CritiqueStatusManager:
             return prev_steps
         return _sanitize_skipped_steps(extra["skipped_steps"])
 
+    def _resolve_model_cache_hit_locked(
+        self, photo_id: str, status: str, extra: Dict[str, Any]
+    ) -> Optional[bool]:
+        if status in ("cancelled", "error", "idle"):
+            return None
+        if "model_cache_hit" in extra:
+            return _sanitize_optional_bool(extra["model_cache_hit"])
+        prev_val = (self._statuses.get(photo_id) or {}).get("model_cache_hit")
+        return prev_val if isinstance(prev_val, bool) else None
+
+    def _resolve_step_durations_locked(
+        self,
+        photo_id: str,
+        step: int,
+        status: str,
+        effective_run_id: Optional[int],
+        skipped_steps: Optional[List[int]],
+        extra: Dict[str, Any],
+    ) -> Optional[Dict[str, float]]:
+        if status in ("cancelled", "error", "idle"):
+            return None
+        target_run_id = effective_run_id if effective_run_id is not None else self._active_run_ids.get(photo_id)
+        if "step_durations" in extra:
+            sanitized = _sanitize_step_durations(extra["step_durations"]) or {}
+            _prune_skipped_durations(sanitized, skipped_steps)
+            if target_run_id is not None and target_run_id in self._run_step_tracking:
+                self._run_step_tracking[target_run_id]["durations"] = dict(sanitized)
+            return dict(sanitized) if sanitized else None
+        if target_run_id is None:
+            return None
+        tracker = self._run_step_tracking.setdefault(
+            target_run_id,
+            {"current_step": None, "step_started_at": None, "durations": {}},
+        )
+        _advance_step_tracker(tracker, step, status, time.monotonic())
+        _prune_skipped_durations(tracker["durations"], skipped_steps)
+        return dict(tracker["durations"]) if tracker["durations"] else None
+
     def _build_telemetry_fields_locked(
-        self, photo_id: str, status: str, effective_run_id: Optional[int], extra: Dict[str, Any]
+        self, photo_id: str, step: int, status: str, effective_run_id: Optional[int], extra: Dict[str, Any]
     ) -> Dict[str, Any]:
         sub_phase = _sanitize_sub_phase(extra.get("sub_phase"))
+        skipped_steps = self._resolve_skipped_steps_locked(photo_id, status, extra)
+        step_durations = self._resolve_step_durations_locked(
+            photo_id, step, status, effective_run_id, skipped_steps, extra
+        )
         return {
             "sub_phase": sub_phase,
             "model_name": _sanitize_model_name(extra.get("model_name")),
@@ -384,8 +486,10 @@ class CritiqueStatusManager:
             "prompt_tps": _sanitize_non_negative_float(extra.get("prompt_tps")),
             "elapsed_sec": self._resolve_elapsed_sec_locked(photo_id, effective_run_id, extra),
             "live_scores": self._resolve_live_scores_locked(photo_id, status, extra),
-            "active_section": _resolve_active_section(status, sub_phase, extra),
-            "skipped_steps": self._resolve_skipped_steps_locked(photo_id, status, extra),
+            "active_section": _resolve_active_section(step, status, sub_phase, extra),
+            "skipped_steps": skipped_steps,
+            "step_durations": step_durations,
+            "model_cache_hit": self._resolve_model_cache_hit_locked(photo_id, status, extra),
         }
 
     def _snapshot_status_locked(self, photo_id: str) -> Dict[str, Any]:
@@ -394,6 +498,8 @@ class CritiqueStatusManager:
             snapshot["live_scores"] = dict(snapshot["live_scores"])
         if isinstance(snapshot.get("skipped_steps"), list):
             snapshot["skipped_steps"] = list(snapshot["skipped_steps"])
+        if isinstance(snapshot.get("step_durations"), dict):
+            snapshot["step_durations"] = dict(snapshot["step_durations"])
         status_val = snapshot.get("status")
         if status_val in TERMINAL_STATUSES or status_val == "idle" or photo_id in self._explicit_elapsed_photos:
             return snapshot
@@ -419,7 +525,9 @@ class CritiqueStatusManager:
                 return
             if photo_id not in self._statuses:
                 self._evict_stale_statuses_locked()
-            telemetry_fields = self._build_telemetry_fields_locked(photo_id, status, effective_run_id, extra)
+            telemetry_fields = self._build_telemetry_fields_locked(
+                photo_id, step, status, effective_run_id, extra
+            )
             self._statuses[photo_id] = {
                 "photo_id": photo_id,
                 "step": step,
@@ -513,11 +621,17 @@ class CritiqueStatusManager:
             previous_event = self._run_cancel_events.get(previous_run_id)
             if previous_event is not None:
                 previous_event.set()
+            self._run_step_tracking.pop(previous_run_id, None)
         self._run_seq += 1
         new_run_id = self._run_seq
         self._active_run_ids[photo_id] = new_run_id
         self._run_cancel_events[new_run_id] = threading.Event()
         self._run_started_at[new_run_id] = time.monotonic()
+        self._run_step_tracking[new_run_id] = {
+            "current_step": None,
+            "step_started_at": None,
+            "durations": {},
+        }
         self._explicit_elapsed_photos.discard(photo_id)
         self._cancelled_ids.discard(photo_id)
         self._statuses.pop(photo_id, None)

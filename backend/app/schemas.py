@@ -1,6 +1,7 @@
 from datetime import date, datetime, time
+import math
 import re
-from typing import Any, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 from pydantic import BaseModel, Field, field_validator
 
 _DATE_ONLY_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -200,6 +201,7 @@ CRITIQUE_TOTAL_STEPS = 3
 CRITIQUE_MIN_SECTION_INDEX = 0
 CRITIQUE_MAX_SECTION_INDEX = 3
 CRITIQUE_MIN_STEP_INDEX = 1
+CRITIQUE_STEP_DURATION_KEYS: Tuple[str, ...] = ("1", "2", "3")
 
 CritiqueSubPhase = Literal[
     "loading_model",
@@ -207,6 +209,7 @@ CritiqueSubPhase = Literal[
     "scoring",
     "prefill",
     "generating",
+    "polishing",
     "saving",
 ]
 
@@ -249,6 +252,8 @@ class CritiqueStatusResponse(BaseModel):
         le=CRITIQUE_MAX_SECTION_INDEX,
     )
     skipped_steps: Optional[List[int]] = None
+    step_durations: Optional[Dict[str, float]] = None
+    model_cache_hit: Optional[bool] = None
 
     @field_validator("active_section", mode="before")
     @classmethod
@@ -273,6 +278,32 @@ class CritiqueStatusResponse(BaseModel):
                 raise ValueError("skipped_steps entries must be integers between 1 and 3")
             normalized.append(item)
         return sorted(set(normalized)) or None
+
+    @field_validator("step_durations", mode="before")
+    @classmethod
+    def _validate_step_durations(cls, raw_value: Any) -> Optional[Dict[str, float]]:
+        if raw_value is None:
+            return None
+        if not isinstance(raw_value, dict):
+            raise ValueError("step_durations must be a mapping of step keys ('1'..'3') to non-negative finite seconds")
+        normalized: Dict[str, float] = {}
+        for key, val in raw_value.items():
+            if not isinstance(key, str) or key not in CRITIQUE_STEP_DURATION_KEYS:
+                raise ValueError("step_durations keys must be '1', '2', or '3'")
+            is_valid_num = isinstance(val, (int, float)) and not isinstance(val, bool)
+            if not is_valid_num or not math.isfinite(val) or val < 0:
+                raise ValueError("step_durations values must be non-negative finite numbers")
+            normalized[key] = round(float(val), 1)
+        return normalized or None
+
+    @field_validator("model_cache_hit", mode="before")
+    @classmethod
+    def _validate_model_cache_hit(cls, raw_value: Any) -> Optional[bool]:
+        if raw_value is None:
+            return None
+        if not isinstance(raw_value, bool):
+            raise ValueError("model_cache_hit must be a boolean")
+        return raw_value
 
 
 class GearStatItem(BaseModel):

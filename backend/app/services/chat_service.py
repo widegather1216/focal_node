@@ -311,6 +311,7 @@ async def _execute_gemma_critique_pipeline(
         "리포트 문서 양식 다듬는 중...",
         85,
         run_id=run_id,
+        sub_phase="polishing",
         model_name=GEMMA_DISPLAY_NAME,
     )
     final_text = await _polish_gemma_critique_draft(critique_text, meta_data, photo_id, run_id)
