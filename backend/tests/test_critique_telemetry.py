@@ -894,3 +894,91 @@ def test_tc_crt_38_section_index_monotonic_and_unipercept_total_steps_3(monkeypa
     finally:
         adapter.unload_model()
         critique_status_manager.clear(photo_id)
+
+
+def test_tc_crt_51_tqdm_proxy_update_accepts_n_kwarg_and_preserves_guards():
+    """DEFECT-22 (Red -> Green): _TqdmTelemetryProxy.update accepts keyword n= matching tqdm.tqdm.update(n=1)."""
+    from transformers.utils import logging as hf_logging
+    from services.critique_telemetry import _TqdmTelemetryProxy
+
+    class StandardTqdmInner:
+        def __init__(self, *args, **kwargs):
+            self.total = kwargs.get("total", 0)
+            self.desc = kwargs.get("desc", "")
+            self.updates = []
+
+        def update(self, n=1):
+            self.updates.append(n)
+            return len(self.updates)
+
+    events = []
+    clock = [0.0]
+    proxy = _TqdmTelemetryProxy(
+        StandardTqdmInner,
+        (),
+        {"total": 10, "desc": "Weights"},
+        on_progress=lambda loaded, total, desc: events.append((loaded, total, desc)),
+        interval_sec=0.0,
+        clock=lambda: clock[0],
+    )
+
+    # Keyword argument n=, positional argument, and default call
+    assert proxy.update(n=2) == 1
+    assert proxy.update(3) == 2
+    assert proxy.update() == 3
+
+    # Non-finite guards (positional and keyword n=) must be ignored without calling inner.update
+    assert proxy.update(n=float("nan")) is None
+    assert proxy.update(float("inf")) is None
+    assert proxy.update(n=float("-inf")) is None
+
+    # bool values must not increment _loaded or emit telemetry progress
+    assert proxy.update(n=True) == 4
+    assert proxy.update(False) == 5
+
+    assert proxy._loaded == 6
+    assert events == [
+        (2, 10, "Weights"),
+        (5, 10, "Weights"),
+        (6, 10, "Weights"),
+    ]
+    assert proxy._inner.updates == [2, 3, 1, True, False]
+
+    # Integration via transformers hf_logging.tqdm(..., total=...) with progress bar enabled & disabled
+    hook_events = []
+    was_active = hf_logging.is_progress_bar_enabled()
+    hf_logging.disable_progress_bar()
+    try:
+        with hf_tqdm_progress_hook(
+            lambda loaded, total, desc: hook_events.append((loaded, total, desc)),
+            interval_sec=0.0,
+            clock=lambda: clock[0],
+        ):
+            with hf_logging.tqdm(total=5, desc="Shards") as pbar:
+                pbar.update(n=2)
+                pbar.update(3)
+    finally:
+        if was_active:
+            hf_logging.enable_progress_bar()
+
+    assert hook_events[0] == (2, 5, "Shards")
+    assert hook_events[-1] == (5, 5, "Shards")
+
+    # Integration with real tqdm.tqdm (streamed to StringIO)
+    import io
+    import tqdm
+
+    real_tqdm_events = []
+    real_proxy = _TqdmTelemetryProxy(
+        tqdm.tqdm,
+        (),
+        {"total": 4, "desc": "RealTqdm", "file": io.StringIO()},
+        on_progress=lambda loaded, total, desc: real_tqdm_events.append((loaded, total, desc)),
+        interval_sec=0.0,
+        clock=lambda: clock[0],
+    )
+    real_proxy.update(n=2)
+    real_proxy.update(2)
+    assert real_tqdm_events == [(2, 4, "RealTqdm"), (4, 4, "RealTqdm")]
+    assert real_proxy._inner.n == 4
+    real_proxy.close()
