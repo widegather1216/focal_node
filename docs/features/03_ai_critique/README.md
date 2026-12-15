@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: debugging
+status: auditing
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🧐 Auditing`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `50/51 (98%)` | **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,10 +48,10 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-21 (P1) 해결 완료 (TC-CRT-50 PASS)` — [`database.py`](../../../backend/app/database.py#L117-L207)(`sanitize_finite_float`·`_apply_critique_score_backfill_row` `COALESCE` 보존·`_apply_adaptive_backfill_row` 행별 유한성 가드), [`models.py`](../../../backend/app/models.py#L41-L175)(`AIAnalysis.to_dict`·`Image.to_list_response_dict`·`Image.to_detail_dict` 비유한 점수/`f_number` `None` 정제), [`chat.py`](../../../backend/app/api/chat.py#L47-L72)(`_to_critique_item_response` 비유한 점수·`f_number` 정제)를 수정하여 SQLite 비유한 float 레코드 존재 시 `/api/chat/critiques`·`/api/photos/{id}` HTTP 500 크래시 및 적응형 백필 전체 롤백을 차단하고 기존 비-NULL 하위 점수를 보존함.
+- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-22 (P1) 해결 완료 (TC-CRT-51 PASS, DEFECT-18~22 전수 해결)` — [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py#L315-L326)(`_TqdmTelemetryProxy.update(self, n: int | float = 1)`) 시그니처를 표준 `tqdm.tqdm.update(self, n=1)`과 일치시키고, 기존 `bool` 제외·`math.isfinite` 비유한 숫자 무시 가드·`self._inner.update(n)`·`self._loaded += int(n)` / `self._emit()` 로직을 유지해 `pbar.update(n=...)` 호출 `TypeError`를 해소함 (`QA 51/51 (100%)`, 미해결 `DEFECT/REFACTOR` `0건`).
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_score_normalization.py backend/tests/test_ensemble_math.py -q` (`43 passed`, `DEFECT-21` 신규 3건 포함)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_cancellation.py backend/tests/test_critique_service_save.py backend/tests/test_critique_status_telemetry.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py backend/tests/test_critique_sleep_recovery.py backend/tests/test_adaptive_scoring.py backend/tests/test_api_photos.py -q` (`112 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py -q` (`42 passed`, `test_tc_crt_51_tqdm_proxy_update_accepts_n_kwarg_and_preserves_guards` 포함)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`53 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-22` 1건(`P1`)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 **1티켓 = 1세션 격리** 원칙에 따라 다음 `DEFECT-22`를 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 DEFECT-22 티켓 해결해줘"`
+  - `DEFECT-18~22` 전수 해결 및 QA `51/51 (100%)`를 달성하여 `🧐 Auditing` 단계로 전환되었습니다. `clean-code-auditor`로 `03_ai_critique` 도메인 전체 변경분에 대한 클린코드·아키텍처 품질 감사를 진행하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"`

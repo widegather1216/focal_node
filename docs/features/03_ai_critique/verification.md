@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (DEFECT-18~21 해결 · DEFECT-22 1건 오픈)`
-- **인수 조건 통과율**: `50 / 51 (98%)`
-- **미해결 티켓**: `🚨 DEFECT: 1건` | `🧐 REFACTOR: 0건`
+- **검증 상태**: `🧐 Auditing (DEFECT-18~22 전수 해결 · 클린코드 감사 대기)`
+- **인수 조건 통과율**: `51 / 51 (100%)`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
 
 ---
 
@@ -127,7 +127,7 @@
 | `TC-CRT-48` | Boundary | 비평 진행 중 `DELETE /api/chat/critique/{id}` 및 폴더 삭제 시 활성 태스크 취소·언로드·좀비 DB 부활 차단 및 FE 스토어/토스트 정리 | `AC-01` | `PASS (Fixed in DEFECT-19)` | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2001-L2313) · [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L652-L717) · [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1056-L1196) · [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L198-L341) |
 | `TC-CRT-49` | Negative | 기존 비평 보유 사진 재분석 실패·서버 재시작 시 구 DB 폴백(`critique_updated_at` 미갱신) 거짓 성공 위장 차단 | `AC-01` | `PASS (Fixed in DEFECT-20)` | [`critiqueStatusAndToast.test.mjs`](../../../tests/frontend/critiqueStatusAndToast.test.mjs#L721-L1096) |
 | `TC-CRT-50` | Negative | SQLite 비유한(`inf`/`-inf`) 점수 레코드 존재 시 `/critiques`·`/photos/{id}` HTTP 500·적응형 백필 롤백 차단 및 `_backfill_critique_scores` `COALESCE` 보존 | `AC-03` | `PASS (Fixed in DEFECT-21)` | [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L720-L819) · [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L397-L541) |
-| `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `FAIL (DEFECT-22)` | Deep Bug Hunt `tqdm` 실증 |
+| `TC-CRT-51` | Boundary | `_TqdmTelemetryProxy.update(n=...)` 표준 `tqdm.tqdm.update(n=1)` 키워드 인자 호환 | `AC-06` | `PASS (Fixed in DEFECT-22)` | [`test_critique_telemetry.py`](../../../backend/tests/test_critique_telemetry.py#L899-L984) |
 
 ---
 
@@ -167,11 +167,11 @@
   - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_score_normalization.py backend/tests/test_ensemble_math.py -q` (`43 passed`) · 도메인 8개 스위트 (`112 passed`) · `test_backend_hardening.py` (`52 passed`)
 
 ### [DEFECT-22] `_TqdmTelemetryProxy.update` 파라미터명(`increment`)이 표준 `tqdm.tqdm.update(n=1)` 시그니처와 충돌
-- **심각도**: 🟠 P1 High (`Dependency Collision`)
-- **발생 위치**: [`critique_telemetry.py :: _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L315-L325)
-- **원인 및 실증**: `tqdm.auto.tqdm.update(self, n=1)`과 달리 `increment` 파라미터명을 사용해 `pbar.update(n=1)` 호출 시 `TypeError: _TqdmTelemetryProxy.update() got an unexpected keyword argument 'n'` 발생 실증.
-- **최소 수정 방향**: `def update(self, n: int | float = 1) -> Any:`로 표준 `tqdm` 시그니처 일치.
-- **현재 상태**: 🟡 OPEN
+- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
+- **해결 내역**:
+  - **수정 파일**: [`critique_telemetry.py :: _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L315-L326)
+  - **원인 및 조치**: 파라미터명을 `increment`에서 `n`으로 변경해 표준 `tqdm.tqdm.update(self, n=1)` 시그니처와 일치시키고, 기존 `bool` 제외·`math.isfinite` 비유한 숫자 무시 가드·`self._inner.update(n)`·`self._loaded += int(n)` / `self._emit()` 로직을 보존함.
+  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py -q` (`42 passed`, `test_tc_crt_51_tqdm_proxy_update_accepts_n_kwarg_and_preserves_guards` Red ➔ Green 포함) · `test_gemma_stream_telemetry.py` 포함 3개 스위트 (`53 passed`)
 
 ---
 
