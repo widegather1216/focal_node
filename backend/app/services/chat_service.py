@@ -29,14 +29,32 @@ def _get_photo_and_metadata(photo_id: str) -> tuple[str, dict]:
     return get_photo_and_metadata_with_session(SessionLocal, photo_id)
 
 
+def _check_image_exists_sync(photo_id: str) -> bool:
+    from repositories.photo_repository import PhotoRepository
+
+    with SessionLocal() as db:
+        return PhotoRepository(db).get_by_id(photo_id) is not None
+
+
 def _save_critique_to_db(
     photo_id: str,
     critique_text: str,
     updated_at: Any,
     scores_dict: Optional[Dict[str, Any]] = None,
     raw_en: Optional[str] = None,
+    run_id: Optional[int] = None,
+    require_existing_image: bool = False,
 ) -> None:
-    save_critique_with_session(SessionLocal, photo_id, critique_text, updated_at, scores_dict, raw_en)
+    save_critique_with_session(
+        SessionLocal,
+        photo_id,
+        critique_text,
+        updated_at,
+        scores_dict,
+        raw_en,
+        run_id=run_id,
+        require_existing_image=require_existing_image,
+    )
 
 
 def _clear_device_caches() -> None:
@@ -407,8 +425,9 @@ async def _finalize_critique_success(
     raw_en: Optional[str],
     run_id: Optional[int] = None,
     engine_used: Optional[str] = None,
+    require_existing_image: bool = False,
 ) -> Dict[str, Any]:
-    from services.critique_status import critique_status_manager
+    from services.critique_status import critique_status_manager, invoke_with_optional_kwargs
 
     scores_tuple = _extract_score_floats(scores_dict, critique_text)
     critique_en = raw_en.strip() if (raw_en and isinstance(raw_en, str) and raw_en.strip()) else None
@@ -416,7 +435,16 @@ async def _finalize_critique_success(
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
     live_scores_reset_kwargs: Dict[str, Any] = {"live_scores": None} if scores_dict is None else {}
     _emit_saving_critique_status(payload.photo_id, run_id, live_scores_reset_kwargs)
-    await asyncio.to_thread(_save_critique_to_db, payload.photo_id, critique_text, updated_iso, scores_dict, raw_en)
+    await asyncio.to_thread(
+        invoke_with_optional_kwargs,
+        _save_critique_to_db,
+        payload.photo_id,
+        critique_text,
+        updated_iso,
+        scores_dict,
+        raw_en,
+        optional_kwargs={"run_id": run_id, "require_existing_image": require_existing_image},
+    )
     critique_status_manager.check_cancelled(payload.photo_id, run_id=run_id)
     _emit_completed_critique_status(
         payload.photo_id, run_id, critique_text, critique_en, scores_tuple, updated_iso, live_scores_reset_kwargs
@@ -487,11 +515,13 @@ async def _handle_pipeline_cancellation(
     await _unload_on_active_cancellation(photo_id, run_id)
 
 
-async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str, dict]:
+async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str, dict, bool]:
     from services.critique_status import critique_status_manager
 
     try:
-        return await asyncio.to_thread(_get_photo_and_metadata, photo_id)
+        file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, photo_id)
+        image_existed = await asyncio.to_thread(_check_image_exists_sync, photo_id)
+        return file_path, meta_data, image_existed
     except ValueError as err:
         if critique_status_manager.is_active_run(photo_id, run_id):
             critique_status_manager.clear(photo_id)
@@ -505,7 +535,7 @@ async def _execute_and_finalize_pipeline(
 ) -> Dict[str, Any]:
     from services.critique_status import critique_status_manager
 
-    file_path, meta_data = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
+    file_path, meta_data, image_existed = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
     critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
     if engine_outcome["engine_used"] == "unipercept":
         critique_status_manager.update(
@@ -526,6 +556,7 @@ async def _execute_and_finalize_pipeline(
         raw_en,
         run_id=effective_run_id,
         engine_used=engine_outcome["engine_used"],
+        require_existing_image=image_existed,
     )
 
 
@@ -578,6 +609,8 @@ class ChatService:
         updated_at: Any,
         scores_dict: Optional[Dict[str, Any]] = None,
         raw_en: Optional[str] = None,
+        run_id: Optional[int] = None,
+        require_existing_image: bool = False,
     ) -> None:
         return _save_critique_to_db(
             photo_id=photo_id,
@@ -585,6 +618,8 @@ class ChatService:
             updated_at=updated_at,
             scores_dict=scores_dict,
             raw_en=raw_en,
+            run_id=run_id,
+            require_existing_image=require_existing_image,
         )
 
     @staticmethod
@@ -594,6 +629,32 @@ class ChatService:
             loop.call_soon_threadsafe(task.cancel)
         else:
             task.cancel()
+
+    @staticmethod
+    def unload_critique_models(force: bool = True) -> None:
+        """Exposes safe model unload outside task/status locks."""
+        _unload_critique_models(force=force)
+
+    @staticmethod
+    def cancel_active_critique_if_running(photo_id: str, *, unload: bool = True) -> bool:
+        """Cancels an active critique task for photo_id without touching idle Gemma keep-alive."""
+        from services.critique_status import critique_status_manager
+
+        with _critique_tasks_lock:
+            task = _critique_tasks.get(photo_id)
+            has_live_task = task is not None and not task.done()
+            has_processing_status = critique_status_manager.is_active_processing(photo_id)
+            if not has_live_task and not has_processing_status:
+                return False
+
+            critique_status_manager.request_cancel(photo_id)
+            popped_task = _critique_tasks.pop(photo_id, None)
+            if popped_task and not popped_task.done():
+                ChatService._cancel_task_threadsafe(popped_task)
+
+        if unload:
+            _unload_critique_models(force=True)
+        return True
 
     @staticmethod
     def cancel_critique(photo_id: str) -> None:

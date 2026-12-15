@@ -1,5 +1,9 @@
 import { ApiHttpError, api } from '../../services/api.ts';
-import { applyFolderDeletionToStoreState } from '../../utils/folderDeletion.ts';
+import { cleanupCritiqueClientStateForPhotoIds } from '../../utils/critiqueRequestHelpers.ts';
+import {
+  applyFolderDeletionToStoreState,
+  collectMatchingActiveCritiquePhotoIds,
+} from '../../utils/folderDeletion.ts';
 import type { AppSliceCreator } from './types.ts';
 
 export interface IndexedFolder {
@@ -12,7 +16,7 @@ export interface FolderSlice {
   folderError: string | null;
   clearFolderError: () => void;
   fetchFolders: () => Promise<void>;
-  removeFolder: (path: string) => Promise<void>;
+  removeFolder: (path: string) => Promise<string[]>;
 }
 
 function formatFolderErrorMessage(error: unknown, fallbackMessage: string): string {
@@ -45,15 +49,24 @@ export const createFolderSlice: AppSliceCreator<FolderSlice> = (set, get) => ({
 
   removeFolder: async (path: string) => {
     set({ folderError: null });
+    let deletedPhotoIds: string[] = [];
     try {
-      await api.removeFolder(path);
+      deletedPhotoIds = await api.removeFolder(path);
     } catch (error: unknown) {
       if (error instanceof ApiHttpError && error.status === 404) {
         await get().fetchFolders();
       }
       throw error;
     }
-    set((state) => applyFolderDeletionToStoreState(state, path));
+    const matchedIds = collectMatchingActiveCritiquePhotoIds(path, {
+      deletedPhotoIds,
+      activeCritiqueJob: get().activeCritiqueJob,
+    });
+    if (matchedIds.length > 0) {
+      cleanupCritiqueClientStateForPhotoIds(matchedIds);
+    }
+    set((state) => applyFolderDeletionToStoreState(state, path, { deletedPhotoIds: matchedIds }));
     await get().fetchFolders();
+    return deletedPhotoIds;
   },
 });

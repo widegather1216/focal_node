@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Folder, Trash2, Library, AlertCircle, RotateCcw, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { useAppStore } from '../../store/useAppStore';
 import { executeFolderRemoval } from '../../utils/folderDeletion';
 
 interface FolderItem {
@@ -16,7 +17,7 @@ interface FolderListProps {
   isIndexing?: boolean;
   onSelectFolder: (path: string | null) => void;
   setActiveTab: (tab: 'gallery' | 'analytics' | 'critique') => void;
-  removeFolder: (path: string) => Promise<void>;
+  removeFolder: (path: string) => Promise<string[] | void>;
   onRetryFetchFolders?: () => void;
   onDismissFolderError?: () => void;
 }
@@ -190,6 +191,17 @@ export const FolderList: React.FC<FolderListProps> = ({
                     removeFolder,
                     queryClient,
                     onSelectFolder,
+                    getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
+                    onCleanupCritiquePhotoIds: (photoIds) => {
+                      const storeState = useAppStore.getState();
+                      photoIds.forEach((photoId) => storeState.removeGeneratingCritiquePhotoId(photoId));
+                      if (
+                        storeState.activeCritiqueJob &&
+                        photoIds.includes(storeState.activeCritiqueJob.photoId)
+                      ) {
+                        storeState.setActiveCritiqueJob(null);
+                      }
+                    },
                   });
                 } catch (err) {
                   const message = err instanceof Error ? err.message : '폴더 삭제에 실패했습니다.';

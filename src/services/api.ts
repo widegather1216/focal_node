@@ -194,7 +194,7 @@ class ApiClient {
     return response.json();
   }
 
-  async removeFolder(path: string): Promise<void> {
+  async removeFolder(path: string): Promise<string[]> {
     const response = await fetch(`${this.baseUrl}/api/folders?path=${encodeURIComponent(path)}`, {
       method: 'DELETE',
     });
@@ -202,6 +202,18 @@ class ApiClient {
       const errorMessage = await this.parseError(response, "Failed to remove folder");
       throw new ApiHttpError(errorMessage, response.status);
     }
+    if (response.status === 204) {
+      return [];
+    }
+    try {
+      const payload = (await response.json()) as { deleted_photo_ids?: unknown };
+      if (Array.isArray(payload?.deleted_photo_ids)) {
+        return payload.deleted_photo_ids.filter((id): id is string => typeof id === 'string');
+      }
+    } catch (parseErr) {
+      console.debug('[api.removeFolder] Ignoring empty or non-JSON delete response:', parseErr);
+    }
+    return [];
   }
 
   async startIndexing(folderPaths: string[]): Promise<ApiMessageResponse> {

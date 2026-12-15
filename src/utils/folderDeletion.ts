@@ -1,3 +1,8 @@
+import {
+  activeCritiquePhotoPaths,
+  cleanupCritiqueClientStateForPhotoIds,
+} from './critiqueRequestHelpers.ts';
+
 export interface FolderPathEntry {
   path: string;
 }
@@ -5,6 +10,14 @@ export interface FolderPathEntry {
 export interface FolderDeletionQueryClient {
   invalidateQueries: (filters: { queryKey: readonly unknown[] }) => Promise<void> | void;
   removeQueries: (filters: { queryKey: readonly unknown[] }) => void;
+  getQueriesData?: (filters: { queryKey: readonly unknown[] }) => ReadonlyArray<readonly [unknown, unknown]>;
+}
+
+export interface FolderCritiqueJobEntry {
+  photoId: string;
+  fileName?: string;
+  filePath?: string;
+  runKey?: number;
 }
 
 export interface ClearedPhotoSelectionState {
@@ -19,14 +32,19 @@ export interface FolderDeletionStoreSlice<TFolder extends FolderPathEntry = Fold
   extends ClearedPhotoSelectionState {
   folders: TFolder[];
   selectedFolder: string | null;
+  generatingCritiquePhotoIds?: Set<string>;
+  activeCritiqueJob?: FolderCritiqueJobEntry | null;
 }
 
 export interface ExecuteFolderRemovalDeps {
   folderPath: string;
   selectedFolder: string | null;
-  removeFolder: (path: string) => Promise<void>;
+  removeFolder: (path: string) => Promise<string[] | void>;
   queryClient: FolderDeletionQueryClient;
   onSelectFolder: (path: string | null) => void;
+  deletedPhotoIds?: readonly string[];
+  getActiveCritiqueJob?: () => FolderCritiqueJobEntry | null;
+  onCleanupCritiquePhotoIds?: (photoIds: readonly string[]) => void;
 }
 
 /**
@@ -104,13 +122,148 @@ export function buildClearedPhotoSelectionState(): ClearedPhotoSelectionState {
 }
 
 /**
+ * Extracts parent directory path without trimming root "/".
+ */
+export function extractParentDirectoryPath(filePath: string): string {
+  const normalizedFile = normalizeFolderPath(filePath);
+  if (!normalizedFile || normalizedFile === '/') {
+    return '';
+  }
+  const lastSlashIdx = normalizedFile.lastIndexOf('/');
+  if (lastSlashIdx < 0) {
+    return '';
+  }
+  return lastSlashIdx === 0 ? '/' : normalizedFile.slice(0, lastSlashIdx);
+}
+
+/**
+ * Returns true when filePath resides inside deletedFolderPath or its nested directories.
+ */
+export function isPhotoFilePathInFolder(
+  filePath: string | null | undefined,
+  deletedFolderPath: string | null | undefined,
+): boolean {
+  if (!filePath || !deletedFolderPath) {
+    return false;
+  }
+  const parentDir = extractParentDirectoryPath(filePath);
+  return isSameOrNestedFolderPath(parentDir, deletedFolderPath);
+}
+
+function collectMatchingItemsFromArray(
+  items: readonly unknown[],
+  idField: 'id' | 'photo_id',
+  deletedFolderPath: string,
+  matchedIds: Set<string>,
+): void {
+  for (const item of items) {
+    if (typeof item !== 'object' || item === null) continue;
+    const record = item as Record<string, unknown>;
+    const candidateId = record[idField];
+    const candidatePath = record.file_path;
+    if (
+      typeof candidateId === 'string' &&
+      typeof candidatePath === 'string' &&
+      isPhotoFilePathInFolder(candidatePath, deletedFolderPath)
+    ) {
+      matchedIds.add(candidateId);
+    }
+  }
+}
+
+function collectMatchingPhotosCacheData(
+  cachedData: unknown,
+  deletedFolderPath: string,
+  matchedIds: Set<string>,
+): void {
+  if (Array.isArray(cachedData)) {
+    collectMatchingItemsFromArray(cachedData, 'id', deletedFolderPath, matchedIds);
+    return;
+  }
+  if (typeof cachedData === 'object' && cachedData !== null && 'pages' in cachedData) {
+    const pages = (cachedData as { pages?: unknown }).pages;
+    if (!Array.isArray(pages)) return;
+    for (const page of pages) {
+      if (Array.isArray(page)) {
+        collectMatchingItemsFromArray(page, 'id', deletedFolderPath, matchedIds);
+      }
+    }
+  }
+}
+
+/**
+ * Scans cached photoDetail, InfiniteData photos, and critiques queries before cache removal.
+ */
+export function collectMatchingPhotoIdsFromQueryClient(
+  queryClient: FolderDeletionQueryClient,
+  deletedFolderPath: string,
+): string[] {
+  if (typeof queryClient.getQueriesData !== 'function') {
+    return [];
+  }
+  const matchedIds = new Set<string>();
+  for (const [, detail] of queryClient.getQueriesData({ queryKey: ['photoDetail'] })) {
+    if (typeof detail === 'object' && detail !== null) {
+      collectMatchingItemsFromArray([detail], 'id', deletedFolderPath, matchedIds);
+    }
+  }
+  for (const [, photosData] of queryClient.getQueriesData({ queryKey: ['photos'] })) {
+    collectMatchingPhotosCacheData(photosData, deletedFolderPath, matchedIds);
+  }
+  for (const [, critiquesData] of queryClient.getQueriesData({ queryKey: ['critiques'] })) {
+    if (Array.isArray(critiquesData)) {
+      collectMatchingItemsFromArray(critiquesData, 'photo_id', deletedFolderPath, matchedIds);
+    }
+  }
+  return Array.from(matchedIds);
+}
+
+/**
+ * Resolves photo IDs belonging to deletedFolderPath from backend IDs, Query caches, and tracked paths.
+ */
+export function collectMatchingActiveCritiquePhotoIds(
+  deletedFolderPath: string,
+  options?: {
+    deletedPhotoIds?: Iterable<string>;
+    extraPhotoIds?: Iterable<string>;
+    activeCritiqueJob?: FolderCritiqueJobEntry | null;
+  },
+): string[] {
+  const matchedIds = new Set<string>();
+  for (const id of options?.deletedPhotoIds ?? []) {
+    if (id) matchedIds.add(id);
+  }
+  for (const id of options?.extraPhotoIds ?? []) {
+    if (id) matchedIds.add(id);
+  }
+  for (const [photoId, filePath] of activeCritiquePhotoPaths.entries()) {
+    if (isPhotoFilePathInFolder(filePath, deletedFolderPath)) {
+      matchedIds.add(photoId);
+    }
+  }
+  const job = options?.activeCritiqueJob;
+  if (job?.photoId && isPhotoFilePathInFolder(job.filePath, deletedFolderPath)) {
+    matchedIds.add(job.photoId);
+  }
+  return Array.from(matchedIds);
+}
+
+/**
  * Computes the synchronous Zustand store update after deleting a folder.
  */
 export function applyFolderDeletionToStoreState<TFolder extends FolderPathEntry>(
-  state: { folders: readonly TFolder[]; selectedFolder?: string | null },
+  state: {
+    folders: readonly TFolder[];
+    selectedFolder?: string | null;
+    generatingCritiquePhotoIds?: Set<string>;
+    activeCritiqueJob?: FolderCritiqueJobEntry | null;
+  },
   deletedFolderPath: string,
+  options?: {
+    deletedPhotoIds?: Iterable<string>;
+  },
 ): FolderDeletionStoreSlice<TFolder> {
-  return {
+  const nextSlice: FolderDeletionStoreSlice<TFolder> = {
     folders: filterFoldersAfterDeletion(state.folders, deletedFolderPath),
     selectedFolder: resolveSelectedFolderAfterDeletion(
       state.selectedFolder ?? null,
@@ -118,14 +271,45 @@ export function applyFolderDeletionToStoreState<TFolder extends FolderPathEntry>
     ),
     ...buildClearedPhotoSelectionState(),
   };
+
+  if (state.generatingCritiquePhotoIds !== undefined || state.activeCritiqueJob !== undefined) {
+    const matchedIds = new Set(
+      collectMatchingActiveCritiquePhotoIds(deletedFolderPath, {
+        deletedPhotoIds: options?.deletedPhotoIds,
+        activeCritiqueJob: state.activeCritiqueJob ?? null,
+      }),
+    );
+    if (state.generatingCritiquePhotoIds !== undefined) {
+      const nextGenerating = new Set(state.generatingCritiquePhotoIds);
+      matchedIds.forEach((photoId) => nextGenerating.delete(photoId));
+      nextSlice.generatingCritiquePhotoIds = nextGenerating;
+    }
+    if (state.activeCritiqueJob !== undefined) {
+      const activeJob = state.activeCritiqueJob;
+      nextSlice.activeCritiqueJob =
+        activeJob && matchedIds.has(activeJob.photoId) ? null : activeJob;
+    }
+  }
+  return nextSlice;
 }
 
 /**
- * Resets nested/matching selectedFolder and purges/invalidates related React Query caches.
+ * Resets nested/matching selectedFolder, cleans deleted-folder critique state, and invalidates caches.
  */
 export function cleanupFolderDeletionStateAndCache(
   deps: Omit<ExecuteFolderRemovalDeps, 'removeFolder'>,
 ): void {
+  const cachedPhotoIds = collectMatchingPhotoIdsFromQueryClient(deps.queryClient, deps.folderPath);
+  const affectedPhotoIds = collectMatchingActiveCritiquePhotoIds(deps.folderPath, {
+    deletedPhotoIds: deps.deletedPhotoIds,
+    extraPhotoIds: cachedPhotoIds,
+    activeCritiqueJob: deps.getActiveCritiqueJob?.() ?? null,
+  });
+  if (affectedPhotoIds.length > 0) {
+    cleanupCritiqueClientStateForPhotoIds(affectedPhotoIds);
+    deps.onCleanupCritiquePhotoIds?.(affectedPhotoIds);
+  }
+
   const nextSelectedFolder = resolveSelectedFolderAfterDeletion(
     deps.selectedFolder,
     deps.folderPath,
@@ -140,14 +324,18 @@ export function cleanupFolderDeletionStateAndCache(
 }
 
 /**
- * Executes folder deletion and cleans up dependent folder selection and React Query caches.
+ * Executes folder deletion and cleans up dependent folder selection, critiques, and React Query caches.
  */
 export async function executeFolderRemoval(deps: ExecuteFolderRemovalDeps): Promise<void> {
-  await deps.removeFolder(deps.folderPath);
+  const removalResult = await deps.removeFolder(deps.folderPath);
+  const deletedPhotoIds = Array.isArray(removalResult) ? removalResult : deps.deletedPhotoIds;
   cleanupFolderDeletionStateAndCache({
     folderPath: deps.folderPath,
     selectedFolder: deps.selectedFolder,
     queryClient: deps.queryClient,
     onSelectFolder: deps.onSelectFolder,
+    deletedPhotoIds,
+    getActiveCritiqueJob: deps.getActiveCritiqueJob,
+    onCleanupCritiquePhotoIds: deps.onCleanupCritiquePhotoIds,
   });
 }

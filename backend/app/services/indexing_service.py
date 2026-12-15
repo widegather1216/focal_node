@@ -150,9 +150,9 @@ def cleanup_zombie_records(db: Session = None) -> None:
     )
 
 
-def remove_folder_data(folder_path: str, db: Session = None) -> None:
+def remove_folder_data(folder_path: str, db: Session = None) -> List[str]:
     """Delegates registered folder deletion while keeping module-level patch hooks intact."""
-    _remove_folder_data_impl(
+    return _remove_folder_data_impl(
         folder_path,
         db=db,
         session_factory=SessionLocal,

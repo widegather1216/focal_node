@@ -274,6 +274,8 @@ class CritiqueStatusManager:
         self._run_cancel_events: Dict[int, threading.Event] = {}
         self._run_started_at: Dict[int, float] = {}
         self._run_step_tracking: Dict[int, Dict[str, Any]] = {}
+        self._deletion_generations: Dict[str, int] = {}
+        self._run_deletion_generations: Dict[int, int] = {}
         self._explicit_elapsed_photos: Set[str] = set()
         self._run_seq: int = 0
         self._lock = threading.Lock()
@@ -319,8 +321,19 @@ class CritiqueStatusManager:
                 self._run_cancel_events.pop(stale_run, None)
                 self._run_started_at.pop(stale_run, None)
                 self._run_step_tracking.pop(stale_run, None)
+                self._run_deletion_generations.pop(stale_run, None)
         _evict_inactive_run_entries(self._run_started_at, active_run_set, limit, keep)
         _evict_inactive_run_entries(self._run_step_tracking, active_run_set, limit, keep)
+        _evict_inactive_run_entries(self._run_deletion_generations, active_run_set, limit, keep)
+
+    def _evict_stale_deletion_generations_locked(self) -> None:
+        max_entries = self._max_history * 8
+        if len(self._deletion_generations) <= max_entries:
+            return
+        protected = set(self._active_run_ids.keys()) | set(self._statuses.keys())
+        evict_candidates = [key for key in self._deletion_generations if key not in protected]
+        for stale_key in evict_candidates[: len(self._deletion_generations) - self._max_history * 4]:
+            self._deletion_generations.pop(stale_key, None)
 
     @staticmethod
     def _resolve_context_run_id(photo_id: Optional[str], run_id: Optional[int]) -> Optional[int]:
@@ -344,6 +357,34 @@ class CritiqueStatusManager:
             return True
         with self._lock:
             return self._active_run_ids.get(photo_id) == run_id
+
+    def is_active_processing(self, photo_id: str) -> bool:
+        with self._lock:
+            status_entry = self._statuses.get(photo_id)
+            return bool(status_entry and status_entry.get("status") == "processing")
+
+    def get_deletion_generation(self, photo_id: str) -> int:
+        with self._lock:
+            return self._deletion_generations.get(photo_id, 0)
+
+    def bump_deletion_generation(self, photo_id: str) -> int:
+        with self._lock:
+            next_gen = self._deletion_generations.get(photo_id, 0) + 1
+            self._deletion_generations[photo_id] = next_gen
+            self._evict_stale_deletion_generations_locked()
+            return next_gen
+
+    def is_run_valid_for_persistence(self, photo_id: str, run_id: Optional[int]) -> bool:
+        """Checks run ownership, cancellation state, and deletion generation atomically."""
+        with self._lock:
+            if run_id is None:
+                return photo_id not in self._cancelled_ids
+            if self._is_run_cancelled_locked(photo_id, run_id):
+                return False
+            expected_gen = self._run_deletion_generations.get(run_id)
+            if expected_gen is not None and self._deletion_generations.get(photo_id, 0) != expected_gen:
+                return False
+            return True
 
     def _is_run_cancelled_locked(self, photo_id: str, effective_run_id: Optional[int]) -> bool:
         if effective_run_id is not None:
@@ -622,11 +663,13 @@ class CritiqueStatusManager:
             if previous_event is not None:
                 previous_event.set()
             self._run_step_tracking.pop(previous_run_id, None)
+            self._run_deletion_generations.pop(previous_run_id, None)
         self._run_seq += 1
         new_run_id = self._run_seq
         self._active_run_ids[photo_id] = new_run_id
         self._run_cancel_events[new_run_id] = threading.Event()
         self._run_started_at[new_run_id] = time.monotonic()
+        self._run_deletion_generations[new_run_id] = self._deletion_generations.get(photo_id, 0)
         self._run_step_tracking[new_run_id] = {
             "current_step": None,
             "step_started_at": None,

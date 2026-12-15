@@ -9,6 +9,7 @@ import type { AppSliceCreator } from './types.ts';
 export interface ActiveCritiqueJob {
   photoId: string;
   fileName?: string;
+  filePath?: string;
   runKey?: number;
 }
 

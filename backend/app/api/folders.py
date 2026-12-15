@@ -36,8 +36,11 @@ def unindex_folder(path: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="Folder path must be an absolute path.")
 
     try:
-        remove_folder_data(path, db=db)
-        return {"message": f"Folder {path} and associated images removed."}
+        deleted_photo_ids = remove_folder_data(path, db=db)
+        return {
+            "message": f"Folder {path} and associated images removed.",
+            "deleted_photo_ids": deleted_photo_ids,
+        }
     except FolderNotRegisteredError as not_found_err:
         raise HTTPException(status_code=404, detail=str(not_found_err))
     except FolderDeletionConflictError as conflict_err:

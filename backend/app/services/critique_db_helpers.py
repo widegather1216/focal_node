@@ -1,14 +1,145 @@
 """Database lookup, score normalization, and persistence helpers for critique service."""
 
+from contextlib import contextmanager
 import datetime
 import math
-from typing import Any, Callable, Dict, List, Optional
+import threading
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from repositories.photo_repository import PhotoRepository
+from services.critique_status import CritiqueCancelledException, critique_status_manager
 
 
 class PhotoNotFoundError(ValueError):
     """Raised when the requested photo ID does not exist in the database."""
+
+
+class _CritiqueMutationRWLock:
+    """Reentrant reader-preferring-active RWLock coordinating per-photo writes and batch folder deletes."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._reader_counts: Dict[int, int] = {}
+        self._total_readers = 0
+        self._writer_active = False
+        self._writer_thread: Optional[int] = None
+        self._writer_depth = 0
+        self._waiting_writers = 0
+
+    def acquire_read(self) -> None:
+        tid = threading.get_ident()
+        with self._cond:
+            if self._reader_counts.get(tid, 0) > 0 or self._writer_thread == tid:
+                self._reader_counts[tid] = self._reader_counts.get(tid, 0) + 1
+                self._total_readers += 1
+                return
+            while self._writer_active or self._waiting_writers > 0:
+                self._cond.wait()
+            self._reader_counts[tid] = 1
+            self._total_readers += 1
+
+    def release_read(self) -> None:
+        tid = threading.get_ident()
+        with self._cond:
+            remaining = self._reader_counts.get(tid, 0) - 1
+            if remaining <= 0:
+                self._reader_counts.pop(tid, None)
+            else:
+                self._reader_counts[tid] = remaining
+            self._total_readers = max(0, self._total_readers - 1)
+            if self._total_readers == 0:
+                self._cond.notify_all()
+
+    def acquire_write(self) -> None:
+        tid = threading.get_ident()
+        with self._cond:
+            if self._writer_thread == tid:
+                self._writer_depth += 1
+                return
+            self._waiting_writers += 1
+            try:
+                while self._writer_active or self._total_readers > 0:
+                    self._cond.wait()
+            finally:
+                self._waiting_writers -= 1
+            self._writer_active = True
+            self._writer_thread = tid
+            self._writer_depth = 1
+
+    def release_write(self) -> None:
+        with self._cond:
+            self._writer_depth -= 1
+            if self._writer_depth > 0:
+                return
+            self._writer_active = False
+            self._writer_thread = None
+            self._cond.notify_all()
+
+
+_critique_mutation_rwlock = _CritiqueMutationRWLock()
+_photo_locks_guard = threading.Lock()
+_photo_locks: Dict[str, tuple[threading.RLock, int]] = {}
+
+
+def _acquire_photo_lock_entry(photo_id: str) -> threading.RLock:
+    with _photo_locks_guard:
+        entry = _photo_locks.get(photo_id)
+        if entry is None:
+            lock = threading.RLock()
+            _photo_locks[photo_id] = (lock, 1)
+            return lock
+        lock, ref_count = entry
+        _photo_locks[photo_id] = (lock, ref_count + 1)
+        return lock
+
+
+def _release_photo_lock_entry(photo_id: str, lock: threading.RLock) -> None:
+    with _photo_locks_guard:
+        entry = _photo_locks.get(photo_id)
+        if entry is None:
+            return
+        stored_lock, ref_count = entry
+        if stored_lock is not lock:
+            return
+        if ref_count <= 1:
+            _photo_locks.pop(photo_id, None)
+        else:
+            _photo_locks[photo_id] = (stored_lock, ref_count - 1)
+
+
+@contextmanager
+def critique_mutation_read_lock() -> Iterator[None]:
+    """Acquires shared read lock allowing concurrent per-photo mutations across distinct photos."""
+    _critique_mutation_rwlock.acquire_read()
+    try:
+        yield
+    finally:
+        _critique_mutation_rwlock.release_read()
+
+
+@contextmanager
+def critique_mutation_write_lock() -> Iterator[None]:
+    """Acquires exclusive write lock serializing batch folder/photo deletions with critique saves."""
+    _critique_mutation_rwlock.acquire_write()
+    try:
+        yield
+    finally:
+        _critique_mutation_rwlock.release_write()
+
+
+@contextmanager
+def photo_critique_mutation_lock(photo_id: str) -> Iterator[None]:
+    """Serializes DB critique saves and deletions for a single photo without blocking other photos."""
+    with critique_mutation_read_lock():
+        photo_lock = _acquire_photo_lock_entry(photo_id)
+        photo_lock.acquire()
+        try:
+            yield
+        finally:
+            try:
+                photo_lock.release()
+            finally:
+                _release_photo_lock_entry(photo_id, photo_lock)
 
 
 def _coerce_score_float(score_val: Any) -> Optional[float]:
@@ -94,6 +225,22 @@ def get_photo_and_metadata_with_session(session_factory: Callable[[], Any], phot
         return img.file_path, build_metadata_dict(img.metadata_rel)
 
 
+def _assert_persistence_allowed(
+    db: Any,
+    photo_id: str,
+    run_id: Optional[int],
+    require_existing_image: bool,
+) -> None:
+    if run_id is not None and not critique_status_manager.is_run_valid_for_persistence(photo_id, run_id):
+        raise CritiqueCancelledException(
+            f"Critique run {run_id} for photo '{photo_id}' was cancelled or superseded before commit."
+        )
+    if require_existing_image and PhotoRepository(db).get_by_id(photo_id) is None:
+        raise CritiqueCancelledException(
+            f"Photo '{photo_id}' no longer exists in database before critique commit."
+        )
+
+
 def save_critique_with_session(
     session_factory: Callable[[], Any],
     photo_id: str,
@@ -101,23 +248,31 @@ def save_critique_with_session(
     updated_at: Any,
     scores_dict: Optional[Dict[str, Any]] = None,
     raw_en: Optional[str] = None,
+    run_id: Optional[int] = None,
+    require_existing_image: bool = False,
 ) -> None:
     """Persists critique text, raw english anchor, and normalized 4-dim scores."""
     overall_score, iaa_score, iqa_score, ista_score = extract_score_floats(scores_dict, critique_text)
     critique_en = raw_en.strip() if (raw_en and isinstance(raw_en, str) and raw_en.strip()) else None
     normalized_updated_at = normalize_updated_at(updated_at)
 
-    with session_factory() as db:
-        PhotoRepository(db).upsert_critique(
-            photo_id=photo_id,
-            critique_text=critique_text,
-            updated_at=normalized_updated_at,
-            critique_en=critique_en,
-            overall_score=overall_score,
-            iaa_score=iaa_score,
-            iqa_score=iqa_score,
-            ista_score=ista_score,
-        )
+    with photo_critique_mutation_lock(photo_id):
+        if run_id is not None and not critique_status_manager.is_run_valid_for_persistence(photo_id, run_id):
+            raise CritiqueCancelledException(
+                f"Critique run {run_id} for photo '{photo_id}' was cancelled or deleted before DB save."
+            )
+        with session_factory() as db:
+            _assert_persistence_allowed(db, photo_id, run_id, require_existing_image)
+            PhotoRepository(db).upsert_critique(
+                photo_id=photo_id,
+                critique_text=critique_text,
+                updated_at=normalized_updated_at,
+                critique_en=critique_en,
+                overall_score=overall_score,
+                iaa_score=iaa_score,
+                iqa_score=iqa_score,
+                ista_score=ista_score,
+            )
 
 
 def fetch_critiques_with_session(session_factory: Callable[[], Any], photo_ids: Optional[List[str]]) -> List[Dict[str, Any]]:

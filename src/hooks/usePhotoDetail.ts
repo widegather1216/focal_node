@@ -192,38 +192,42 @@ export function usePhotoDetail() {
       'Finder 열기 실패', '파일 위치를 열 수 없습니다.', 'Failed to reveal in finder',
     );
 
-  const handleRequestCritique = () =>
-    executeCritiqueRequest({
-      photoId: getSelectedId(),
-      fileName: photo?.file_name,
-      controllersByPhoto: critiqueAbortControllersRef.current,
-      timersByPhoto: activeCritiqueCleanupTimers,
+  const sharedCritiqueLifecycleDeps = {
+    controllersByPhoto: critiqueAbortControllersRef.current,
+    timersByPhoto: activeCritiqueCleanupTimers,
+    isMounted: isHookMounted,
+    getSelectedPhotoId: getSelectedId,
+    removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
+    getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
+  };
+
+  const handleRequestCritique = () => {
+    const targetPhotoId = getSelectedId();
+    const matchingPhoto = photo && photo.id === targetPhotoId ? photo : null;
+    return executeCritiqueRequest({
+      ...sharedCritiqueLifecycleDeps,
+      photoId: targetPhotoId,
+      fileName: matchingPhoto?.file_name,
+      filePath: matchingPhoto?.file_path,
       isGenerating: (targetId) => useAppStore.getState().generatingCritiquePhotoIds.has(targetId),
-      isMounted: isHookMounted,
-      getSelectedPhotoId: getSelectedId,
       requestCritique: (targetId, signal) => api.getPhotoCritique(targetId, signal),
       recoverCritique: pollAndRecoverCritique,
       recoverInterruptedCritique,
       addGeneratingPhotoId: addGeneratingCritiquePhotoId,
-      removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
       setActiveCritiqueJob: (job) => useAppStore.getState().setActiveCritiqueJob(job),
-      getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       onSetActiveCritiqueText: setCritique,
       onSetError: critiqueErrorState.setError,
       onClearError: clearCritiqueErrorForPhoto,
       invalidateCritiqueQueries,
     });
+  };
 
   const handleCancelCritique = () =>
     executeCritiqueCancellation({
+      ...sharedCritiqueLifecycleDeps,
       photoId: getSelectedId(),
-      controllersByPhoto: critiqueAbortControllersRef.current,
-      timersByPhoto: activeCritiqueCleanupTimers,
-      isMounted: isHookMounted,
       cancelCritique: (targetId) => api.cancelCritique(targetId),
-      removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
-      getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
       getActiveCritiqueJobPhotoId: () => useAppStore.getState().activeCritiqueJob?.photoId ?? null,
       clearActiveCritiqueJob: () => useAppStore.getState().setActiveCritiqueJob(null),
       onClearError: clearCritiqueErrorForPhoto,
@@ -232,14 +236,14 @@ export function usePhotoDetail() {
 
   const handleDeleteCritique = () =>
     executeCritiqueDeletion({
+      ...sharedCritiqueLifecycleDeps,
       photoId: getSelectedId(),
       queryClient,
-      isMounted: isHookMounted,
-      getSelectedPhotoId: getSelectedId,
       deleteCritique: (targetId) => api.deleteCritique(targetId),
       onSetError: critiqueErrorState.setError,
       onClearError: clearCritiqueErrorForPhoto,
       onClearActiveCritiqueText: () => setCritique(null),
+      clearActiveCritiqueJob: () => useAppStore.getState().setActiveCritiqueJob(null),
     });
 
   const handleReindex = () =>
@@ -271,28 +275,19 @@ export function usePhotoDetail() {
       '즐겨찾기 변경 실패', '즐겨찾기 상태를 변경할 수 없습니다.', 'Failed to toggle favorite',
     );
 
-  const handleTagClick = (tag: string) => {
-    applyTagClickNavigation(tag, {
-      setSearchQuery,
-      setActiveTab,
-      setSelectedPhotoId,
-    });
-  };
+  const handleTagClick = (tag: string) =>
+    applyTagClickNavigation(tag, { setSearchQuery, setActiveTab, setSelectedPhotoId });
 
   return {
     selectedPhotoId, setSelectedPhotoId,
     photo: photo || null, loading,
-    editing, setEditing,
-    captionEdit, setCaptionEdit,
-    tagsEdit, setTagsEdit,
+    editing, setEditing, captionEdit, setCaptionEdit, tagsEdit, setTagsEdit,
     saving: updateMetadataMutation.isPending,
     saveError: saveErrorState.error, detailActionError: actionErrorState.error,
     critique, critiqueError, loadingCritique, reindexing, reindexingError: reindexErrorState.error,
     handleSave, handleReveal, handleRequestCritique, handleCancelCritique,
     handleDeleteCritique, dismissCritiqueError, handleReindex,
-    dismissReindexError: reindexErrorState.dismiss,
-    dismissSaveError: saveErrorState.dismiss,
-    dismissDetailActionError: actionErrorState.dismiss,
-    handleToggleFavorite, handleTagClick,
+    dismissReindexError: reindexErrorState.dismiss, dismissSaveError: saveErrorState.dismiss,
+    dismissDetailActionError: actionErrorState.dismiss, handleToggleFavorite, handleTagClick,
   };
 }

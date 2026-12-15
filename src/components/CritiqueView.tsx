@@ -12,6 +12,7 @@ import { CritiqueErrorBanner } from './critique/CritiqueErrorBanner';
 import { CritiqueHeader, CritiqueSortBy } from './critique/CritiqueHeader';
 import { LoadingSpinner } from './common/LoadingSpinner';
 import {
+  cleanupCritiqueClientStateForPhotoIds,
   clearPhotoDetailCritiqueCache,
   DEFAULT_CRITIQUE_DELETE_ERROR_MESSAGE,
 } from '../utils/critiqueRequestHelpers';
@@ -19,12 +20,21 @@ import { formatPhotoErrorMessage } from '../utils/photoMetadataEdit';
 
 export const CritiqueView: React.FC = () => {
   const queryClient = useQueryClient();
-  const { apiPort, setSelectedPhotoId, setActiveTab, openFullscreen } = useAppStore(
+  const {
+    apiPort,
+    setSelectedPhotoId,
+    setActiveTab,
+    openFullscreen,
+    removeGeneratingCritiquePhotoId,
+    setActiveCritiqueJob,
+  } = useAppStore(
     useShallow((state) => ({
       apiPort: state.apiPort,
       setSelectedPhotoId: state.setSelectedPhotoId,
       setActiveTab: state.setActiveTab,
       openFullscreen: state.openFullscreen,
+      removeGeneratingCritiquePhotoId: state.removeGeneratingCritiquePhotoId,
+      setActiveCritiqueJob: state.setActiveCritiqueJob,
     })),
   );
   
@@ -51,6 +61,11 @@ export const CritiqueView: React.FC = () => {
     onMutate: () => setDeleteError(null),
     onSuccess: (_result, photoId) => {
       setDeleteError(null);
+      cleanupCritiqueClientStateForPhotoIds([photoId], {
+        removeGeneratingPhotoId: removeGeneratingCritiquePhotoId,
+        getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
+        clearActiveCritiqueJob: () => setActiveCritiqueJob(null),
+      });
       clearPhotoDetailCritiqueCache(queryClient, photoId);
       queryClient.invalidateQueries({ queryKey: ['photos'] });
     },
