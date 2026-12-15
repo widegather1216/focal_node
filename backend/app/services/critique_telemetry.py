@@ -312,15 +312,16 @@ class _TqdmTelemetryProxy:
             yield item
         self._emit(force=True)
 
-    def update(self, increment: int | float = 1) -> Any:
-        is_numeric = not isinstance(increment, bool) and isinstance(increment, (int, float))
-        is_finite_numeric = is_numeric and (isinstance(increment, int) or math.isfinite(float(increment)))
+    def update(self, n: int | float = 1) -> Any:
+        # Match tqdm.tqdm.update(self, n=1) signature for keyword callers (e.g. pbar.update(n=...)).
+        is_numeric = not isinstance(n, bool) and isinstance(n, (int, float))
+        is_finite_numeric = is_numeric and (isinstance(n, int) or math.isfinite(float(n)))
         if is_numeric and not is_finite_numeric:
-            logger.debug("Ignoring non-finite tqdm update increment: %r", increment)
+            logger.debug("Ignoring non-finite tqdm update increment: %r", n)
             return None
-        result = self._inner.update(increment)
-        if is_finite_numeric and increment > 0:
-            self._loaded += int(increment)
+        result = self._inner.update(n)
+        if is_finite_numeric and n > 0:
+            self._loaded += int(n)
             self._emit()
         return result
 
