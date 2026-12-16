@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🧐 Auditing (DEFECT-18~22 전수 해결 · 클린코드 감사 대기)`
+- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · REFACTOR-18~22 5건 오픈)`
 - **인수 조건 통과율**: `51 / 51 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
 
 ---
 
@@ -139,39 +139,19 @@
 > - **2차 헌팅 (`DEFECT-12~17`)**: 상세 내역 [`archive/iter-02-resolved-tickets.md`](./archive/iter-02-resolved-tickets.md) 아카이빙 완료 (`TC-CRT-31~36`).
 
 ### [DEFECT-18] UniPercept 로드·추론 실패 폴백 시 중첩 `except` 프레임 피닝 및 `finally` `del` 무효화로 대형 모델(28GB×2+56GB×2)·MPS 텐서 누수
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`base_model.py :: clear_exception_frames`](../../../backend/app/services/base_model.py#L95-L116), [`unipercept_runtime.py :: _load_components_with_kwargs / load_unipercept_components`](../../../backend/app/services/unipercept_runtime.py#L60-L216), [`chat_service.py :: _execute_unipercept_critique_pipeline`](../../../backend/app/services/chat_service.py#L238-L275), [`unipercept_adapter.py :: generate_vr_scores / generate_perceptual_anchor_vqa / generate_full_ensemble_critique`](../../../backend/app/services/unipercept_adapter.py#L648-L657) ([L886-L895](../../../backend/app/services/unipercept_adapter.py#L886-L895), [L943-L999](../../../backend/app/services/unipercept_adapter.py#L943-L999))
-  - **원인 및 조치**: `CritiqueCancelledException` 즉시 재전파를 유지한 채 일반 예외 경로에서 `clear_exception_frames` 후 `except` 블록 바깥에서 `gc.collect()` + `GPU_LOCK` 하 `clear_mps_cache(synchronize=True)` 선행 후 폴백(`float32`/원격 재시도/Gemma 4)을 실행하고, 3개 어댑터 `finally`에서 호출자 프레임 `vit_embeds = None; pixel_values = None; pil_img = None` 및 `clear_active_exception_frames()`를 먼저 수행한 뒤 `clear_mps_cache`·`unload_model()`을 실행하도록 교정(`GPU_LOCK -> self.lock` 준수).
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_unipercept.py backend/tests/test_critique_cancellation.py backend/tests/test_critique_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`83 passed`)
+- **현재 상태**: 🟢 RESOLVED — `except` 외부 폴백 + `clear_exception_frames` + 호출자 `finally` 로컬 텐서 선해제 ([`base_model.py`](../../../backend/app/services/base_model.py#L95-L116), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L60-L216), [`chat_service.py`](../../../backend/app/services/chat_service.py#L238-L275), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L648-L999) | `TC-CRT-47` `PASS`, `pytest` `83 passed`)
 
 ### [DEFECT-19] 진행 중 비평 삭제(`DELETE /api/chat/critique/{id}`·폴더 삭제) 시 활성 태스크 미취소로 재요청 하이재킹·언로드 우회·좀비 DB 부활·좀비 토스트 발생
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`chat_service.py :: cancel_active_critique_if_running`](../../../backend/app/services/chat_service.py#L639-L657), [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L106), [`critique_status.py :: is_run_valid_for_persistence`](../../../backend/app/services/critique_status.py#L365-L390), [`critique_db_helpers.py :: save_critique_with_session`](../../../backend/app/services/critique_db_helpers.py#L18-L270), [`folder_manager.py :: _clear_critique_statuses`](../../../backend/app/services/folder_manager.py#L58-L157) ([`execute_folder_deletion`](../../../backend/app/services/folder_manager.py#L376-L426)), [`indexing_service.py`](../../../backend/app/services/indexing_service.py#L153-L162), [`folders.py`](../../../backend/app/api/folders.py#L38-L43), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L59-L73), [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L401-L456), [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts#L130-L337), [`folderSlice.ts`](../../../src/store/slices/folderSlice.ts#L50-L71), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L186-L205), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L195-L249), [`critiqueSlice.ts`](../../../src/store/slices/critiqueSlice.ts#L9-L14), [`api.ts`](../../../src/services/api.ts#L197-L216)
-  - **원인 및 조치**: `ChatService.cancel_active_critique_if_running`으로 활성 태스크·processing 상태 존재 시에만 취소·언로드하고(유휴 삭제 시 Gemma keep-alive 보존), 재진입 RWLock + 사진별 `photo_critique_mutation_lock` + `run_id`/삭제 세대/이미지 존재 검증으로 좀비 DB 부활을 차단함. FE는 `cleanupCritiqueClientStateForPhotoIds`와 `deleted_photo_ids`·`InfiniteData`/`critiques`/`photoDetail` 캐시·NFD/NFC 경로 매칭으로 삭제 대상 컨트롤러/진행상태/토스트만 동기 정리하고 타 폴더·타 사진 활성 비평을 보존함.
-  - **회귀 테스트 결과**: `pytest`(10개 스위트 `193 passed` + `test_api_indexing.py` 포함 `56 passed`), `node --test tests/frontend/*.test.mjs` (`147 passed`), `npx tsc --noEmit && npm run build` (`PASS`)
+- **현재 상태**: 🟢 RESOLVED — 활성 취소/언로드·재진입 RWLock·삭제 세대/커밋 경계 검증 및 FE 삭제 대상 스토어 동기 정리 ([`chat.py`](../../../backend/app/api/chat.py#L89-L106), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L58-L426), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L18-L270), [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts#L130-L337) | `TC-CRT-48` `PASS`, `pytest` `193+56 passed`, `node --test` `147 passed`)
 
 ### [DEFECT-20] 기존 비평 보유 사진 재분석 실패·백엔드 재시작 시 DB 폴백에 의한 거짓 성공 위장 (`Silent Degradation`)
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`critiqueStatusHelpers.ts :: isStaleCompletedCritique / pollAndRecoverCritiqueWith`](../../../src/utils/critiqueStatusHelpers.ts#L233-L390), [`critiqueRequestHelpers.ts :: executeCritiqueRequest / createRecoveryDeps`](../../../src/utils/critiqueRequestHelpers.ts#L285-L399), [`usePhotoDetail.ts :: handleRequestCritique`](../../../src/hooks/usePhotoDetail.ts#L204-L225), [`useCritiqueStatusPolling.ts :: pollAndRecoverCritique`](../../../src/hooks/useCritiqueStatusPolling.ts#L281-L291)
-  - **원인 및 조치**: `executeCritiqueRequest` 진입 시 `baselineUpdatedAt`(`photo?.ai_analysis?.critique_updated_at`)과 `requestStartedAtMs` 스냅샷을 복구 폴러(`CritiqueRecoveryDeps`/`CritiqueRecoveryPollOptions`)에 전달하고, `parseCritiqueUtcTimestampMs`로 SQLite naive UTC 문자열과 `Z`/`+00:00` 시각을 통일 파싱한 뒤 `isStaleCompletedCritique`가 `baselineUpdatedAt` 일치·동일/이전 시각·`critique_updated_at` 누락(baseline 존재 시)·`requestStartedAtMs - 5000` 이전 완료 응답을 stale로 거부하고 연속 `maxConsecutiveStale`(기본 `maxConsecutiveIdle=3`) 초과 시 `{ status: 'timeout', critique: null }`을 반환해 `recoverInterruptedCritique`가 `onRecoveryFailed()`를 정상 호출하도록 교정(최초 생성 및 5초 시계 오차 내 신규 완료 복구 보존).
-  - **회귀 테스트 결과**: `node --test tests/frontend/*.test.mjs` (`149 passed`), `npx tsc --noEmit && npm run build` (`PASS`, `usePhotoDetail.ts` 294줄 · `any` `0건`)
+- **현재 상태**: 🟢 RESOLVED — `baselineUpdatedAt`·`requestStartedAtMs` 스냅샷 및 naive UTC 정규화 기반 stale DB 폴백 거부 ([`critiqueStatusHelpers.ts`](../../../src/utils/critiqueStatusHelpers.ts#L233-L390), [`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L285-L399), [`usePhotoDetail.ts`](../../../src/hooks/usePhotoDetail.ts#L204-L225) | `TC-CRT-49` `PASS`, `node --test` `149 passed`)
 
 ### [DEFECT-21] SQLite 비유한(`Inf`) 점수 레코드의 API HTTP 500·적응형 백필 롤백 및 `_backfill_critique_scores` 기존 하위 점수 `NULL` 덮어쓰기
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`database.py :: sanitize_finite_float / _apply_critique_score_backfill_row / _apply_adaptive_backfill_row`](../../../backend/app/database.py#L117-L207), [`models.py :: Image.to_list_response_dict / Image.to_detail_dict / AIAnalysis.to_dict`](../../../backend/app/models.py#L41-L175), [`chat.py :: _to_critique_item_response`](../../../backend/app/api/chat.py#L47-L72)
-  - **원인 및 조치**: 공유 유한성 정제 헬퍼 `sanitize_finite_float`를 `database.py`에 추가(`bool`/비유한/오버플로우/비숫자 타입 `None` 변환)하고 `_to_critique_item_response`·`AIAnalysis.to_dict`·`Image.to_list_response_dict`/`to_detail_dict`의 점수 및 `f_number` 등 광학 float 직렬화에 적용함. `_apply_adaptive_backfill_row`에는 행별 유한성 가드를 적용해 손상된 `iaa`/`iqa`/`ista` 행을 안전 스킵하고 비유한 EXIF 광학값은 표준 모드(`None`)로 폴백해 트랜잭션 롤백을 차단했으며, `_apply_critique_score_backfill_row` `UPDATE`문에는 `COALESCE`를 적용해 기존 비-NULL 하위 점수를 보존함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_repository_and_api.py backend/tests/test_critique_score_normalization.py backend/tests/test_ensemble_math.py -q` (`43 passed`) · 도메인 8개 스위트 (`112 passed`) · `test_backend_hardening.py` (`52 passed`)
+- **현재 상태**: 🟢 RESOLVED — `sanitize_finite_float` 정제·행별 유한성 가드·`COALESCE` 백필 보존 ([`database.py`](../../../backend/app/database.py#L117-L207), [`models.py`](../../../backend/app/models.py#L41-L175), [`chat.py`](../../../backend/app/api/chat.py#L47-L72) | `TC-CRT-50` `PASS`, `pytest` `43+112+52 passed`)
 
 ### [DEFECT-22] `_TqdmTelemetryProxy.update` 파라미터명(`increment`)이 표준 `tqdm.tqdm.update(n=1)` 시그니처와 충돌
-- **현재 상태**: 🟢 RESOLVED (수정 및 회귀 검증 완료)
-- **해결 내역**:
-  - **수정 파일**: [`critique_telemetry.py :: _TqdmTelemetryProxy.update`](../../../backend/app/services/critique_telemetry.py#L315-L326)
-  - **원인 및 조치**: 파라미터명을 `increment`에서 `n`으로 변경해 표준 `tqdm.tqdm.update(self, n=1)` 시그니처와 일치시키고, 기존 `bool` 제외·`math.isfinite` 비유한 숫자 무시 가드·`self._inner.update(n)`·`self._loaded += int(n)` / `self._emit()` 로직을 보존함.
-  - **회귀 테스트 결과**: `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py -q` (`42 passed`, `test_tc_crt_51_tqdm_proxy_update_accepts_n_kwarg_and_preserves_guards` Red ➔ Green 포함) · `test_gemma_stream_telemetry.py` 포함 3개 스위트 (`53 passed`)
+- **현재 상태**: 🟢 RESOLVED — 파라미터명 `n` 일치 및 `bool`/비유한 가드 유지 ([`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py#L315-L326) | `TC-CRT-51` `PASS`, `pytest` `42 passed`)
 
 ---
 
@@ -189,3 +169,43 @@
 
 ### [REFACTOR-17] ADR-07 백엔드·프론트엔드 테스트 격리(`critique_status_manager` 정리) 및 경계·오류 분기 커버리지 보강
 - **현재 상태**: 🟢 RESOLVED — `ADR-08` Step 1~4 완료 (`autouse`/`finally` 격리, 경계·오류 분기 및 실마운트·단일 `중단` 클릭 검증 보강 | `TC-CRT-42~46` `PASS`)
+
+### [REFACTOR-18] 프론트엔드 취소 시 `activeCritiquePhotoPaths` 누수, `AnimatePresence` Exit 불능 및 정적 문자열 허수 테스트 제거
+- **심각도**: 🔴 Must Fix (즉시 조치·QA/Sign-Off 진입 차단)
+- **위치**: [`critiqueRequestHelpers.ts :: abortCritiqueControllerForPhoto / finalizeCritiqueRequest`](../../../src/utils/critiqueRequestHelpers.ts#L169-L179) ([L338-L343](../../../src/utils/critiqueRequestHelpers.ts#L338-L343)), [`CritiqueProgressWidget.tsx :: TimelineStepItem`](../../../src/components/critique/CritiqueProgressWidget.tsx#L197-L209), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L168-L184), [`folderDeletion.test.mjs :: TC-IDX-29.1`](../../../tests/frontend/folderDeletion.test.mjs#L41-L54), [`critiqueTelemetryUi.test.mjs :: TC-CRT-45`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2085-L2089)
+- **위반 규칙**: 리소스/상태 수명주기 누수 · Framer Motion `<AnimatePresence>` 계약 · 허수 테스트 금지
+- **발견된 문제**: 취소 시 `abortCritiqueControllerForPhoto`가 컨트롤러를 선삭제해 `finalizeCritiqueRequest`의 `activeCritiquePhotoPaths.delete`가 미도달(영구 누수 + 관련 테스트 0건), `CritiqueProgressWidget`의 `<AnimatePresence>`가 `isActive` 분기 내부에 있어 exit 애니메이션 불능(`CritiqueSummaryCard`도 `key`/조건부 마운트 없이 내부 `return null`), `TC-IDX-29.1`·`TC-CRT-45`에 `fs.readFileSync` + `.includes(...)` 정적 문자열 매칭 잔존(`FolderList` 실마운트 0건).
+- **권장 개선안**: `abortCritiqueControllerForPhoto`에서 `activeCritiquePhotoPaths.delete` 동시 수행 + 회귀 테스트 추가, `<AnimatePresence>` 유지 컨테이너 내부 배치 및 직접 자식 조건부 렌더링+`key` 적용, `FolderList` 실마운트 및 rAF 기반 `TimelineStepExpanded` exit 검증으로 교체.
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-19] 비평/폴더 삭제 컨트롤러 침범·언로드 `try/finally` 누락·크로스도메인 역의존 정리 및 `_CritiqueMutationRWLock` 방어
+- **심각도**: 🔴 Must Fix (즉시 조치·QA/Sign-Off 진입 차단)
+- **위치**: [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L106), [`folder_manager.py :: execute_folder_deletion`](../../../backend/app/services/folder_manager.py#L58-L96) ([L380-L425](../../../backend/app/services/folder_manager.py#L380-L425)), [`critique_db_helpers.py :: _CritiqueMutationRWLock / photo_critique_mutation_lock / _coerce_score_float`](../../../backend/app/services/critique_db_helpers.py#L53-L68) ([L130-L152](../../../backend/app/services/critique_db_helpers.py#L130-L152)), [`architecture.md`](../../../docs/features/03_ai_critique/architecture.md#L38-L89), [`spec.md`](../../../docs/features/03_ai_critique/spec.md#L63-L66)
+- **위반 규칙**: Controller SRP · Cross-Domain 경계 · 동시성 락 안전성 · Rule 4.1(46줄/3단계) · 위키-코드 Drift
+- **발견된 문제**: `delete_photo_critique`가 저수준 락·세대·Repo·언로드를 직접 조립하며 DB 삭제 예외 시 `unload_critique_models` `try/finally` 누락, `folder_manager.py`가 `03_ai_critique` 내부 3개 모듈을 직접 역참조하며 삭제/취소/언로드 3중 중복(`execute_folder_deletion` 46줄/3단계), `_CritiqueMutationRWLock.acquire_write` Read→Write 셀프 데드락/예외 시 `notify_all()` 누락·`photo_critique_mutation_lock` refcount 누수 여지·`_coerce_score_float` 중복, `architecture.md`/`spec.md` Drift.
+- **권장 개선안**: `ChatService` 단일 퍼사드(`delete_critique`·삭제 사진 비평 무효화) 도입 및 `try/finally` 언로드 보장, `execute_folder_deletion` 헬퍼 분할(<=30줄), RWLock 업그레이드 `RuntimeError` 가드·`notify_all()`·refcount `try` 보강·`sanitize_finite_float` 재사용, `architecture.md`/`spec.md` 동기화.
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-20] 백엔드 AI 어댑터 메모리 정리 순서(`GOTCHA-14`), 불리언 텐서 헬퍼 계약 및 UniPercept 로더 DRY 정제
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`mlx_adapters.py :: _clear_mlx_cache_locked`](../../../backend/app/services/mlx_adapters.py#L288-L293) ([L523-L785](../../../backend/app/services/mlx_adapters.py#L523-L785)), [`chat_service.py :: _clear_device_caches`](../../../backend/app/services/chat_service.py#L60-L64), [`unipercept_adapter.py :: _cleanup_ensemble_resources`](../../../backend/app/services/unipercept_adapter.py#L943-L998), [`unipercept_runtime.py :: _load_fallback_unipercept`](../../../backend/app/services/unipercept_runtime.py#L71-L106)
+- **위반 규칙**: `GOTCHA-14` 해제 순서 일관성 · Rule 4.1(36줄/DRY) · Rule 4.2 명확한 계약
+- **발견된 문제**: `_clear_mlx_cache_locked`/`_clear_device_caches`에서 `clear_*_cache()` 후 `gc.collect()` 호출 및 MLX OOM `except RuntimeError` 5곳 `clear_exception_frames` 누락, `_cleanup_ensemble_resources`/`_release_pixel_values` 텐서명 파라미터 `bool` 혼용 및 `clear_mps_cache` 2회 연속 호출, `_load_fallback_unipercept`(36줄) 토크나이저/모델 로드 중복.
+- **권장 개선안**: `gc.collect()` 선행 + MLX OOM `clear_exception_frames` 일관화, `_cleanup_ensemble_resources(had_vit_embeds: bool, had_pixel_values: bool, ...)` 계약 명확화 및 단일 `_clear_mps_cache_locked()`, `unipercept_runtime.py` 공용 로더 헬퍼 추출.
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-21] 백엔드 테스트 전역 상태·EMA 디스크 격리 통합 및 프론트엔드 `FolderList`/`CritiqueView` 계층·타이머·토큰 위생
+- **심각도**: 🟡 Should Fix (권장 조치)
+- **위치**: [`conftest.py`](../../../backend/tests/conftest.py) (연동: [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L94-L150), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py), [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py)), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L5) ([L60-L82](../../../src/components/sidebar/FolderList.tsx#L60-L82), [L177-L210](../../../src/components/sidebar/FolderList.tsx#L177-L210)), [`folderDeletion.ts :: applyFolderDeletionToStoreState`](../../../src/utils/folderDeletion.ts#L224-L294), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L84-L115) ([L223](../../../src/components/CritiqueView.tsx#L223))
+- **위반 규칙**: 테스트 격리성 · 계층/SRP · 타이머 수명주기 · `App.css` 디자인 토큰 & 접근성
+- **발견된 문제**: `test_gemma_stream_telemetry.py` 3개 테스트가 실제 `~/.config/focal_node_dev/critique_telemetry_ema.json`을 덮어쓰며 `critique_status_manager` 정리가 파일별 중복/누락(`_deletion_generations`·`_run_deletion_generations` 미정리, `Image.to_list_response_dict` 비유한 단언 누락), `FolderList.tsx` `useAppStore.getState()` 직접 변이·32줄 인라인 핸들러·하드코딩 색상·`type="button"` 누락 및 `applyFolderDeletionToStoreState`(41줄) 전역 맵 암묵 결합, `CritiqueView.tsx` 복사 타이머 미정리·clipboard Promise 미처리·`type="button"` 누락.
+- **권장 개선안**: `conftest.py` 통합 `autouse` 픽스처(`critique_status_manager` 전 레지스트리 + `telemetry_ema_store._storage_path` `tmp_path`) 및 `to_list_response_dict` 테스트 추가; `FolderList` 핸들러/prop 주입 분리·`--status-danger-*` 토큰·`type="button"`, `applyFolderDeletionToStoreState` 경로 맵 주입 옵션 분리, `CritiqueView` `useRef` 타이머 정리·clipboard `try/catch`·`type="button"` 적용.
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+
+### [REFACTOR-22] 백엔드·프론트엔드 잔여 데드 코드, Rule 4.2 네이밍, 타입 표기 및 경미 위생 일괄 정리
+- **심각도**: 🟢 Nitpick (통합 위생 정리)
+- **위치**: [`critiqueRequestHelpers.ts :: schedulePhotoJobCleanupTimer`](../../../src/utils/critiqueRequestHelpers.ts#L210-L223), [`critique_status.py :: get_deletion_generation / _mark_cancelled_locked`](../../../backend/app/services/critique_status.py#L366-L368) ([L609-L624](../../../backend/app/services/critique_status.py#L609-L624)), [`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L510-L636), [`models.py`](../../../backend/app/models.py#L14), [`chat.py`](../../../backend/app/api/chat.py#L20-L119), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L121-L248), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L28-L119), [`chat_service.py`](../../../backend/app/services/chat_service.py#L88-L689), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L119), [`useCritiqueStatusPolling.ts`](../../../src/hooks/useCritiqueStatusPolling.ts#L218)
+- **위반 규칙**: Dead Code 제거 · Rule 4.2 네이밍(`res`/`e`/`q`/`data`/`val`) · PEP 484 `Optional` · 매직 넘버
+- **발견된 문제**: 호출부 0건 데드 심볼(`schedulePhotoJobCleanupTimer`, `get_deletion_generation`)·`_mark_cancelled_locked` 15필드 중복, `mlx_adapters.py` `Optional` 누락·`_resolve_image_input` 중복, `unipercept_adapter.py` 미사용 `acquire_gpu_excluding_peer` import, `chat_service.py` `_has_active_requests`/`_cleanup_done_task` 중복, `folder_manager.py` `900` 매직 넘버·`Optional[Session]` 누락, `critique_telemetry.py` `logger`/`print` 혼용 및 모호 변수명 잔존.
+- **권장 개선안**: 데드 심볼/미사용 import 삭제, `Optional` 및 상수(`CHROMA_ID_CHUNK_SIZE`) 일원화, Rule 4.2 네이밍 정제.
+- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)

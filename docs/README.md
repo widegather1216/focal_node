@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-15 (by `systematic-debugger` — `03_ai_critique` `DEFECT-22` 해결 완료 · `DEFECT-18~22` 전수 해결 · 클린코드 감사 대기)
+> **최종 업데이트**: 2026-12-15 (by `clean-code-auditor` — `03_ai_critique` `REFACTOR-18~22` 5건 발권 · `🩹 Debugging`)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 0`)*
-- **현재 단계 (Stage)**: `🧐 Auditing (03_ai_critique DEFECT-18~22 전수 해결 완료 · QA 51/51 (100%) 달성 · 클린코드 품질 감사 대기)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `DEFECT-22` (P1, `critique_telemetry.py` `_TqdmTelemetryProxy.update(self, n=1)` 표준 `tqdm` 시그니처 일치 및 `bool`/비유한 가드 유지) 수정·회귀 검증(`TC-CRT-51` `PASS`, `pytest` `42 passed` · 3개 스위트 `53 passed`) 완료
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique 클린코드 감사 완료 · REFACTOR-18~22 5건 오픈, Must Fix 2건 우선 해결)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) 3-Layer 독립 클린코드 품질 감사 완료 (`REFACTOR-18~22` 발행 — `🔴 Must Fix` 2, `🟡 Should Fix` 2, `🟢 Nitpick` 1; `tsc --noEmit` `0 errors`, `any` `0건`, Python `if` 중첩 ≥ 3 및 `except: pass` `0건` 확인)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-18 티켓 해결해줘"` *(또는 일괄 처리 시 `"03_ai_critique 도메인의 남은 REFACTOR 티켓 전부 해결해줘"`)*
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🧐 Auditing | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 0` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-15 / systematic-debugger / DEFECT-22 (P1) 해결 완료 (TC-CR... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 5` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | - |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([2026-11~12 초 아카이브](./archive/changelog-2026-12-early.md) · [2026-10~11 아카이브](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-15]` `[clean-code-auditor]` [`03_ai_critique`]**: `ADR-08` 및 `DEFECT-18~22` 전 계층(3-Layer, 41파일) 독립 클린코드 품질 감사 완료 및 `REFACTOR-18~22` 5건 발권 (`🩹 Debugging` 전환: `🔴 Must Fix 2건` — `REFACTOR-18` `activeCritiquePhotoPaths` 취소 누수·`<AnimatePresence>` Exit 불능·정적 `.includes()` 허수 테스트 / `REFACTOR-19` 삭제 컨트롤러 침범·언로드 `try/finally` 누락·`folder_manager` 역의존·RWLock 업그레이드 방어·위키 Drift; `🟡 Should Fix 2건` — `REFACTOR-20` 어댑터 `gc.collect()` 순서·불리언 센티넬·UniPercept 로더 DRY / `REFACTOR-21` 백엔드 EMA·`critique_status_manager` 테스트 격리 통합·`FolderList`/`CritiqueView` 계층·타이머·토큰; `🟢 Nitpick 1건` — `REFACTOR-22` 데드 코드·네이밍·`Optional`·매직 넘버 일괄 정리; `tsc --noEmit` `0 errors` · `any` `0건` · FE 관련 `44 passed`).
 
 - **`[2026-12-15]` `[systematic-debugger]` [`03_ai_critique`]**: `DEFECT-22` (`🟠 P1`) 해결 완료 및 `🧐 Auditing` 전환 (`critique_telemetry.py` `_TqdmTelemetryProxy.update(self, n: int | float = 1)` 표준 `tqdm.tqdm.update(n=1)` 시그니처 일치·`bool`/비유한 숫자 가드·`_inner.update(n)`/`_loaded += int(n)`/`_emit()` 유지로 `pbar.update(n=...)` `TypeError` 해소; `TC-CRT-51` `PASS` · `pytest` `42 passed` · 3개 스위트 `53 passed`, 오픈 티켓 `0건` · QA `51/51 (100%)` 달성).
 

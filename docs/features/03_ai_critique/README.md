@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: auditing
+status: debugging
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🧐 Auditing`
+- **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,10 +48,11 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / systematic-debugger / DEFECT-22 (P1) 해결 완료 (TC-CRT-51 PASS, DEFECT-18~22 전수 해결)` — [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py#L315-L326)(`_TqdmTelemetryProxy.update(self, n: int | float = 1)`) 시그니처를 표준 `tqdm.tqdm.update(self, n=1)`과 일치시키고, 기존 `bool` 제외·`math.isfinite` 비유한 숫자 무시 가드·`self._inner.update(n)`·`self._loaded += int(n)` / `self._emit()` 로직을 유지해 `pbar.update(n=...)` 호출 `TypeError`를 해소함 (`QA 51/51 (100%)`, 미해결 `DEFECT/REFACTOR` `0건`).
+- **직전 완료 작업**: `2026-12-15 / clean-code-auditor / ADR-08 및 DEFECT-18~22 전 계층(3-Layer, 41파일) 독립 클린코드 품질 감사 완료 및 REFACTOR-18~22 5건 발권 (🔴 Must Fix 2건, 🟡 Should Fix 2건, 🟢 Nitpick 1건 · Debugging 전환)` — `tsc --noEmit`(`0 errors`), `any` `0건`, Python `if` 중첩 ≥ 3 및 `except: pass` `0건`, FE 관련 테스트 `44/44 PASS`를 확인했으나, 3-Layer 감사 결과 `REFACTOR-18`(🔴 `activeCritiquePhotoPaths` 취소 누수·`<AnimatePresence>` Exit 불능·정적 `.includes()` 허수 테스트), `REFACTOR-19`(🔴 삭제 컨트롤러 침범·언로드 `try/finally` 누락·`folder_manager` 역의존·`_CritiqueMutationRWLock` 업그레이드 데드락 방어·위키 Drift), `REFACTOR-20`(🟡 어댑터 `gc.collect()` 순서·불리언 센티넬 계약·UniPercept 로더 DRY), `REFACTOR-21`(🟡 백엔드 EMA 디스크/`critique_status_manager` 테스트 격리 통합·`FolderList`/`CritiqueView` 계층·타이머·토큰), `REFACTOR-22`(🟢 데드 코드·네이밍·`Optional`·매직 넘버 일괄 정리)를 [`verification.md`](./verification.md)에 발권함.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py -q` (`42 passed`, `test_tc_crt_51_tqdm_proxy_update_accepts_n_kwarg_and_preserves_guards` 포함)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/test_critique_telemetry.py backend/tests/test_critique_status_telemetry.py backend/tests/test_gemma_stream_telemetry.py -q` (`53 passed`)
+  - `npx tsc --noEmit` (`0 errors`)
+  - `node --test tests/frontend/{critiqueTimelineHelpers,critiqueTelemetryUi,critiqueStatusAndToast,critiqueDetailLifecycle,folderDeletion}.test.mjs` (`44 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`326 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `DEFECT-18~22` 전수 해결 및 QA `51/51 (100%)`를 달성하여 `🧐 Auditing` 단계로 전환되었습니다. `clean-code-auditor`로 `03_ai_critique` 도메인 전체 변경분에 대한 클린코드·아키텍처 품질 감사를 진행하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인 클린코드 품질 감사 진행해줘"`
+  - `REFACTOR-18~22` 5건(`🔴 Must Fix` 2건, `🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-18`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-18 티켓 해결해줘"` (또는 연속 해결 시 `"03_ai_critique 도메인의 남은 REFACTOR 티켓 전부 해결해줘"`)
