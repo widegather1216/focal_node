@@ -1,7 +1,7 @@
 ---
 domain: 03_ai_critique
 title: On-Demand AI Critique & Editorial Export
-status: debugging
+status: sign-off
 depends_on: [00_core_foundation, 01_indexing_storage]
 exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueTelemetry]
 ---
@@ -10,9 +10,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 # 🤖 [03_ai_critique] On-Demand AI Critique & Editorial Export
 
 <!-- AUTO:DOMAIN_HEADER:START -->
-- **현재 상태 (Lifecycle)**: `🩹 Debugging`
+- **현재 상태 (Lifecycle)**: `🟢 Sign-Off`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 0건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,11 +48,11 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-21 (🟡 Should Fix) 해결 완료` — `backend/app/services/critique_status.py` `CritiqueStatusManager.reset_all()` 추가 및 `backend/tests/conftest.py` 통합 `autouse` 픽스처(`isolate_critique_global_state`: `telemetry_ema_store._storage_path` `tmp_path` 격리 + 전 레지스트리 정리) 도입, 7개 테스트 파일 중복 픽스처 제거 및 `test_critique_repository_and_api.py` `Image.to_list_response_dict` 비유한 정제 단위 테스트 추가; `src/utils/folderDeletion.ts` `trackedPhotoPaths` 주입 분리 및 `resolveCritiqueSliceAfterFolderDeletion` 추출(`<=30줄`), `FolderList.tsx` `useAppStore` 제거·prop 주입(`Sidebar.tsx`)·`handleRemoveFolderClick` 분리·`--status-danger-*` 토큰·`type="button"`, `CritiqueView.tsx` `useRef` 복사 타이머 정리·`async try/catch` 클립보드 가드·`type="button"` 적용 및 회귀 테스트 추가.
+- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-22 (🟢 Nitpick) 해결 완료 — 03_ai_critique 🟢 Sign-Off 달성` — 데드 심볼·임포트 제거(`schedulePhotoJobCleanupTimer`·`get_deletion_generation`·`acquire_gpu_excluding_peer`), `critique_status.py` `_build_status_payload` 15필드 상태 페이로드 통합, `mlx_adapters.py` PEP 484 `Optional` 보강 및 `_resolve_image_input` 중복 제거, `chat_service.py` `_has_active_requests`·`_cleanup_done_task` 재사용, `folder_manager.py` `CHROMA_ID_CHUNK_SIZE = 900`·`Optional[Session]` 일원화, `critique_telemetry.py` `logger` 통일 및 `models.py`·`chat.py`·`unipercept_adapter.py`·`CritiqueView.tsx`·`useCritiqueStatusPolling.ts` Rule 4.2 네이밍 정제 완료.
 - **검증 완료된 테스트 실행 명령어**:
   - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`335 passed`)
   - `npx tsc --noEmit && npm run build` (`PASS`)
   - `node --test tests/frontend/*.test.mjs` (`152 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 잔여 `REFACTOR-22` 1건(`🟢 Nitpick`)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-22 티켓 해결해줘"`
+  - `03_ai_critique` 도메인의 구현(`4/4`), QA(`51/51, 100%`), 미해결 티켓(`0/0`)이 모두 완료되어 `🟢 Sign-Off` 승격되었습니다.
+  - 다음 Active 도메인 개발을 재개하십시오: `"01_indexing_storage 도메인 Step 1 개발 진행해줘"` 또는 `"02_search_curation 도메인 Step 1 개발 진행해줘"`
