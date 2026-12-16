@@ -540,3 +540,41 @@ def test_defect_21_backfill_critique_scores_coalesce_preserves_existing_subscore
         assert partial.iqa_score == 84.0
         assert partial.ista_score == 86.0
 
+
+def test_refactor_19_coerce_score_float_matches_sanitize_finite_float():
+    """REFACTOR-19: _coerce_score_float delegates to database.sanitize_finite_float consistently."""
+    from database import sanitize_finite_float
+    from services.critique_db_helpers import _coerce_score_float, extract_score_floats
+
+    samples = [
+        None,
+        "",
+        "   ",
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        float("-inf"),
+        "nan",
+        "inf",
+        "-inf",
+        "85.5",
+        90,
+        0,
+        0.0,
+        "not-a-number",
+        object(),
+    ]
+    for sample in samples:
+        assert _coerce_score_float(sample) == sanitize_finite_float(sample)
+
+    overall, iaa, iqa, ista = extract_score_floats(
+        {"overall": "88.5", "iaa": "", "iqa": True, "ista": float("inf")},
+        None,
+    )
+    assert overall == 88.5
+    assert iaa is None
+    assert iqa is None
+    assert ista is None
+
+

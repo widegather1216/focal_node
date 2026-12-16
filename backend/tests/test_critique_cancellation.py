@@ -2309,3 +2309,219 @@ async def test_defect_19_folder_deletion_cancels_active_critique_unloads_and_pre
     assert db_session.query(models.AIAnalysis).filter_by(image_id=photo_b).first().critique == "VALID_FOLDER_B_CRITIQUE"
 
 
+def test_refactor_19_rwlock_read_to_write_upgrade_raises_and_aborted_write_wakes_readers():
+    """
+    REFACTOR-19:
+    1. Same-thread Read -> Write upgrade raises RuntimeError instead of self-deadlocking.
+    2. Reentrant Write -> Read -> Write remains allowed.
+    3. If a waiting writer fails out of _cond.wait(), finally wakes blocked readers (no starvation).
+    """
+    import threading
+    from services.critique_db_helpers import _CritiqueMutationRWLock
+
+    rwlock = _CritiqueMutationRWLock()
+
+    # 1. Same-thread read -> write upgrade must raise RuntimeError
+    rwlock.acquire_read()
+    try:
+        with pytest.raises(RuntimeError, match="upgrade"):
+            rwlock.acquire_write()
+    finally:
+        rwlock.release_read()
+
+    # Lock must remain usable after rejected upgrade
+    rwlock.acquire_write()
+    rwlock.acquire_read()
+    rwlock.acquire_write()
+    rwlock.release_write()
+    rwlock.release_read()
+    rwlock.release_write()
+
+    # 3. Interrupted writer wait must notify blocked readers even while initial reader remains active
+    rw_starve = _CritiqueMutationRWLock()
+    writer_entered_wait = threading.Event()
+    reader_entered_wait = threading.Event()
+    reader_acquired = threading.Event()
+    writer_error = []
+    writer_tid_box = {}
+    orig_cond_wait = rw_starve._cond.wait
+
+    def instrumented_wait(timeout=None):
+        tid = threading.get_ident()
+        if tid == writer_tid_box.get("tid"):
+            writer_entered_wait.set()
+            orig_cond_wait(timeout=timeout)
+            raise RuntimeError("simulated writer wait interrupt")
+        reader_entered_wait.set()
+        return orig_cond_wait(timeout=timeout)
+
+    rw_starve._cond.wait = instrumented_wait
+
+    def writer_worker():
+        writer_tid_box["tid"] = threading.get_ident()
+        try:
+            rw_starve.acquire_write()
+        except RuntimeError as err:
+            writer_error.append(str(err))
+
+    def reader_worker():
+        rw_starve.acquire_read()
+        try:
+            reader_acquired.set()
+        finally:
+            rw_starve.release_read()
+
+    # Main thread holds read lock so writer blocks in _cond.wait()
+    rw_starve.acquire_read()
+    try:
+        t_writer = threading.Thread(target=writer_worker)
+        t_writer.start()
+        assert writer_entered_wait.wait(timeout=2.0)
+
+        t_reader = threading.Thread(target=reader_worker)
+        t_reader.start()
+        assert reader_entered_wait.wait(timeout=2.0)
+
+        # Wake writer so its wait() raises RuntimeError; finally must wake t_reader
+        with rw_starve._cond:
+            rw_starve._cond.notify_all()
+
+        t_writer.join(timeout=2.0)
+        assert writer_error == ["simulated writer wait interrupt"]
+        assert reader_acquired.wait(timeout=2.0), "Blocked reader starved after writer wait aborted!"
+        t_reader.join(timeout=2.0)
+    finally:
+        rw_starve.release_read()
+
+
+def test_refactor_19_photo_critique_mutation_lock_releases_entry_on_acquire_error(monkeypatch):
+    """
+    REFACTOR-19:
+    If photo_lock.acquire() raises inside photo_critique_mutation_lock,
+    _release_photo_lock_entry must still run so _photo_locks does not leak refcounts.
+    """
+    import services.critique_db_helpers as db_helpers
+
+    photo_id = "ref19_acquire_fail"
+    assert photo_id not in db_helpers._photo_locks
+
+    class FailingAcquireLock:
+        def __init__(self):
+            self.release_called = False
+
+        def acquire(self):
+            raise RuntimeError("lock acquire interrupted")
+
+        def release(self):
+            self.release_called = True
+
+    failing_lock = FailingAcquireLock()
+    with db_helpers._photo_locks_guard:
+        db_helpers._photo_locks[photo_id] = (failing_lock, 1)
+
+    monkeypatch.setattr(
+        db_helpers,
+        "_acquire_photo_lock_entry",
+        lambda pid: failing_lock,
+    )
+
+    try:
+        with pytest.raises(RuntimeError, match="lock acquire interrupted"):
+            with db_helpers.photo_critique_mutation_lock(photo_id):
+                pass
+        assert failing_lock.release_called is False
+        assert photo_id not in db_helpers._photo_locks
+    finally:
+        with db_helpers._photo_locks_guard:
+            db_helpers._photo_locks.pop(photo_id, None)
+
+
+@pytest.mark.asyncio
+async def test_refactor_19_delete_critique_db_exception_still_unloads_active_models(
+    client, db_session, monkeypatch
+):
+    """
+    REFACTOR-19:
+    Even if PhotoRepository.delete_critique raises during ChatService.delete_critique or
+    DELETE /api/chat/critique/{id}, active critique models must still be unloaded in finally.
+    """
+    import asyncio
+    from contextlib import contextmanager
+    import services.chat_service as cs
+    from repositories.photo_repository import PhotoRepository
+
+    @contextmanager
+    def mock_session_scope():
+        yield db_session
+
+    monkeypatch.setattr("services.chat_service.SessionLocal", mock_session_scope)
+
+    photo_active = "ref19_del_err_active"
+    photo_idle = "ref19_del_err_idle"
+    for pid in (photo_active, photo_idle):
+        db_session.add(
+            models.Image(
+                id=pid,
+                parent_dir="/photos/ref19",
+                file_name=f"{pid}.jpg",
+                file_path=f"/photos/ref19/{pid}.jpg",
+                file_size=1024,
+                file_mtime=1.0,
+                mime_type="image/jpeg",
+            )
+        )
+    db_session.commit()
+
+    monkeypatch.setattr(
+        "services.chat_service._get_photo_and_metadata",
+        lambda pid: (f"/photos/ref19/{pid}.jpg", {}),
+    )
+    unload_calls = []
+    mock_gemma = MagicMock()
+    mock_gemma.active_requests = 0
+    mock_gemma.unload_model.side_effect = lambda: unload_calls.append("gemma")
+    monkeypatch.setattr("services.chat_service.get_gemma_adapter", lambda: mock_gemma)
+    mock_uni = MagicMock()
+    mock_uni.active_requests = 0
+    monkeypatch.setattr("services.unipercept_adapter.get_unipercept_adapter", lambda: mock_uni)
+
+    monkeypatch.setattr(
+        PhotoRepository,
+        "delete_critique",
+        lambda self, pid: (_ for _ in ()).throw(RuntimeError("sqlite commit failed")),
+    )
+
+    # 1. Idle photo DB error must NOT unload Gemma keep-alive
+    with pytest.raises(RuntimeError, match="sqlite commit failed"):
+        ChatService.delete_critique(photo_idle, db_session)
+    assert unload_calls == []
+
+    # 2. Active critique DB error via DELETE /api/chat/critique/{id} must still unload models
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def slow_pipeline(*args, **kwargs):
+        started.set()
+        await release.wait()
+        return "Should be cancelled", None, None
+
+    monkeypatch.setattr("services.chat_service._execute_gemma_critique_pipeline", slow_pipeline)
+
+    task = asyncio.create_task(
+        ChatService.generate_photo_critique(schemas.CritiqueRequest(photo_id=photo_active, engine="gemma4"))
+    )
+    await asyncio.wait_for(started.wait(), timeout=2.0)
+
+    with pytest.raises(RuntimeError, match="sqlite commit failed"):
+        await asyncio.to_thread(client.delete, f"/api/chat/critique/{photo_active}")
+
+    assert "gemma" in unload_calls, f"Model unload skipped on DB exception: {unload_calls}"
+    with cs._critique_tasks_lock:
+        assert photo_active not in cs._critique_tasks
+
+    release.set()
+    res = await task
+    assert res["status"] == "cancelled"
+
+
+
