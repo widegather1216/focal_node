@@ -227,6 +227,7 @@ export function collectMatchingActiveCritiquePhotoIds(
     deletedPhotoIds?: Iterable<string>;
     extraPhotoIds?: Iterable<string>;
     activeCritiqueJob?: FolderCritiqueJobEntry | null;
+    trackedPhotoPaths?: ReadonlyMap<string, string>;
   },
 ): string[] {
   const matchedIds = new Set<string>();
@@ -236,7 +237,8 @@ export function collectMatchingActiveCritiquePhotoIds(
   for (const id of options?.extraPhotoIds ?? []) {
     if (id) matchedIds.add(id);
   }
-  for (const [photoId, filePath] of activeCritiquePhotoPaths.entries()) {
+  const trackedPaths = options?.trackedPhotoPaths ?? activeCritiquePhotoPaths;
+  for (const [photoId, filePath] of trackedPaths.entries()) {
     if (isPhotoFilePathInFolder(filePath, deletedFolderPath)) {
       matchedIds.add(photoId);
     }
@@ -246,6 +248,41 @@ export function collectMatchingActiveCritiquePhotoIds(
     matchedIds.add(job.photoId);
   }
   return Array.from(matchedIds);
+}
+
+function resolveCritiqueSliceAfterFolderDeletion(
+  state: {
+    generatingCritiquePhotoIds?: Set<string>;
+    activeCritiqueJob?: FolderCritiqueJobEntry | null;
+  },
+  deletedFolderPath: string,
+  options?: {
+    deletedPhotoIds?: Iterable<string>;
+    trackedPhotoPaths?: ReadonlyMap<string, string>;
+  },
+): Pick<FolderDeletionStoreSlice, 'generatingCritiquePhotoIds' | 'activeCritiqueJob'> {
+  if (state.generatingCritiquePhotoIds === undefined && state.activeCritiqueJob === undefined) {
+    return {};
+  }
+  const matchedIds = new Set(
+    collectMatchingActiveCritiquePhotoIds(deletedFolderPath, {
+      deletedPhotoIds: options?.deletedPhotoIds,
+      activeCritiqueJob: state.activeCritiqueJob ?? null,
+      trackedPhotoPaths: options?.trackedPhotoPaths,
+    }),
+  );
+  const critiquePatch: Pick<FolderDeletionStoreSlice, 'generatingCritiquePhotoIds' | 'activeCritiqueJob'> = {};
+  if (state.generatingCritiquePhotoIds !== undefined) {
+    const nextGenerating = new Set(state.generatingCritiquePhotoIds);
+    matchedIds.forEach((photoId) => nextGenerating.delete(photoId));
+    critiquePatch.generatingCritiquePhotoIds = nextGenerating;
+  }
+  if (state.activeCritiqueJob !== undefined) {
+    const activeJob = state.activeCritiqueJob;
+    critiquePatch.activeCritiqueJob =
+      activeJob && matchedIds.has(activeJob.photoId) ? null : activeJob;
+  }
+  return critiquePatch;
 }
 
 /**
@@ -261,36 +298,18 @@ export function applyFolderDeletionToStoreState<TFolder extends FolderPathEntry>
   deletedFolderPath: string,
   options?: {
     deletedPhotoIds?: Iterable<string>;
+    trackedPhotoPaths?: ReadonlyMap<string, string>;
   },
 ): FolderDeletionStoreSlice<TFolder> {
-  const nextSlice: FolderDeletionStoreSlice<TFolder> = {
+  return {
     folders: filterFoldersAfterDeletion(state.folders, deletedFolderPath),
     selectedFolder: resolveSelectedFolderAfterDeletion(
       state.selectedFolder ?? null,
       deletedFolderPath,
     ),
     ...buildClearedPhotoSelectionState(),
+    ...resolveCritiqueSliceAfterFolderDeletion(state, deletedFolderPath, options),
   };
-
-  if (state.generatingCritiquePhotoIds !== undefined || state.activeCritiqueJob !== undefined) {
-    const matchedIds = new Set(
-      collectMatchingActiveCritiquePhotoIds(deletedFolderPath, {
-        deletedPhotoIds: options?.deletedPhotoIds,
-        activeCritiqueJob: state.activeCritiqueJob ?? null,
-      }),
-    );
-    if (state.generatingCritiquePhotoIds !== undefined) {
-      const nextGenerating = new Set(state.generatingCritiquePhotoIds);
-      matchedIds.forEach((photoId) => nextGenerating.delete(photoId));
-      nextSlice.generatingCritiquePhotoIds = nextGenerating;
-    }
-    if (state.activeCritiqueJob !== undefined) {
-      const activeJob = state.activeCritiqueJob;
-      nextSlice.activeCritiqueJob =
-        activeJob && matchedIds.has(activeJob.photoId) ? null : activeJob;
-    }
-  }
-  return nextSlice;
 }
 
 /**

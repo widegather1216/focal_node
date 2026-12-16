@@ -2,8 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Folder, Trash2, Library, AlertCircle, RotateCcw, X } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAppStore } from '../../store/useAppStore';
-import { executeFolderRemoval } from '../../utils/folderDeletion';
+import { executeFolderRemoval, type FolderCritiqueJobEntry } from '../../utils/folderDeletion';
 
 interface FolderItem {
   path: string;
@@ -20,6 +19,8 @@ interface FolderListProps {
   removeFolder: (path: string) => Promise<string[] | void>;
   onRetryFetchFolders?: () => void;
   onDismissFolderError?: () => void;
+  getActiveCritiqueJob?: () => FolderCritiqueJobEntry | null;
+  onCleanupCritiquePhotoIds?: (photoIds: readonly string[]) => void;
 }
 
 export const FolderList: React.FC<FolderListProps> = ({
@@ -33,8 +34,39 @@ export const FolderList: React.FC<FolderListProps> = ({
   removeFolder,
   onRetryFetchFolders,
   onDismissFolderError,
+  getActiveCritiqueJob,
+  onCleanupCritiquePhotoIds,
 }) => {
   const queryClient = useQueryClient();
+
+  const handleRemoveFolderClick = async (
+    event: React.MouseEvent<HTMLButtonElement>,
+    folderPath: string,
+    folderName: string,
+  ) => {
+    event.stopPropagation();
+    if (!apiPort || isIndexing) {
+      return;
+    }
+    if (!confirm(`폴더 "${folderName}" 및 관련 인덱스를 삭제하시겠습니까?`)) {
+      return;
+    }
+    try {
+      await executeFolderRemoval({
+        folderPath,
+        selectedFolder,
+        removeFolder,
+        queryClient,
+        onSelectFolder,
+        getActiveCritiqueJob,
+        onCleanupCritiquePhotoIds,
+      });
+    } catch (caughtError) {
+      const message =
+        caughtError instanceof Error ? caughtError.message : '폴더 삭제에 실패했습니다.';
+      alert(`폴더 삭제 실패: ${message}`);
+    }
+  };
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
@@ -57,9 +89,9 @@ export const FolderList: React.FC<FolderListProps> = ({
             margin: '0 4px 8px 4px',
             padding: '8px 10px',
             borderRadius: '6px',
-            backgroundColor: 'rgba(225, 29, 72, 0.1)',
-            border: '1px solid rgba(225, 29, 72, 0.35)',
-            color: '#fda4af',
+            backgroundColor: 'var(--status-danger-subtle)',
+            border: '1px solid var(--status-danger-border)',
+            color: 'var(--status-danger-text)',
             fontSize: '11px',
             display: 'flex',
             alignItems: 'center',
@@ -79,7 +111,7 @@ export const FolderList: React.FC<FolderListProps> = ({
                 type="button"
                 onClick={onRetryFetchFolders}
                 title="폴더 목록 다시 불러오기"
-                style={{ background: 'none', border: 'none', color: '#fda4af', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
+                style={{ background: 'none', border: 'none', color: 'var(--status-danger-text)', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center' }}
               >
                 <RotateCcw size={12} />
               </button>
@@ -175,39 +207,9 @@ export const FolderList: React.FC<FolderListProps> = ({
             </motion.div>
             
             <motion.button
+              type="button"
               disabled={isIndexing}
-              onClick={async (e) => {
-                e.stopPropagation();
-                if (!apiPort || isIndexing) {
-                  return;
-                }
-                if (!confirm(`폴더 "${folderName}" 및 관련 인덱스를 삭제하시겠습니까?`)) {
-                  return;
-                }
-                try {
-                  await executeFolderRemoval({
-                    folderPath: folder.path,
-                    selectedFolder,
-                    removeFolder,
-                    queryClient,
-                    onSelectFolder,
-                    getActiveCritiqueJob: () => useAppStore.getState().activeCritiqueJob,
-                    onCleanupCritiquePhotoIds: (photoIds) => {
-                      const storeState = useAppStore.getState();
-                      photoIds.forEach((photoId) => storeState.removeGeneratingCritiquePhotoId(photoId));
-                      if (
-                        storeState.activeCritiqueJob &&
-                        photoIds.includes(storeState.activeCritiqueJob.photoId)
-                      ) {
-                        storeState.setActiveCritiqueJob(null);
-                      }
-                    },
-                  });
-                } catch (err) {
-                  const message = err instanceof Error ? err.message : '폴더 삭제에 실패했습니다.';
-                  alert(`폴더 삭제 실패: ${message}`);
-                }
-              }}
+              onClick={(event) => handleRemoveFolderClick(event, folder.path, folderName)}
               whileHover={isIndexing ? {} : { scale: 1.1, color: 'var(--accent-focal)' }}
               whileTap={isIndexing ? {} : { scale: 0.9 }}
               transition={{ type: "spring", stiffness: 500, damping: 15 }}

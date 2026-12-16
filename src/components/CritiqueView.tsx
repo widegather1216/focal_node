@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Search, FileText } from 'lucide-react';
@@ -49,6 +49,24 @@ export const CritiqueView: React.FC = () => {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(true);
+  const isMountedRef = useRef(true);
+  const copyIdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copySummaryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      if (copyIdTimerRef.current !== null) {
+        clearTimeout(copyIdTimerRef.current);
+        copyIdTimerRef.current = null;
+      }
+      if (copySummaryTimerRef.current !== null) {
+        clearTimeout(copySummaryTimerRef.current);
+        copySummaryTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const { data: critiques = [], isLoading } = useQuery<CritiqueItem[]>({
     queryKey: ['critiques', sortBy],
@@ -81,10 +99,24 @@ export const CritiqueView: React.FC = () => {
     },
   });
 
-  const handleCopy = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (caughtError: unknown) {
+      console.error('Failed to copy critique text:', caughtError);
+      return;
+    }
+    if (!isMountedRef.current) return;
+    if (copyIdTimerRef.current !== null) {
+      clearTimeout(copyIdTimerRef.current);
+    }
     setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+    copyIdTimerRef.current = setTimeout(() => {
+      copyIdTimerRef.current = null;
+      if (isMountedRef.current) {
+        setCopiedId(null);
+      }
+    }, 2000);
   };
 
   const handleGenerateSummary = async () => {
@@ -107,11 +139,25 @@ export const CritiqueView: React.FC = () => {
     }
   };
 
-  const handleCopySummary = () => {
+  const handleCopySummary = async () => {
     if (!summaryData?.summary) return;
-    navigator.clipboard.writeText(summaryData.summary);
+    try {
+      await navigator.clipboard.writeText(summaryData.summary);
+    } catch (caughtError: unknown) {
+      console.error('Failed to copy critique summary:', caughtError);
+      return;
+    }
+    if (!isMountedRef.current) return;
+    if (copySummaryTimerRef.current !== null) {
+      clearTimeout(copySummaryTimerRef.current);
+    }
     setCopiedSummary(true);
-    setTimeout(() => setCopiedSummary(false), 2000);
+    copySummaryTimerRef.current = setTimeout(() => {
+      copySummaryTimerRef.current = null;
+      if (isMountedRef.current) {
+        setCopiedSummary(false);
+      }
+    }, 2000);
   };
 
   const filteredCritiques = useMemo(() => {
@@ -224,6 +270,7 @@ export const CritiqueView: React.FC = () => {
               갤러리에서 원하는 사진을 선택한 후 우측 상세 패널에서 AI 사진 비평을 요청해 보세요.
             </p>
             <motion.button
+              type="button"
               whileHover={{ scale: 1.02, backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border-active)' }}
               whileTap={{ scale: 0.98 }}
               onClick={() => setActiveTab('gallery')}
