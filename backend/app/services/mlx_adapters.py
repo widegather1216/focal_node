@@ -561,6 +561,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         run_id: Optional[int],
         model_cache_hit: Optional[bool] = None,
     ) -> str:
+        from services.ai_parser import sanitize_critique_summary_line
         from services.critique_status import CritiqueCancelledException, critique_status_manager
 
         try:
@@ -572,7 +573,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
                 progress_start=55, progress_cap=84, initial_message="비평 작성 준비 중",
                 model_cache_hit=model_cache_hit,
             )
-            cleaned_output = (raw_output or "").strip()
+            cleaned_output = sanitize_critique_summary_line((raw_output or "").strip())
             if not cleaned_output:
                 raise RuntimeError("Gemma deep critique returned empty output.")
             return cleaned_output
@@ -630,13 +631,14 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
 
     @staticmethod
     def _format_perceptual_output(output: str, scores_dict: Optional[dict]) -> str:
-        from services.ai_parser import format_score_info_text
+        from services.ai_parser import format_score_info_text, sanitize_critique_summary_line
 
         if not output:
             raise RuntimeError("Gemma perceptual critique returned empty output.")
-        if scores_dict and "앙상블 비평 스코어보드" not in output:
-            return f"{format_score_info_text(scores_dict)}{output}"
-        return output
+        cleaned_output = sanitize_critique_summary_line(output)
+        if scores_dict and "앙상블 비평 스코어보드" not in cleaned_output:
+            return f"{format_score_info_text(scores_dict)}{cleaned_output}"
+        return cleaned_output
 
     def _execute_perceptual_critique_generation(
         self, messages: list, image_input: Any, scores_dict: Optional[dict],
@@ -718,6 +720,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         ]
 
     def generate_critique_summary(self, critiques_list: list[dict]) -> str:
+        from services.ai_parser import sanitize_critique_summary_line
+
         messages = self._build_critique_summary_messages(critiques_list)
         self._acquire_model_request()
         try:
@@ -731,7 +735,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         finally:
             self._release_model_request()
-        return output.strip()
+        return sanitize_critique_summary_line(output.strip())
 
     @staticmethod
     def _build_document_structuring_messages(critique_draft: str, metadata: Optional[dict]) -> list:
@@ -779,24 +783,26 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         photo_id: Optional[str],
         run_id: Optional[int] = None,
     ) -> str:
+        from services.ai_parser import sanitize_critique_summary_line
         from services.critique_status import CritiqueCancelledException
 
+        sanitized_draft = sanitize_critique_summary_line(critique_draft)
         try:
             output = self._run_document_structuring_stream(messages, photo_id, run_id)
             if not output or len(output) <= 30:
-                return critique_draft
+                return sanitized_draft
             elapsed = time.time() - started_at
             print(f"[GemmaAdapter] ✅ [Gemma Document Polish] 문서 양식 정돈 완료 ({len(output)}자, 소요시간: {elapsed:.2f}초)", flush=True)
-            return self._preserve_scoreboard_header(critique_draft, output)
+            return self._preserve_scoreboard_header(sanitized_draft, sanitize_critique_summary_line(output))
         except CritiqueCancelledException:
             raise
         except RuntimeError as err:
             logger.warning("[GemmaAdapter] MLX OOM during document structuring: %s. Falling back to draft...", err)
             _recover_from_mlx_runtime_error(err)
-            return critique_draft
+            return sanitized_draft
         except Exception as err:
             logger.warning("[GemmaAdapter] Unexpected document structuring error: %s. Falling back to draft...", err)
-            return critique_draft
+            return sanitized_draft
 
     def format_and_structure_critique(
         self,

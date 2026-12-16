@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gc
+import math
 import os
 import re
 from typing import Any, Callable, Dict, Optional, Tuple
@@ -302,21 +303,67 @@ def clean_vqa_response(raw_text: str, sep_token: str) -> str:
     return cleaned.strip()
 
 
+def _clean_exif_text(raw_value: Any) -> Optional[str]:
+    if raw_value is None or isinstance(raw_value, bool):
+        return None
+    cleaned = str(raw_value).strip()
+    if not cleaned or cleaned.lower() == "none":
+        return None
+    return cleaned
+
+
+def _format_exif_number(raw_value: Any) -> Optional[str]:
+    if raw_value is None or isinstance(raw_value, bool):
+        return None
+    if isinstance(raw_value, (int, float)):
+        numeric = float(raw_value)
+        return f"{numeric:g}" if math.isfinite(numeric) else None
+    cleaned = _clean_exif_text(raw_value)
+    if not cleaned:
+        return None
+    try:
+        numeric = float(cleaned)
+    except ValueError:
+        return cleaned
+    return f"{numeric:g}" if math.isfinite(numeric) else None
+
+
+def _format_unipercept_focal_desc(metadata: Dict[str, Any]) -> Optional[str]:
+    focal_mm = _format_exif_number(metadata.get("focal_length"))
+    focal_35mm = _format_exif_number(metadata.get("focal_length_35mm"))
+    if focal_mm and focal_35mm and focal_mm != focal_35mm:
+        return f"Focal: {focal_mm}mm (35mm eq. {focal_35mm}mm)"
+    if focal_mm:
+        return f"Focal: {focal_mm}mm"
+    if focal_35mm:
+        return f"Focal: 35mm eq. {focal_35mm}mm"
+    return None
+
+
 def format_unipercept_exif_desc(metadata: Optional[Dict[str, Any]]) -> str:
     """Formats EXIF attributes into concise English descriptor header for UniPercept."""
-    if not metadata:
+    if not metadata or not isinstance(metadata, dict):
         return ""
-    parts = []
-    if metadata.get("camera_model"):
-        parts.append(f"Camera: {metadata['camera_model']}")
-    if metadata.get("lens_model"):
-        parts.append(f"Lens: {metadata['lens_model']}")
-    if metadata.get("f_number"):
-        parts.append(f"F/{metadata['f_number']}")
-    if metadata.get("shutter_speed"):
-        parts.append(f"Shutter: {metadata['shutter_speed']}")
-    if metadata.get("iso"):
-        parts.append(f"ISO {metadata['iso']}")
+    parts: list[str] = []
+    camera = _clean_exif_text(metadata.get("camera_model"))
+    lens = _clean_exif_text(metadata.get("lens_model"))
+    focal_desc = _format_unipercept_focal_desc(metadata)
+    f_number = _format_exif_number(metadata.get("f_number"))
+    shutter = _clean_exif_text(metadata.get("shutter_speed"))
+    iso_value = _format_exif_number(metadata.get("iso"))
+
+    if camera:
+        parts.append(f"Camera: {camera}")
+    if lens:
+        parts.append(f"Lens: {lens}")
+    if focal_desc:
+        parts.append(focal_desc)
+    if f_number:
+        parts.append(f"F/{f_number}")
+    if shutter:
+        parts.append(f"Shutter: {shutter}")
+    if iso_value:
+        parts.append(f"ISO {iso_value}")
     return f"[EXIF: {', '.join(parts)}]\n" if parts else ""
 
 

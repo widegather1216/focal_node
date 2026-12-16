@@ -32,6 +32,7 @@ __all__ = [
     "format_perceptual_critique_user_prompt",
     "parse_scoreboard_scores",
     "parse_gemma_json_output",
+    "sanitize_critique_summary_line",
     "_ensure_string_list",
 ]
 
@@ -138,6 +139,102 @@ def _extract_json_dict(clean_output: str, raw_output: str) -> dict | None:
         print(f"[AI Parser] JSON parsing failed: {parse_err}. Raw: {raw_output}", flush=True)
         return None
     return parsed_payload if isinstance(parsed_payload, dict) else None
+
+
+_SUMMARY_HEADER_RE = re.compile(
+    r"^([ \t]*>[ \t]*(?:[💡🌟][ \t]*)?(?:\*\*)?"
+    r"(?:한\s*줄\s*총평|포트폴리오\s*종합\s*총평|종합\s*총평|총평)"
+    r"[ \t]*:?[ \t]*(?:\*\*)?[ \t:]*)(.*)$",
+    re.IGNORECASE,
+)
+_SUMMARY_CONTINUATION_RE = re.compile(r"^([ \t]*>[ \t]*)(.*)$")
+_BOLD_INLINE_RE = re.compile(r"\*\*([^*\n]+)\*\*")
+_ITALIC_INLINE_RE = re.compile(r"\*([^\s*](?:[^*\n]*[^\s*])?)\*")
+_CODE_INLINE_RE = re.compile(r"`([^`\n]+)`")
+_DANGLING_ASTERISKS_RE = re.compile(r"\*{2,}")
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+_OUTER_QUOTE_PAIRS: tuple[tuple[str, str], ...] = (
+    ('"', '"'),
+    ("'", "'"),
+    ("“", "”"),
+    ("‘", "’"),
+    ("「", "」"),
+)
+
+
+def _strip_inline_markdown(raw_text: str) -> str:
+    cleaned = _BOLD_INLINE_RE.sub(r"\1", raw_text)
+    cleaned = _ITALIC_INLINE_RE.sub(r"\1", cleaned)
+    cleaned = _CODE_INLINE_RE.sub(r"\1", cleaned)
+    cleaned = _DANGLING_ASTERISKS_RE.sub("", cleaned)
+    cleaned = _MULTI_SPACE_RE.sub(" ", cleaned)
+    return cleaned.strip()
+
+
+def _strip_matching_outer_quotes(text: str) -> str:
+    cleaned = text.strip()
+    if len(cleaned) < 2:
+        return cleaned
+    for open_quote, close_quote in _OUTER_QUOTE_PAIRS:
+        if cleaned.startswith(open_quote) and cleaned.endswith(close_quote):
+            return cleaned[len(open_quote) : len(cleaned) - len(close_quote)].strip()
+    return cleaned
+
+
+def _normalize_summary_prefix(prefix: str) -> str:
+    if prefix.count("**") == 1:
+        return prefix.replace("**", "")
+    return prefix
+
+
+def _strip_multiline_outer_quotes(first_body: str, cont_parts: list[tuple[str, str]]) -> tuple[str, list[tuple[str, str]]]:
+    if not cont_parts:
+        return _strip_matching_outer_quotes(first_body), cont_parts
+    last_prefix, last_body = cont_parts[-1]
+    for open_quote, close_quote in _OUTER_QUOTE_PAIRS:
+        if first_body.startswith(open_quote) and last_body.endswith(close_quote):
+            updated_first = first_body[len(open_quote) :].strip()
+            updated_last = last_body[: len(last_body) - len(close_quote)].strip()
+            return updated_first, [*cont_parts[:-1], (last_prefix, updated_last)]
+    return first_body, cont_parts
+
+
+def _sanitize_summary_continuation(lines: list[str], start_idx: int) -> tuple[list[tuple[str, str]], int]:
+    continuation_parts: list[tuple[str, str]] = []
+    cursor = start_idx
+    while cursor < len(lines):
+        cont_match = _SUMMARY_CONTINUATION_RE.match(lines[cursor])
+        if not cont_match:
+            break
+        cont_body = _strip_inline_markdown(cont_match.group(2))
+        continuation_parts.append((cont_match.group(1), cont_body))
+        cursor += 1
+    return continuation_parts, cursor
+
+
+def sanitize_critique_summary_line(text: str) -> str:
+    """Strips stray inline markdown and wrapping quotes from executive summary lines."""
+    if not text or not isinstance(text, str):
+        return text
+    lines = text.split("\n")
+    sanitized: list[str] = []
+    idx = 0
+    while idx < len(lines):
+        header_match = _SUMMARY_HEADER_RE.match(lines[idx])
+        if not header_match:
+            sanitized.append(lines[idx])
+            idx += 1
+            continue
+        prefix = _normalize_summary_prefix(header_match.group(1))
+        raw_body = _strip_inline_markdown(header_match.group(2))
+        cont_parts, idx = _sanitize_summary_continuation(lines, idx + 1)
+        body, cont_parts = _strip_multiline_outer_quotes(raw_body, cont_parts)
+        sanitized.append(f"{prefix}{body}" if body else prefix.rstrip())
+        sanitized.extend(
+            f"{quote_prefix}{cont_body}" if cont_body else quote_prefix.rstrip()
+            for quote_prefix, cont_body in cont_parts
+        )
+    return "\n".join(sanitized)
 
 
 def parse_gemma_json_output(output: str) -> dict:
