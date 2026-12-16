@@ -122,3 +122,22 @@ test('TC-CRT-22.4: CritiqueBlockItem, CritiqueDocumentModal, useCritiqueDocument
   assert.equal(exporterSource.includes('extractExecutiveSummary'), true);
   assert.equal(exporterSource.includes('resolvedSummary'), true);
 });
+
+test('TC-CRT-22.5: generatePrintHtml strips inline markdown from summary while preserving HTML escaping', () => {
+  const html = generatePrintHtml(
+    null,
+    '<p>본문</p>',
+    'data:image/jpeg;base64,abc',
+    null,
+    null,
+    '"**역광의 대비**가 선명하며 *F1.4* 심도와 <tag> & `ISO 400` 표현이 안정적입니다."',
+  );
+
+  assert.equal(
+    html.includes('"역광의 대비가 선명하며 F1.4 심도와 &lt;tag&gt; &amp; ISO 400 표현이 안정적입니다."'),
+    true,
+  );
+  assert.equal(html.includes('**역광의 대비**'), false);
+  assert.equal(html.includes('*F1.4*'), false);
+  assert.equal(html.includes('`ISO 400`'), false);
+});

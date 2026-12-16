@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  extractExecutiveSummary,
   extractScoreboard,
   parseMarkdownToBlocks,
+  sanitizeExecutiveSummary,
 } from '../../src/utils/critiqueMarkdownParser.ts';
 
 test('TC-CRT-18.1: extractScoreboard preserves plain fallback critique and intro paragraphs without greedy EOF matching', () => {
@@ -184,4 +186,38 @@ test('TC-CRT-18.4: PhotoCritiqueView renders fallback body when sectionCount is 
   assert.equal(sourceText.includes("block.type !== 'executive_summary'"), true);
   assert.equal(sourceText.includes('hideScoreboard={Boolean(parsedCritique.scores)}'), true);
   assert.equal(sourceText.includes('hideExecutiveSummary={Boolean(parsedCritique.summary)}'), true);
+});
+
+test('TC-CRT-18.5: parseMarkdownToBlocks and extractExecutiveSummary strip stray markdown and outer quotes while preserving underscores', () => {
+  const markdownWithBoldSummary = [
+    '> **한 줄 총평:** "**자연광의 대비**가 돋보이나 *주변부* `ISO 1600` 노이즈가 남아 있는 IMG_1234_RAW.ARW 컷입니다.**"',
+    '',
+    '## 1. [시각적 미학 및 EXIF 광학 진단]',
+    '- 본문의 **황금 분할** 강조는 유지되어야 합니다.',
+  ].join('\n');
+
+  const blocks = parseMarkdownToBlocks(markdownWithBoldSummary);
+  assert.equal(blocks[0].type, 'executive_summary');
+  if (blocks[0].type === 'executive_summary') {
+    assert.equal(
+      blocks[0].summary,
+      '자연광의 대비가 돋보이나 주변부 ISO 1600 노이즈가 남아 있는 IMG_1234_RAW.ARW 컷입니다.',
+    );
+  }
+  const section = blocks[1];
+  assert.equal(section.type, 'section');
+  if (section.type === 'section' && section.children[0].type === 'bullet_list') {
+    assert.equal(section.children[0].items[0].includes('**황금 분할**'), true);
+  }
+
+  const multilineSummary = [
+    '> **한 줄 총평**: “**빛의 방향성**은 안정적이지만',
+    '> **노출 하이라이트**가 일부 날아간 점이 아쉽습니다.”',
+  ].join('\n');
+  assert.equal(
+    extractExecutiveSummary(multilineSummary),
+    '빛의 방향성은 안정적이지만 노출 하이라이트가 일부 날아간 점이 아쉽습니다.',
+  );
+
+  assert.equal(sanitizeExecutiveSummary('"**강렬한** *구도* `F1.4` IMG_001_V2"'), '강렬한 구도 F1.4 IMG_001_V2');
 });
