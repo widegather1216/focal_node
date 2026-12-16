@@ -17,6 +17,10 @@ interface CritiqueSummaryCardProps {
   onCloseSummary: () => void;
 }
 
+/**
+ * Portfolio-level critique summary banner. Callers inside `<AnimatePresence>` must
+ * mount this conditionally with a stable `key` so exit animations can run.
+ */
 export const CritiqueSummaryCard: React.FC<CritiqueSummaryCardProps> = ({
   isGeneratingSummary,
   summaryData,

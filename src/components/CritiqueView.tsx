@@ -166,21 +166,24 @@ export const CritiqueView: React.FC = () => {
       }}>
         {/* Aggregated Critique Summary Card Section */}
         <AnimatePresence>
-          <CritiqueSummaryCard
-            isGeneratingSummary={isGeneratingSummary}
-            summaryData={summaryData}
-            summaryError={summaryError}
-            copiedSummary={copiedSummary}
-            isSummaryExpanded={isSummaryExpanded}
-            totalCritiques={critiques.length}
-            onCopySummary={handleCopySummary}
-            onGenerateSummary={handleGenerateSummary}
-            onToggleExpand={() => setIsSummaryExpanded(!isSummaryExpanded)}
-            onCloseSummary={() => {
-              setSummaryData(null);
-              setSummaryError(null);
-            }}
-          />
+          {(isGeneratingSummary || summaryData || summaryError) && (
+            <CritiqueSummaryCard
+              key="critique-summary-card"
+              isGeneratingSummary={isGeneratingSummary}
+              summaryData={summaryData}
+              summaryError={summaryError}
+              copiedSummary={copiedSummary}
+              isSummaryExpanded={isSummaryExpanded}
+              totalCritiques={critiques.length}
+              onCopySummary={handleCopySummary}
+              onGenerateSummary={handleGenerateSummary}
+              onToggleExpand={() => setIsSummaryExpanded(!isSummaryExpanded)}
+              onCloseSummary={() => {
+                setSummaryData(null);
+                setSummaryError(null);
+              }}
+            />
+          )}
         </AnimatePresence>
 
         {/* Critiques Grid or Empty States */}

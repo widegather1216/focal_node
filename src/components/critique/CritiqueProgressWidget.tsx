@@ -184,29 +184,37 @@ const TimelineStepItem: React.FC<{
 }> = ({ stepView, liveScoreChips, isLast, prevStepDone }) => {
   const isActive = stepView.state === 'active';
   const labelStyle = isActive ? styles.stepLabelActive : stepView.state === 'done' ? styles.stepLabelDone : styles.stepLabelMuted;
-  const headerContent = (
-    <div style={styles.stepHeaderRow}>
-      <div style={styles.stepHeaderLeft}><span style={labelStyle}>{stepView.step}. {stepView.label}</span></div>
-      <StepHeaderRight stepView={stepView} />
-    </div>
-  );
+  const showInlineScores = !isActive && stepView.state === 'done' && stepView.showLiveScores;
   return (
     <div data-testid={`critique-step-${stepView.step}`} data-step-state={stepView.state} style={styles.timelineStepRow}>
       <StepRailColumn step={stepView.step} state={stepView.state} isActive={isActive} isLast={isLast} prevStepDone={prevStepDone} />
       <div style={{ ...styles.stepContentColumn, paddingBottom: isLast ? 0 : '6px' }}>
-        {isActive ? (
-          <div data-testid={`critique-step-${stepView.step}-card`} data-waiting={stepView.isWaiting ? 'true' : 'false'} className={stepView.isWaiting ? 'critique-wait-shimmer' : undefined} style={styles.activeStepBox}>
-            {headerContent}
-            <AnimatePresence initial={false}>
+        <div
+          data-testid={isActive ? `critique-step-${stepView.step}-card` : undefined}
+          data-waiting={isActive ? (stepView.isWaiting ? 'true' : 'false') : undefined}
+          className={isActive && stepView.isWaiting ? 'critique-wait-shimmer' : undefined}
+          style={isActive ? styles.activeStepBox : styles.collapsedStepRow}
+        >
+          <div style={styles.stepHeaderRow}>
+            <div style={styles.stepHeaderLeft}><span style={labelStyle}>{stepView.step}. {stepView.label}</span></div>
+            <StepHeaderRight stepView={stepView} />
+          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            {isActive ? (
               <TimelineStepExpanded key={`step-${stepView.step}-expanded`} stepView={stepView} liveScoreChips={liveScoreChips} />
-            </AnimatePresence>
-          </div>
-        ) : (
-          <div style={styles.collapsedStepRow}>
-            {headerContent}
-            {stepView.state === 'done' && stepView.showLiveScores && <LiveScoreChipsRow chips={liveScoreChips} inline />}
-          </div>
-        )}
+            ) : showInlineScores ? (
+              <motion.div
+                key={`step-${stepView.step}-inline-scores`}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.12 }}
+              >
+                <LiveScoreChipsRow chips={liveScoreChips} inline />
+              </motion.div>
+            ) : null}
+          </AnimatePresence>
+        </div>
       </div>
     </div>
   );

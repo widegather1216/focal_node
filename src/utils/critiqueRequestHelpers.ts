@@ -18,6 +18,7 @@ export const CRITIQUE_JOB_CLEANUP_DELAY_MS = 4000;
 export const activeCritiqueAbortControllers = new Map<string, AbortController>();
 export const activeCritiqueCleanupTimers = new Map<string, ReturnType<typeof setTimeout>>();
 export const activeCritiquePhotoPaths = new Map<string, string>();
+const activeCritiquePathControllers = new Map<string, AbortController>();
 const timerRunKeysByMap = new WeakMap<
   Map<string, ReturnType<typeof setTimeout>>,
   Map<string, number | null>
@@ -57,6 +58,27 @@ function clearCritiquePostPending(photoId: string, controller?: AbortController)
   if (controller && existing !== controller) return;
   pendingPostControllers.delete(photoId);
   notifyPostPendingListeners();
+}
+
+function setActiveCritiquePhotoPath(
+  photoId: string,
+  filePath: string,
+  controller: AbortController,
+): void {
+  activeCritiquePhotoPaths.set(photoId, filePath);
+  activeCritiquePathControllers.set(photoId, controller);
+}
+
+function clearActiveCritiquePhotoPath(
+  photoId: string,
+  controller?: AbortController,
+): void {
+  const owningController = activeCritiquePathControllers.get(photoId);
+  if (controller && owningController && owningController !== controller) {
+    return;
+  }
+  activeCritiquePhotoPaths.delete(photoId);
+  activeCritiquePathControllers.delete(photoId);
 }
 
 export function isCritiquePostPending(photoId: string | null | undefined): boolean {
@@ -173,6 +195,7 @@ export function abortCritiqueControllerForPhoto(
   const existingController = controllersByPhoto.get(photoId);
   if (!existingController) return false;
   controllersByPhoto.delete(photoId);
+  clearActiveCritiquePhotoPath(photoId, existingController);
   clearCritiquePostPending(photoId, existingController);
   existingController.abort();
   return true;
@@ -340,7 +363,7 @@ function finalizeCritiqueRequest(
   if (!ownsRequest) {
     return;
   }
-  activeCritiquePhotoPaths.delete(photoId);
+  clearActiveCritiquePhotoPath(photoId, abortController);
   deps.removeGeneratingPhotoId(photoId);
   const cleanupTimers = deps.timersByPhoto ?? activeCritiqueCleanupTimers;
   scheduleOwnedPhotoJobCleanupTimer(cleanupTimers, photoId, runKey, () => {
@@ -362,7 +385,7 @@ export async function executeCritiqueRequest(deps: ExecuteCritiqueRequestDeps): 
   const requestStartedAtMs = deps.requestStartedAtMs ?? Date.now();
   const abortController = registerCritiqueAbortController(controllersByPhoto, photoId);
   if (deps.filePath) {
-    activeCritiquePhotoPaths.set(photoId, deps.filePath);
+    setActiveCritiquePhotoPath(photoId, deps.filePath, abortController);
   }
   markCritiquePostPending(photoId, abortController);
   if (deps.isMounted()) {
@@ -424,7 +447,7 @@ export function cleanupCritiqueClientStateForPhotoIds(
     if (!photoId) continue;
     clearPhotoJobCleanupTimer(timersByPhoto, photoId);
     abortCritiqueControllerForPhoto(controllersByPhoto, photoId);
-    activeCritiquePhotoPaths.delete(photoId);
+    clearActiveCritiquePhotoPath(photoId);
     deps?.removeGeneratingPhotoId?.(photoId);
     if (deps?.getActiveCritiqueJob?.()?.photoId === photoId) {
       deps.clearActiveCritiqueJob?.();
