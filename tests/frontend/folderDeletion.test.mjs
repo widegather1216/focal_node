@@ -652,3 +652,128 @@ test('TC-CRT-48.2: folder deletion cleans active critique controllers/generating
     });
   }
 });
+
+test('REFACTOR-21.1: applyFolderDeletionToStoreState accepts injected trackedPhotoPaths and FolderList delegates via props with type="button" and --status-danger-* tokens', async (t) => {
+  const { activeCritiquePhotoPaths } = await import('../../src/utils/critiqueRequestHelpers.ts');
+  const folderListSource = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/components/sidebar/FolderList.tsx'),
+    'utf8',
+  );
+  assert.equal(/\buseAppStore\b/.test(folderListSource), false, 'FolderList must not depend on useAppStore directly');
+  assert.equal(/rgba\(225,\s*29,\s*72/.test(folderListSource), false);
+  assert.equal(/#fda4af/i.test(folderListSource), false);
+
+  // 1. Pure trackedPhotoPaths injection isolates applyFolderDeletionToStoreState from global activeCritiquePhotoPaths
+  activeCritiquePhotoPaths.set('global-only-photo', '/photos/a/global.jpg');
+  t.after(() => {
+    activeCritiquePhotoPaths.delete('global-only-photo');
+  });
+
+  const injectedMap = new Map([
+    ['injected-a', '/photos/a/shot.jpg'],
+    ['injected-b', '/photos/b/keep.jpg'],
+  ]);
+  const storeSlice = applyFolderDeletionToStoreState(
+    {
+      folders: [{ path: '/photos/a' }, { path: '/photos/b' }],
+      selectedFolder: '/photos/a',
+      generatingCritiquePhotoIds: new Set(['injected-a', 'injected-b', 'global-only-photo']),
+      activeCritiqueJob: { photoId: 'injected-a', filePath: '/photos/a/shot.jpg', runKey: 1 },
+    },
+    '/photos/a',
+    { trackedPhotoPaths: injectedMap },
+  );
+  assert.equal(storeSlice.generatingCritiquePhotoIds?.has('injected-a'), false);
+  assert.equal(storeSlice.generatingCritiquePhotoIds?.has('injected-b'), true);
+  assert.equal(storeSlice.generatingCritiquePhotoIds?.has('global-only-photo'), true);
+  assert.equal(storeSlice.activeCritiqueJob, null);
+
+  // 2. Mounted FolderList renders --status-danger-* banner, type="button" delete buttons, and invokes injected props
+  const domEnv = createMinimalReactDomEnv();
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  const initialState = useAppStore.getState();
+  const origConfirm = globalThis.confirm;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+
+  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  globalThis.confirm = () => true;
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    globalThis.confirm = origConfirm;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    useAppStore.setState({
+      generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
+      activeCritiqueJob: initialState.activeCritiqueJob,
+    });
+    domEnv.restore();
+  });
+
+  useAppStore.setState({
+    generatingCritiquePhotoIds: new Set(['store-untouched']),
+    activeCritiqueJob: { photoId: 'store-untouched', fileName: 'untouched.jpg', runKey: 9 },
+  });
+
+  let getJobCalls = 0;
+  const cleanedPropIds = [];
+  const injectedJob = {
+    photoId: 'prop-photo-1',
+    fileName: 'prop.jpg',
+    filePath: '/photos/prop/prop.jpg',
+    runKey: 55,
+  };
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(FolderList, {
+          folders: [{ path: '/photos/prop' }],
+          folderError: '폴더 로드 오류',
+          selectedFolder: '/photos/prop',
+          apiPort: 49991,
+          onSelectFolder: () => {},
+          setActiveTab: () => {},
+          removeFolder: async () => ['prop-photo-1'],
+          onRetryFetchFolders: () => {},
+          getActiveCritiqueJob: () => {
+            getJobCalls += 1;
+            return injectedJob;
+          },
+          onCleanupCritiquePhotoIds: (ids) => {
+            cleanedPropIds.push(...ids);
+          },
+        }),
+      ),
+    );
+  });
+
+  const alertBanner = domEnv.findAllByAttribute('role', 'alert')[0];
+  assert.ok(alertBanner, 'Expected folderError alert banner');
+  assert.equal(alertBanner.style.backgroundColor, 'var(--status-danger-subtle)');
+  assert.equal(alertBanner.style.border, '1px solid var(--status-danger-border)');
+  assert.equal(alertBanner.style.color, 'var(--status-danger-text)');
+
+  const deleteBtns = domEnv.findAllByAttribute('title', '폴더 제외');
+  assert.equal(deleteBtns.length, 1);
+  assert.equal(deleteBtns[0].getAttribute('type'), 'button');
+
+  await React.act(async () => {
+    await domEnv.triggerClick(deleteBtns[0]);
+  });
+
+  assert.equal(getJobCalls, 1);
+  assert.deepEqual(cleanedPropIds, ['prop-photo-1']);
+  assert.equal(useAppStore.getState().generatingCritiquePhotoIds.has('store-untouched'), true);
+  assert.equal(useAppStore.getState().activeCritiqueJob?.photoId, 'store-untouched');
+});

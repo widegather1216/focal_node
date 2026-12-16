@@ -696,5 +696,20 @@ class CritiqueStatusManager:
                 return
             self._reset_locked(photo_id)
 
+    def reset_all(self) -> None:
+        """Clears all status, run, cancellation, and deletion-generation registries."""
+        with self._lock:
+            for cancel_event in self._run_cancel_events.values():
+                cancel_event.set()
+            self._statuses.clear()
+            self._cancelled_ids.clear()
+            self._active_run_ids.clear()
+            self._run_cancel_events.clear()
+            self._run_started_at.clear()
+            self._run_step_tracking.clear()
+            self._deletion_generations.clear()
+            self._run_deletion_generations.clear()
+            self._explicit_elapsed_photos.clear()
+
 
 critique_status_manager = CritiqueStatusManager()

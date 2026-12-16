@@ -165,3 +165,18 @@ def mock_ai_adapters(monkeypatch):
     monkeypatch.setattr("chroma.get_chroma_collection", lambda: mock_chroma_collection)
     monkeypatch.setattr("repositories.vector_repository.get_chroma_collection", lambda: mock_chroma_collection)
     monkeypatch.setattr("services.photo.generate_and_cache_thumbnail", lambda path, img_id: None)
+
+
+@pytest.fixture(autouse=True)
+def isolate_critique_global_state(monkeypatch, tmp_path):
+    """Isolates telemetry EMA storage and clears all critique_status_manager registries per test."""
+    from services.critique_status import critique_status_manager
+    from services.critique_telemetry import telemetry_ema_store
+
+    isolated_ema_path = tmp_path / "critique_telemetry_ema.json"
+    monkeypatch.setattr(telemetry_ema_store, "_storage_path", str(isolated_ema_path))
+    critique_status_manager.reset_all()
+    yield
+    critique_status_manager.reset_all()
+    if isolated_ema_path.exists():
+        isolated_ema_path.unlink()

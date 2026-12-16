@@ -7,28 +7,6 @@ import schemas
 from services.critique_status import CritiqueStatusManager, critique_status_manager
 
 
-@pytest.fixture(autouse=True)
-def cleanup_global_critique_status():
-    """Ensures zero residual state leaks in global critique_status_manager between tests."""
-    yield
-    with critique_status_manager._lock:
-        photo_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    for photo_id in photo_ids:
-        critique_status_manager.clear(photo_id)
-    with critique_status_manager._lock:
-        critique_status_manager._statuses.clear()
-        critique_status_manager._cancelled_ids.clear()
-        critique_status_manager._active_run_ids.clear()
-        critique_status_manager._run_cancel_events.clear()
-        critique_status_manager._run_started_at.clear()
-        critique_status_manager._run_step_tracking.clear()
-        critique_status_manager._explicit_elapsed_photos.clear()
-
-
 def test_critique_status_response_legacy_defaults_and_full_telemetry():
     legacy = schemas.CritiqueStatusResponse(
         photo_id="p_legacy",
@@ -1237,3 +1215,36 @@ def test_tc_crt_42_model_cache_hit_lifecycle_and_http_serialization(
     db_json = resp_db.json()
     assert db_json["step_durations"] is None
     assert db_json["model_cache_hit"] is None
+
+
+def test_refactor_21_conftest_isolates_ema_store_and_reset_all_clears_all_registries(tmp_path):
+    """REFACTOR-21: conftest isolates EMA path to tmp_path and CritiqueStatusManager.reset_all clears all registries."""
+    import os
+    import config
+    from services.critique_telemetry import EMA_FILENAME, EMA_KEY_GEMMA_OUTPUT, telemetry_ema_store
+
+    # 1. conftest autouse fixture isolates telemetry_ema_store away from config.CONFIG_DIR
+    resolved_path = telemetry_ema_store._resolve_storage_path()
+    assert resolved_path == str(tmp_path / EMA_FILENAME)
+    assert os.path.abspath(resolved_path) != os.path.abspath(os.path.join(config.CONFIG_DIR, EMA_FILENAME))
+    updated = telemetry_ema_store.record_token_count(EMA_KEY_GEMMA_OUTPUT, 500)
+    assert updated != 1400
+    assert (tmp_path / EMA_FILENAME).exists()
+
+    # 2. reset_all() clears every internal registry including deletion generations
+    mgr = CritiqueStatusManager()
+    run_id = mgr.start_run("p_reset")
+    mgr.bump_deletion_generation("p_reset")
+    mgr.update("p_reset", 1, 3, "진행", 15, run_id=run_id, elapsed_sec=1.2)
+    mgr.request_cancel("p_cancelled")
+
+    mgr.reset_all()
+    assert mgr._statuses == {}
+    assert mgr._cancelled_ids == set()
+    assert mgr._active_run_ids == {}
+    assert mgr._run_cancel_events == {}
+    assert mgr._run_started_at == {}
+    assert mgr._run_step_tracking == {}
+    assert mgr._deletion_generations == {}
+    assert mgr._run_deletion_generations == {}
+    assert mgr._explicit_elapsed_photos == set()

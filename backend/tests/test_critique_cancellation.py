@@ -10,25 +10,6 @@ from services.chat_service import ChatService
 import models
 
 
-@pytest.fixture(autouse=True)
-def _cleanup_critique_status_manager():
-    with critique_status_manager._lock:
-        before_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    yield
-    with critique_status_manager._lock:
-        after_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    for pid in after_ids - before_ids:
-        critique_status_manager.clear(pid)
-
-
 def test_critique_status_manager_cancellation():
     test_id = "test_cancel_photo_1"
     critique_status_manager.reset(test_id)

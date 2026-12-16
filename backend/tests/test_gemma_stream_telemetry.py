@@ -17,28 +17,6 @@ from services.critique_telemetry import EMA_ALPHA, EMA_KEY_GEMMA_OUTPUT, GEMMA_D
 from services.mlx_adapters import GemmaAdapter
 
 
-@pytest.fixture(autouse=True)
-def cleanup_global_critique_status():
-    """Ensures zero residual state leaks in global critique_status_manager between tests."""
-    yield
-    with critique_status_manager._lock:
-        photo_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    for photo_id in photo_ids:
-        critique_status_manager.clear(photo_id)
-    with critique_status_manager._lock:
-        critique_status_manager._statuses.clear()
-        critique_status_manager._cancelled_ids.clear()
-        critique_status_manager._active_run_ids.clear()
-        critique_status_manager._run_cancel_events.clear()
-        critique_status_manager._run_started_at.clear()
-        critique_status_manager._run_step_tracking.clear()
-        critique_status_manager._explicit_elapsed_photos.clear()
-
-
 def _build_mock_processor():
     mock_tokenizer = MagicMock()
     mock_tokenizer.apply_chat_template.return_value = "<formatted_prompt>"

@@ -1301,3 +1301,189 @@ test('TC-CRT-23.5 (REFACTOR-18): cancelling active critique clears activeCritiqu
   await globalReq;
   assert.equal(activeCritiquePhotoPaths.has('photo-isolated-path'), false);
 });
+
+test('REFACTOR-21.2: CritiqueView guards clipboard rejection, cancels prior timers on rapid copy, clears timers on unmount, and sets type="button" on empty CTA', async (t) => {
+  const domEnv = createMinimalReactDomEnv();
+  const origGetCritiques = api.getCritiques;
+  const origGetCritiqueSummary = api.getCritiqueSummary;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const origError = console.error;
+  const origClipboardDescriptor = Object.getOwnPropertyDescriptor(globalThis.navigator, 'clipboard');
+  const initialState = useAppStore.getState();
+
+  globalThis.requestAnimationFrame = (cb) => origSetTimeout(() => cb(Date.now()), 0);
+  globalThis.cancelAnimationFrame = (id) => origClearTimeout(id);
+
+  const root = createRoot(domEnv.rootContainer);
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+
+  const errorLogs = [];
+  console.error = (...args) => errorLogs.push(args);
+
+  const scheduledResetTimers = new Set();
+  const clearedResetTimers = [];
+  let nextFakeTimerId = 9000;
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    if (delay === 2000) {
+      const fakeId = nextFakeTimerId++;
+      scheduledResetTimers.add(fakeId);
+      return fakeId;
+    }
+    return origSetTimeout(fn, delay, ...args);
+  };
+  globalThis.clearTimeout = (id) => {
+    if (scheduledResetTimers.has(id)) {
+      scheduledResetTimers.delete(id);
+      clearedResetTimers.push(id);
+      return;
+    }
+    origClearTimeout(id);
+  };
+
+  t.after(async () => {
+    await React.act(async () => {
+      root.unmount();
+    });
+    queryClient.clear();
+    api.getCritiques = origGetCritiques;
+    api.getCritiqueSummary = origGetCritiqueSummary;
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancelRaf;
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+    console.error = origError;
+    if (origClipboardDescriptor) {
+      Object.defineProperty(globalThis.navigator, 'clipboard', origClipboardDescriptor);
+    } else {
+      delete globalThis.navigator.clipboard;
+    }
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
+    useAppStore.setState({ apiPort: initialState.apiPort });
+    domEnv.restore();
+  });
+
+  configureApiPortProvider(() => 43222);
+  useAppStore.setState({ apiPort: 43222 });
+
+  // 1. Empty state CTA button has explicit type="button"
+  api.getCritiques = async () => [];
+  await React.act(async () => {
+    root.render(
+      React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(CritiqueView)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => origSetTimeout(r, 20));
+  });
+
+  const findAllButtons = (node = domEnv.rootContainer, acc = []) => {
+    if (node.tagName === 'BUTTON') acc.push(node);
+    for (const child of node.children ?? []) findAllButtons(child, acc);
+    return acc;
+  };
+  const ctaBtn = findAllButtons().find((btn) => domEnv.collectText(btn).includes('갤러리로 이동하기'));
+  assert.ok(ctaBtn, `Expected empty-state CTA button, text=${domEnv.collectText()}`);
+  assert.equal(ctaBtn.getAttribute('type'), 'button');
+
+  // 2. Non-empty state + summary: clipboard rejection does NOT set copied state
+  const emptyQueryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+  });
+  t.after(() => emptyQueryClient.clear());
+  api.getCritiques = async () => [
+    {
+      photo_id: 'copy-p1',
+      file_name: 'copy1.jpg',
+      file_path: '/photos/copy1.jpg',
+      critique: 'Copy test critique body',
+      critique_updated_at: '2026-12-16T00:00:00Z',
+      overall_score: 85,
+      iaa_score: 86,
+      iqa_score: 84,
+      ista_score: 85,
+    },
+  ];
+  api.getCritiqueSummary = async () => ({
+    summary: 'Summary body for copy test',
+    total_critiques_analyzed: 1,
+  });
+
+  await React.act(async () => {
+    root.render(
+      React.createElement(QueryClientProvider, { key: 'non-empty', client: emptyQueryClient }, React.createElement(CritiqueView)),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => origSetTimeout(r, 20));
+  });
+
+  const summaryTrigger = findAllButtons().find((btn) => domEnv.collectText(btn).includes('종합 포트폴리오 요약'));
+  assert.ok(summaryTrigger, `Expected summary trigger button, text=${domEnv.collectText()}`);
+  await React.act(async () => {
+    await domEnv.triggerClick(summaryTrigger);
+  });
+  await React.act(async () => {
+    await new Promise((r) => origSetTimeout(r, 20));
+  });
+
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async () => {
+        throw new Error('Clipboard permission denied');
+      },
+    },
+  });
+
+  const copyCardBtn = domEnv.findByAttribute('title', '비평 텍스트 복사');
+  const copySummaryBtn = findAllButtons().find((btn) => domEnv.collectText(btn).includes('요약 복사'));
+  assert.ok(copyCardBtn);
+  assert.ok(copySummaryBtn);
+
+  await React.act(async () => {
+    await domEnv.triggerClick(copyCardBtn);
+    await domEnv.triggerClick(copySummaryBtn);
+  });
+
+  assert.equal(errorLogs.length, 2, 'Clipboard failures must be logged via console.error');
+  assert.equal(copyCardBtn.style.background, 'transparent', 'copiedId must remain null on rejection');
+  assert.equal(domEnv.collectText(copySummaryBtn).includes('복사됨'), false, 'copiedSummary must remain false on rejection');
+  assert.equal(scheduledResetTimers.size, 0, 'No reset timer may be scheduled on clipboard failure');
+
+  // 3. Successful rapid clicks cancel previous timer, and unmount cleans both active timers
+  Object.defineProperty(globalThis.navigator, 'clipboard', {
+    configurable: true,
+    value: {
+      writeText: async () => {},
+    },
+  });
+
+  await React.act(async () => {
+    await domEnv.triggerClick(copyCardBtn);
+  });
+  assert.equal(scheduledResetTimers.size, 1);
+  assert.equal(copyCardBtn.style.background, 'var(--accent-focal-subtle)');
+
+  await React.act(async () => {
+    await domEnv.triggerClick(copyCardBtn);
+  });
+  assert.equal(clearedResetTimers.length, 1, 'Second rapid copy must cancel prior copyId timer');
+  assert.equal(scheduledResetTimers.size, 1);
+
+  await React.act(async () => {
+    await domEnv.triggerClick(copySummaryBtn);
+  });
+  assert.equal(scheduledResetTimers.size, 2, 'Both copyId and copySummary timers are active');
+  assert.equal(domEnv.collectText(copySummaryBtn).includes('복사됨'), true);
+
+  await React.act(async () => {
+    root.unmount();
+  });
+  assert.equal(scheduledResetTimers.size, 0, 'Unmount must clear both active copy timers');
+  assert.equal(clearedResetTimers.length, 3);
+});

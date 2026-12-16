@@ -8,25 +8,6 @@ import models
 from contextlib import contextmanager
 
 
-@pytest.fixture(autouse=True)
-def _cleanup_critique_status_manager():
-    with critique_status_manager._lock:
-        before_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    yield
-    with critique_status_manager._lock:
-        after_ids = (
-            set(critique_status_manager._statuses.keys())
-            | set(critique_status_manager._cancelled_ids)
-            | set(critique_status_manager._active_run_ids.keys())
-        )
-    for pid in after_ids - before_ids:
-        critique_status_manager.clear(pid)
-
-
 def test_critique_status_db_fallback(db_session, monkeypatch):
     """
     Verifies that when in-memory status is missing or cleared (e.g. after sleep/restart),

@@ -818,6 +818,53 @@ def test_defect_21_non_finite_db_scores_and_f_number_do_not_crash_endpoints(clie
     assert item_resp.ista_score == 85.0
 
 
+def test_refactor_21_image_to_list_response_dict_and_detail_dict_sanitize_non_finite_values(client, db_session):
+    """
+    REFACTOR-21: Image.to_list_response_dict() and Image.to_detail_dict() must sanitize
+    non-finite (NaN/Inf/-Inf) optical metadata (f_number/focal_length) and AI scores to None.
+    """
+    img_list, meta_list = _create_test_photo(db_session, "ref21_nonfinite", "ref21_nonfinite.jpg")
+    meta_list.f_number = float("nan")
+    meta_list.focal_length = float("inf")
+    meta_list.focal_length_35mm = float("-inf")
+    ai_list = models.AIAnalysis(
+        image_id="ref21_nonfinite",
+        critique="Non-finite score check",
+        overall_score=float("nan"),
+        iaa_score=float("inf"),
+        iqa_score=float("-inf"),
+        ista_score=91.5,
+    )
+    db_session.add(ai_list)
+    db_session.commit()
+    db_session.refresh(img_list)
+
+    list_payload = img_list.to_list_response_dict()
+    assert list_payload["metadata"]["f_number"] is None
+    assert list_payload["metadata"]["focal_length"] is None
+    assert list_payload["metadata"]["focal_length_35mm"] is None
+    assert list_payload["metadata"]["iso"] == 100
+
+    detail_payload = img_list.to_detail_dict()
+    assert detail_payload["metadata"]["f_number"] is None
+    assert detail_payload["metadata"]["focal_length"] is None
+    assert detail_payload["metadata"]["focal_length_35mm"] is None
+    assert detail_payload["ai_analysis"]["overall_score"] is None
+    assert detail_payload["ai_analysis"]["iaa_score"] is None
+    assert detail_payload["ai_analysis"]["iqa_score"] is None
+    assert detail_payload["ai_analysis"]["ista_score"] == 91.5
+
+    # HTTP GET /api/photos must serialize JSON cleanly without ValueError
+    photos_resp = client.get("/api/photos")
+    assert photos_resp.status_code == 200
+    matched = [item for item in photos_resp.json() if item["id"] == "ref21_nonfinite"]
+    assert len(matched) == 1
+    assert matched[0]["metadata"]["f_number"] is None
+    assert matched[0]["metadata"]["focal_length"] is None
+    assert matched[0]["metadata"]["focal_length_35mm"] is None
+
+
+
 
 
 
