@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · REFACTOR-18~22 5건 오픈)`
+- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · REFACTOR-20~22 3건 오픈)`
 - **인수 조건 통과율**: `51 / 51 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
 
 ---
 
@@ -174,12 +174,7 @@
 - **현재 상태**: 🟢 RESOLVED — `abortCritiqueControllerForPhoto` 컨트롤러 소유권 가드 경로 해제·`TimelineStepItem`/`CritiqueView` `<AnimatePresence>` 조건부 마운트(`mode="wait"` 중복 칩 차단 포함) 및 rAF exit/실마운트 회귀 테스트 교체 ([`critiqueRequestHelpers.ts`](../../../src/utils/critiqueRequestHelpers.ts#L63-L202), [`CritiqueProgressWidget.tsx`](../../../src/components/critique/CritiqueProgressWidget.tsx#L182-L220), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L168-L187), [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1198-L1301), [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L209-L333), [`critiqueTelemetryUi.test.mjs`](../../../tests/frontend/critiqueTelemetryUi.test.mjs#L2136-L2505) | `TC-CRT-23.5`·`TC-CRT-45`·`TC-IDX-29.1` `PASS`, `node --test` `150 passed`, `tsc && vite build` `PASS`)
 
 ### [REFACTOR-19] 비평/폴더 삭제 컨트롤러 침범·언로드 `try/finally` 누락·크로스도메인 역의존 정리 및 `_CritiqueMutationRWLock` 방어
-- **심각도**: 🔴 Must Fix (즉시 조치·QA/Sign-Off 진입 차단)
-- **위치**: [`chat.py :: delete_photo_critique`](../../../backend/app/api/chat.py#L89-L106), [`folder_manager.py :: execute_folder_deletion`](../../../backend/app/services/folder_manager.py#L58-L96) ([L380-L425](../../../backend/app/services/folder_manager.py#L380-L425)), [`critique_db_helpers.py :: _CritiqueMutationRWLock / photo_critique_mutation_lock / _coerce_score_float`](../../../backend/app/services/critique_db_helpers.py#L53-L68) ([L130-L152](../../../backend/app/services/critique_db_helpers.py#L130-L152)), [`architecture.md`](../../../docs/features/03_ai_critique/architecture.md#L38-L89), [`spec.md`](../../../docs/features/03_ai_critique/spec.md#L63-L66)
-- **위반 규칙**: Controller SRP · Cross-Domain 경계 · 동시성 락 안전성 · Rule 4.1(46줄/3단계) · 위키-코드 Drift
-- **발견된 문제**: `delete_photo_critique`가 저수준 락·세대·Repo·언로드를 직접 조립하며 DB 삭제 예외 시 `unload_critique_models` `try/finally` 누락, `folder_manager.py`가 `03_ai_critique` 내부 3개 모듈을 직접 역참조하며 삭제/취소/언로드 3중 중복(`execute_folder_deletion` 46줄/3단계), `_CritiqueMutationRWLock.acquire_write` Read→Write 셀프 데드락/예외 시 `notify_all()` 누락·`photo_critique_mutation_lock` refcount 누수 여지·`_coerce_score_float` 중복, `architecture.md`/`spec.md` Drift.
-- **권장 개선안**: `ChatService` 단일 퍼사드(`delete_critique`·삭제 사진 비평 무효화) 도입 및 `try/finally` 언로드 보장, `execute_folder_deletion` 헬퍼 분할(<=30줄), RWLock 업그레이드 `RuntimeError` 가드·`notify_all()`·refcount `try` 보강·`sanitize_finite_float` 재사용, `architecture.md`/`spec.md` 동기화.
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED — `ChatService` 삭제/폴더 퍼사드(`delete_critique` `try/finally` 언로드·`critique_deletion_write_lock`·`photo_deletion_write_lock`·`invalidate_critiques_for_deleted_photos_locked`·`finalize_deleted_photo_critiques`) 도입, `chat.py` 얇은 위임, `folder_manager.py` 크로스도메인 역참조 제거·`_delete_folder_records_locked` 분할(<=30줄), RWLock Read→Write `RuntimeError` 가드·대기 중단 시 `notify_all()`·`photo_critique_mutation_lock` refcount 예외 방어·`_coerce_score_float` `sanitize_finite_float` 통합 및 `architecture.md`/`spec.md` 동기화 ([`chat.py`](../../../backend/app/api/chat.py#L90-L96), [`chat_service.py`](../../../backend/app/services/chat_service.py#L645-L726), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L55-L407), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L53-L155), [`architecture.md`](./architecture.md#L38-L90), [`spec.md`](./spec.md#L63-L66) | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2314-L2529), [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L545-L580), `pytest` `330 passed`)
 
 ### [REFACTOR-20] 백엔드 AI 어댑터 메모리 정리 순서(`GOTCHA-14`), 불리언 텐서 헬퍼 계약 및 UniPercept 로더 DRY 정제
 - **심각도**: 🟡 Should Fix (권장 조치)

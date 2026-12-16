@@ -35,14 +35,14 @@ flowchart TD
 - **Backend / Core (`backend/app/`)**:
   - `[기존]` [`models.py`](../../../backend/app/models.py): `AIAnalysis`에 `overall_score`, `iaa_score`, `iqa_score`, `ista_score`, `critique_en` 컬럼
   - `[기존]` [`schemas.py`](../../../backend/app/schemas.py): `CritiqueSubPhase` `"polishing"` 추가 및 `step_durations` · `model_cache_hit` 선택 필드 계약 (`total_steps=3`, `active_section`, `skipped_steps` 유지)
-  - `[기존]` [`database.py`](../../../backend/app/database.py): `run_migrations()`에 EXIF 조인 기반 `overall_score` 적응형 일괄 재계산 백필 로직
-  - `[기존]` [`chat.py`](../../../backend/app/api/chat.py): 비평 생성/Polling/취소/삭제/총평 및 평점 정렬 지원 전체 비평 목록 라우터
+  - `[기존]` [`database.py`](../../../backend/app/database.py): `run_migrations()`의 EXIF 조인 기반 `overall_score` 적응형 재계산 백필·`COALESCE` 하위 점수 보존 및 `sanitize_finite_float` 비유한 숫자 정제 로직
+  - `[기존]` [`chat.py`](../../../backend/app/api/chat.py): 비평 생성/Polling/취소/삭제(`ChatService.delete_critique` 위임)/총평 및 평점 정렬·비유한 정제(`_to_critique_item_response`) 지원 얇은 컨트롤러 라우터
   - `[기존]` [`base_model.py`](../../../backend/app/services/base_model.py): `GPU_LOCK` 기반 어댑터 베이스 및 비-MPS 안전 캐시 가드(`clear_mps_cache`/`clear_mlx_cache`)
   - `[기존]` [`scoring.py`](../../../backend/app/services/scoring.py): EXIF 적응형 4대 가중치, 미학적 탁월성 보너스 및 종합 평점 산출 순수 연산 모듈
   - `[기존]` [`critique_prompts.py`](../../../backend/app/services/critique_prompts.py): ADR-05 Gemma 4/UniPercept 프롬프트 상수 및 EXIF 컨텍스트 포매터
-  - `[기존]` [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py): 비평 DB 저장·메타데이터 조회·스코어보드 헤더 빌드 헬퍼
+  - `[기존]` [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py): 재진입 RWLock(`_CritiqueMutationRWLock`, Read→Write 업그레이드 `RuntimeError` 가드·대기 중단 시 리더 깨우기)·단일 사진 락(`photo_critique_mutation_lock` refcount 예외 안전)·커밋 전 삭제/세대 검증(`_assert_persistence_allowed`)·`sanitize_finite_float` 재사용 및 비평 DB 저장/조회 헬퍼
   - `[기존]` [`critique_telemetry.py`](../../../backend/app/services/critique_telemetry.py): 로컬 EMA 보정기·쓰로틀러·`CritiqueSectionMilestoneDetector.current_section_index`(`0..3`)·지연 `BaseStreamer`/`StoppingCriteria`·`set_tqdm_hook` 헬퍼
-  - `[기존]` [`chat_service.py`](../../../backend/app/services/chat_service.py): 3단계(`total_steps=3`) 진행률, `gemma4` 폴백 `skipped_steps=[1, 2]` 및 2차 문서 정돈 `sub_phase="polishing"`(`85%`) 송출 오케스트레이션
+  - `[기존]` [`chat_service.py`](../../../backend/app/services/chat_service.py): 3단계(`total_steps=3`) 진행률, `gemma4` 폴백 `skipped_steps=[1, 2]`, 2차 문서 정돈 `sub_phase="polishing"`(`85%`) 오케스트레이션 및 비평/폴더 삭제 퍼사드(`delete_critique`·`critique_deletion_write_lock`·`photo_deletion_write_lock`·`invalidate_critiques_for_deleted_photos_locked`·`finalize_deleted_photo_critiques`, `try/finally` 언로드 보장)
   - `[기존]` [`critique_status.py`](../../../backend/app/services/critique_status.py): `total_steps=3`, `step_durations` 단조 계측·`model_cache_hit` 관리 및 `_resolve_active_section` Step 3/비정상 `sub_phase` 방어 강화
   - `[기존]` [`ai_parser.py`](../../../backend/app/services/ai_parser.py): Gemma JSON 출력 파서 및 활성 프롬프트 재노출 모듈
   - `[기존]` [`siglip_adapter.py`](../../../backend/app/services/siglip_adapter.py): SigLIP 2 임베딩/제로샷 태깅 전담 어댑터
@@ -85,6 +85,7 @@ flowchart TD
   - [`00_core_foundation`](../00_core_foundation/README.md): `GPU_LOCK`, [`ai_factory.py`](../../../backend/app/services/ai_factory.py)(`get_gemma_adapter`), Tauri `save_binary_file` 및 `reveal_in_finder` IPC 참조.
   - [`01_indexing_storage`](../01_indexing_storage/README.md): [`PhotoRepository`](../../../backend/app/repositories/photo_repository.py)를 통해 `ai_analysis` 레코드 읽기/쓰기 수행.
 * **외부 도메인에 노출하는 계약 (Outbound/Expose)**:
+  - [`01_indexing_storage`](../01_indexing_storage/README.md): [`folder_manager.py`](../../../backend/app/services/folder_manager.py)의 폴더/일괄/단일 사진 삭제 시 [`ChatService`](../../../backend/app/services/chat_service.py) 삭제 퍼사드(`critique_deletion_write_lock`, `photo_deletion_write_lock`, `invalidate_critiques_for_deleted_photos_locked`, `finalize_deleted_photo_critiques`)를 노출하여 내부 모듈 직접 역참조 없이 활성 비평 취소·삭제 세대 증가·상태 정리·모델 언로드를 조율합니다.
   - [`02_search_curation`](../02_search_curation/README.md): `ai_analysis`의 정규화 평점 컬럼(`overall_score`, `iaa_score`, `iqa_score`, `ista_score`)을 노출하여 점수 기반 검색 및 스마트 앨범 조건 설정을 지원합니다.
   - [`04_studio_ui_analytics`](../04_studio_ui_analytics/README.md): 우측 상세 패널([`DetailPanel.tsx`](../../../src/components/DetailPanel.tsx)) 내 탭 뷰(`PhotoCritiqueView`, `PhotoAiAnalysisView`) 및 전역 플로팅 토스트(`GlobalCritiqueToast`)를 제공합니다.
 

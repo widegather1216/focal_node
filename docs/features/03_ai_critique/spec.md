@@ -63,7 +63,7 @@ CREATE TABLE ai_analysis (
 * `POST /api/chat/critique`: `{ "photo_id": "sha256...", "engine"?: "unipercept" | "gemma4" }` ➔ `CritiqueResponse` (4종 점수, 심층비평문, 영문앵커 반환)
 * `GET /api/chat/critique/status/{photo_id}`: 비동기 3단계 진행률(`step`, `total_steps=3`, `active_section`, `skipped_steps`, `progress`, `status`) Polling
 * `POST /api/chat/critique/cancel/{photo_id}`: 진행 중인 비평 생성 즉시 중단 및 모델 강제 언로드 (`force=True`)
-* `DELETE /api/chat/critique/{photo_id}`: 비평 텍스트 및 4종 평점 `NULL` 초기화
+* `DELETE /api/chat/critique/{photo_id}`: `ChatService.delete_critique` 위임 — `photo_critique_mutation_lock` 하에서 활성 비평 취소(`unload=False`), `deletion_generation` 증가, 비평 텍스트·영문 원문·4종 평점 `NULL` 초기화, 인메모리 상태 정리 및 DB 예외 시에도 `try/finally` 모델 강제 언로드(`force=True`) 보장
 * `GET /api/chat/critiques?sort_by=recent|overall_score|iaa_score`: 평점순 정렬 지원 비평 목록 반환
 * `POST /api/chat/critique-summary`: 다중 사진 포트폴리오 에디토리얼 종합 총평 생성
 

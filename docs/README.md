@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-16 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-18` 해결 · 잔여 `REFACTOR-19~22` 4건)
+> **최종 업데이트**: 2026-12-16 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-19` 해결 · 잔여 `REFACTOR-20~22` 3건)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 0`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-18 해결 완료 · 잔여 REFACTOR-19~22 4건 오픈, Must Fix 1건 우선 해결)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-18` (`🔴 Must Fix`) 해결 완료 (`abortCritiqueControllerForPhoto` 소유권 가드 경로 해제·`TimelineStepItem`/`CritiqueView` `<AnimatePresence>` 조건부 마운트·`TC-IDX-29.1` `FolderList` 실마운트 및 `TC-CRT-45` rAF exit 실검증 교체 · `node --test` `150 passed` · `tsc && vite build` `PASS`)
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-19 해결 완료 · 잔여 REFACTOR-20~22 3건 오픈, Should Fix 2건 · Nitpick 1건)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-19` (`🔴 Must Fix`) 해결 완료 (`ChatService` 삭제/폴더 퍼사드 및 `try/finally` 언로드 보장·`chat.py` 얇은 위임·`folder_manager.py` 역참조 제거 및 `_delete_folder_records_locked` 분할·RWLock 업그레이드 `RuntimeError`/리더 기아 방어·`photo_critique_mutation_lock` refcount 방어·`sanitize_finite_float` 통합·`architecture.md`/`spec.md` Drift 동기화 · `pytest` `330 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 REFACTOR-19 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-20 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 4` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | - |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 3` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-16 / systematic-debugger / REFACTOR-19 (🔴 Must Fix) 해결... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([2026-11~12 초 아카이브](./archive/changelog-2026-12-early.md) · [2026-10~11 아카이브](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-16]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-19` (`🔴 Must Fix`) 해결 완료 (`ChatService` `delete_critique` `try/finally` 언로드·폴더 삭제 퍼사드 도입 및 `chat.py::delete_photo_critique` 얇은 위임, `folder_manager.py` `critique_db_helpers`/`critique_status` 역참조·중복 제거 및 `_delete_folder_records_locked` 분할, `critique_db_helpers.py` `_CritiqueMutationRWLock` Read→Write `RuntimeError` 가드·대기 중단 시 `notify_all()`·`photo_critique_mutation_lock` refcount 예외 방어·`_coerce_score_float` `sanitize_finite_float` 통합, `architecture.md`/`spec.md` Drift 동기화 및 회귀 테스트 4종 추가 · `pytest` `330 passed`).
 
 - **`[2026-12-16]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-18` (`🔴 Must Fix`) 해결 완료 (`critiqueRequestHelpers.ts` `activeCritiquePathControllers` 소유권 가드 기반 `abortCritiqueControllerForPhoto` 경로 해제로 취소 후 `!ownsRequest` 누수 및 재시도/격리 맵 오삭제 차단, `CritiqueProgressWidget.tsx` `TimelineStepItem` `<AnimatePresence mode="wait" initial={false}>` 유지 컨테이너 전환으로 `TimelineStepExpanded` exit 수명주기 및 중복 칩 차단 보장, `CritiqueView.tsx` `CritiqueSummaryCard` `key="critique-summary-card"` 조건부 마운트 적용; `TC-IDX-29.1` 실마운트 `FolderList` 삭제·`TC-CRT-45` rAF 기반 exit 검증·`TC-CRT-23.5` 취소 경로 해제 회귀 테스트 교체/추가 · `node --test` `150 passed` · `tsc --noEmit` `0 errors` · `npm run build` `PASS`).
 

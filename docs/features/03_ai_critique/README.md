@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 4건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,11 +48,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-18 (🔴 Must Fix) 해결 완료` — `critiqueRequestHelpers.ts`에서 `activeCritiquePathControllers` 소유권 가드 기반 `abortCritiqueControllerForPhoto` 경로 해제로 취소 후 `!ownsRequest` 조기 반환 누수·재시도/격리 맵 오삭제를 차단하고, `CritiqueProgressWidget.tsx` `TimelineStepItem`의 `<AnimatePresence mode="wait" initial={false}>`를 유지 컨테이너로 이동해 `TimelineStepExpanded` exit 수명주기와 `LiveScoreChipsRow` 인라인 전환(중복 `critique-live-scores` 0건)을 보존하며, `CritiqueView.tsx`에서 `CritiqueSummaryCard`를 `key="critique-summary-card"` 조건부 마운트로 교정함. 또한 `TC-IDX-29.1`(실마운트 `FolderList` 삭제 클릭 검증)·`TC-CRT-45`(rAF 기반 `TimelineStepExpanded`/`CritiqueSummaryCard` exit 검증)에서 정적 `.includes()` 검사를 제거하고 `TC-CRT-23.5` 취소 경로 해제 회귀 테스트를 추가함.
+- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-19 (🔴 Must Fix) 해결 완료` — `ChatService`에 `delete_critique`(`try/finally` 강제 모델 언로드 보장) 및 폴더 삭제 연동 퍼사드(`critique_deletion_write_lock`, `photo_deletion_write_lock`, `invalidate_critiques_for_deleted_photos_locked`, `finalize_deleted_photo_critiques`)를 도입하고 `chat.py::delete_photo_critique`를 단일 위임 컨트롤러로 단순화함. `folder_manager.py`의 `critique_db_helpers`/`critique_status` 직접 역참조 및 취소/언로드 중복을 제거하고 `execute_folder_deletion`을 `_delete_folder_records_locked`로 분할(Rule 4.1 <=30줄)함. `critique_db_helpers.py` `_CritiqueMutationRWLock.acquire_write`에 동일 스레드 Read→Write 업그레이드 `RuntimeError` 가드·대기 중단 시 `notify_all()` 리더 기아 방어, `photo_critique_mutation_lock` refcount `try/finally` 보강 및 `_coerce_score_float`의 `database.sanitize_finite_float` 통합을 적용하고 `architecture.md`·`spec.md` Drift를 동기화함. RWLock/refcount/DB예외 언로드/점수 정제 회귀 테스트 4종을 추가함.
 - **검증 완료된 테스트 실행 명령어**:
-  - `npx tsc --noEmit` (`0 errors`)
-  - `npm run build` (`PASS`)
-  - `node --test tests/frontend/*.test.mjs` (`150 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`330 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 잔여 `REFACTOR-19~22` 4건(`🔴 Must Fix` 1건, `🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-19`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-19 티켓 해결해줘"`
+  - 잔여 `REFACTOR-20~22` 3건(`🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-20`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-20 티켓 해결해줘"`
