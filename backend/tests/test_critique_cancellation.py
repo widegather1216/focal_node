@@ -2524,4 +2524,109 @@ async def test_refactor_19_delete_critique_db_exception_still_unloads_active_mod
     assert res["status"] == "cancelled"
 
 
+def test_refactor_20_gc_collect_precedes_cache_clear_in_mlx_and_chat_service(monkeypatch):
+    """
+    REFACTOR-20 (Red -> Green):
+    _clear_mlx_cache_locked() and _clear_device_caches() must run gc.collect()
+    strictly BEFORE clear_mps_cache/clear_mlx_cache (even when clear_mlx_cache returns False).
+    """
+    import services.chat_service as chat_mod
+    import services.mlx_adapters as mlx_mod
+
+    events: list[str] = []
+    monkeypatch.setattr(mlx_mod.gc, "collect", lambda: events.append("gc.collect") or 0)
+    monkeypatch.setattr(chat_mod.gc, "collect", lambda: events.append("gc.collect") or 0)
+    monkeypatch.setattr(mlx_mod, "clear_mlx_cache", lambda: events.append("clear_mlx_cache") or False)
+    monkeypatch.setattr(chat_mod, "clear_mlx_cache", lambda: events.append("clear_mlx_cache") or False)
+    monkeypatch.setattr(
+        chat_mod,
+        "clear_mps_cache",
+        lambda synchronize=False: events.append(f"clear_mps_cache(sync={synchronize})") or True,
+    )
+
+    mlx_mod._clear_mlx_cache_locked()
+    assert events == ["gc.collect", "clear_mlx_cache"]
+
+    events.clear()
+    chat_mod._clear_device_caches()
+    assert events == ["gc.collect", "clear_mps_cache(sync=True)", "clear_mlx_cache"]
+
+
+def test_refactor_20_gemma_oom_runtime_error_clears_exception_frames(monkeypatch, tmp_path):
+    """
+    REFACTOR-20 (Red -> Green):
+    All 5 GemmaAdapter MLX OOM RuntimeError branches must clear exception traceback frames
+    and run gc.collect() before clear_mlx_cache() under GPU_LOCK.
+    """
+    import gc
+    import weakref
+    from PIL import Image
+    import services.mlx_adapters as mlx_mod
+
+    img_file = tmp_path / "oom_sample.jpg"
+    Image.new("RGB", (16, 16), color="green").save(str(img_file), format="JPEG")
+
+    gemma_adapter = mlx_mod.GemmaAdapter()
+    monkeypatch.setattr(
+        gemma_adapter,
+        "_load_model_locked",
+        lambda: setattr(gemma_adapter, "model", MagicMock(name="GemmaModel"))
+        or setattr(gemma_adapter, "processor", MagicMock(name="GemmaProc")),
+    )
+
+    events: list[str] = []
+    pinned_refs: list[weakref.ref] = []
+    orig_clear_frames = mlx_mod.clear_exception_frames
+    orig_gc_collect = gc.collect
+
+    class _CyclicPayload:
+        def __init__(self, tag: str):
+            self.tag = tag
+            self.cycle = self
+
+    def spy_clear_frames(err):
+        events.append("clear_exception_frames")
+        return orig_clear_frames(err)
+
+    def spy_gc_collect():
+        events.append("gc.collect")
+        return orig_gc_collect()
+
+    monkeypatch.setattr(mlx_mod, "clear_exception_frames", spy_clear_frames)
+    monkeypatch.setattr(mlx_mod.gc, "collect", spy_gc_collect)
+    monkeypatch.setattr(mlx_mod, "clear_mlx_cache", lambda: events.append("clear_mlx_cache") or True)
+
+    def failing_gen(*args, **kwargs):
+        local_payload = _CyclicPayload("gen")
+        pinned_refs.append(weakref.ref(local_payload))
+        raise RuntimeError("MLX OOM gen")
+
+    def failing_stream(*args, **kwargs):
+        local_payload = _CyclicPayload("stream")
+        pinned_refs.append(weakref.ref(local_payload))
+        raise RuntimeError("MLX OOM stream")
+
+    monkeypatch.setattr(gemma_adapter, "_run_mlx_vlm_generation", failing_gen)
+    monkeypatch.setattr(gemma_adapter, "_run_mlx_vlm_stream_generation", failing_stream)
+
+    for invoker in (
+        lambda: gemma_adapter.generate_caption_and_tags(str(img_file)),
+        lambda: gemma_adapter.generate_deep_critique(str(img_file)),
+        lambda: gemma_adapter.generate_perceptual_critique(str(img_file), "anchor"),
+        lambda: gemma_adapter.generate_critique_summary([{"file_name": "a.jpg", "critique": "ok"}]),
+    ):
+        events.clear()
+        with pytest.raises(RuntimeError, match="MLX OOM"):
+            invoker()
+        assert events == ["clear_exception_frames", "gc.collect", "clear_mlx_cache"]
+
+    events.clear()
+    fallback = gemma_adapter.format_and_structure_critique("This is a sufficiently long critique draft for polish.")
+    assert "sufficiently long critique draft" in fallback
+    assert events == ["clear_exception_frames", "gc.collect", "clear_mlx_cache"]
+    assert pinned_refs[-1]() is None
+    assert gemma_adapter.active_requests == 0
+
+
+
 

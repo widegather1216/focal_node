@@ -1499,4 +1499,59 @@ def test_defect_18_load_model_locked_fallback_preserves_gpu_lock_hierarchy(monke
     adapter.unload_model()
 
 
+def test_refactor_20_cleanup_ensemble_resources_consolidates_mps_clear_and_bool_contract(monkeypatch):
+    """
+    REFACTOR-20 (Red -> Green):
+    - _cleanup_ensemble_resources(True, True, ...) must invoke gc.collect() once and
+      clear_mps_cache(synchronize=False) only ONCE before unload_model().
+    - _release_pixel_values must ignore None/bool sentinels and only clear MPS for real objects.
+    - _load_fallback_unipercept must fail fast when AutoTokenizer raises without allocating AutoModel.
+    """
+    import transformers
+    import services.unipercept_adapter as uni_mod
+    import services.unipercept_runtime as runtime_mod
+
+    adapter = UniPerceptAdapter()
+    events: list[str] = []
+    monkeypatch.setattr(uni_mod.gc, "collect", lambda: events.append("gc.collect") or 0)
+    monkeypatch.setattr(
+        uni_mod,
+        "clear_mps_cache",
+        lambda synchronize=False: events.append(f"clear_mps_cache(sync={synchronize})") or True,
+    )
+    monkeypatch.setattr(adapter, "unload_model", lambda: events.append("unload_model"))
+
+    adapter._cleanup_ensemble_resources(True, True, False, None, None)
+    assert events == ["gc.collect", "clear_mps_cache(sync=False)", "unload_model"]
+
+    events.clear()
+    adapter._cleanup_ensemble_resources(False, False, False, None, None)
+    assert events == ["unload_model"]
+
+    events.clear()
+    adapter._release_pixel_values(None)
+    adapter._release_pixel_values(True)
+    adapter._release_pixel_values(False)
+    assert events == []
+
+    adapter._release_pixel_values(object())
+    assert events == ["gc.collect", "clear_mps_cache(sync=False)"]
+
+    model_calls: list[int] = []
+    monkeypatch.setattr(
+        transformers.AutoTokenizer,
+        "from_pretrained",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("fallback tok missing")),
+    )
+    monkeypatch.setattr(
+        transformers.AutoModel,
+        "from_pretrained",
+        lambda *a, **kw: model_calls.append(1),
+    )
+    with pytest.raises(RuntimeError, match="fallback tokenizer"):
+        runtime_mod._load_fallback_unipercept("widegather/unipercept-mirror", "cpu", {})
+    assert model_calls == []
+
+
+
 
