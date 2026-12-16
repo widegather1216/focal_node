@@ -1,4 +1,5 @@
 import type { PhotoDetail } from '../types/photo.ts';
+import { sanitizeExecutiveSummary } from './critiqueMarkdownParser.ts';
 
 export interface CritiqueScores {
   overall: number | null;
@@ -233,12 +234,12 @@ function buildScoresSummaryHtml(scores?: CritiqueScores | null): string {
 }
 
 function buildExecutiveSummaryHtml(summary?: string | null): string {
-  const trimmedSummary = summary?.trim();
-  if (!trimmedSummary) return '';
+  const cleanedSummary = summary ? sanitizeExecutiveSummary(summary) : '';
+  if (!cleanedSummary) return '';
   return [
     '<div class="executive-summary">',
     '<div class="executive-summary-label">통합 한 줄 총평</div>',
-    `<p class="executive-summary-text">"${escapeHtml(trimmedSummary)}"</p>`,
+    `<p class="executive-summary-text">"${escapeHtml(cleanedSummary)}"</p>`,
     '</div>',
   ].join('');
 }

@@ -4,6 +4,8 @@ export {
   extractScoreboard,
   determineThemeType,
   parseMarkdownToBlocks,
+  stripInlineMarkdown,
+  sanitizeExecutiveSummary,
   type ParsedScores,
   type MarkdownBlock,
   type SectionThemeType,

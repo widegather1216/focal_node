@@ -85,18 +85,49 @@ export function determineThemeType(text: string): SectionThemeType {
   return matched ? matched.type : 'general';
 }
 
+const SUMMARY_OUTER_QUOTE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['"', '"'],
+  ["'", "'"],
+  ['“', '”'],
+  ['‘', '’'],
+  ['「', '」'],
+];
+
+export function stripInlineMarkdown(text: string): string {
+  return text
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/\*([^\s*](?:[^*\n]*[^\s*])?)\*/g, '$1')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*{2,}/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}
+
+export function sanitizeExecutiveSummary(text: string): string {
+  const cleaned = stripInlineMarkdown(text);
+  if (cleaned.length < 2) return cleaned;
+  for (const [openQuote, closeQuote] of SUMMARY_OUTER_QUOTE_PAIRS) {
+    if (cleaned.startsWith(openQuote) && cleaned.endsWith(closeQuote)) {
+      return cleaned.slice(openQuote.length, cleaned.length - closeQuote.length).trim();
+    }
+  }
+  return cleaned;
+}
+
 function tryConsumeExecutiveSummary(lines: string[], startIndex: number): { summary: string; nextIndex: number } | null {
   const trimmed = lines[startIndex].trim();
-  const match = trimmed.match(/^>\s*(?:[💡🌟]\s*)?(?:\*\*)?(?:한\s*줄\s*총평|포트폴리오\s*종합\s*총평|종합\s*총평|총평)(?:\*\*)?[\s:]*(.*)/i);
+  const match = trimmed.match(
+    /^>\s*(?:[💡🌟]\s*)?(?:\*\*)?(?:한\s*줄\s*총평|포트폴리오\s*종합\s*총평|종합\s*총평|총평)\s*:?\s*(?:\*\*)?[\s:]*(.*)/i
+  );
   if (!match) return null;
 
-  let summaryText = match[1].replace(/^\*\*|\*\*$/g, '').trim();
+  let summaryText = match[1].trim();
   let cursor = startIndex;
   while (cursor + 1 < lines.length && lines[cursor + 1].trim().startsWith('>')) {
     cursor++;
     summaryText += ' ' + lines[cursor].trim().replace(/^>\s*/, '');
   }
-  return { summary: summaryText.trim(), nextIndex: cursor + 1 };
+  return { summary: sanitizeExecutiveSummary(summaryText), nextIndex: cursor + 1 };
 }
 
 function tryParseHeadingBlock(trimmed: string): Extract<MarkdownBlock, { type: 'section' }> | null {

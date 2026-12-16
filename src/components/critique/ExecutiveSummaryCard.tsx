@@ -1,5 +1,6 @@
 import React from 'react';
 import { Sparkles } from 'lucide-react';
+import { sanitizeExecutiveSummary } from '../../utils/critiqueParser';
 
 interface ExecutiveSummaryCardProps {
   summary: string;
@@ -10,6 +11,7 @@ export const ExecutiveSummaryCard: React.FC<ExecutiveSummaryCardProps> = ({
   summary,
   isCompact = false
 }) => {
+  const cleanSummary = sanitizeExecutiveSummary(summary);
   return (
     <div
       style={{
@@ -37,7 +39,7 @@ export const ExecutiveSummaryCard: React.FC<ExecutiveSummaryCardProps> = ({
         fontStyle: 'italic',
         letterSpacing: '-0.01em'
       }}>
-        "{summary}"
+        "{cleanSummary}"
       </p>
     </div>
   );
