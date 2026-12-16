@@ -14,6 +14,7 @@ from services.base_model import (
     BaseKeepAliveModel,
     GPU_LOCK,
     acquire_gpu_excluding_peer,
+    clear_exception_frames,
     clear_mlx_cache,
 )
 from services.critique_status import DEFAULT_TOTAL_STEPS
@@ -286,10 +287,16 @@ def _finalize_stream_telemetry(
 
 
 def _clear_mlx_cache_locked() -> None:
-    """Clears MLX Metal cache and collects garbage under GPU_LOCK."""
+    """Collects garbage and clears MLX Metal cache under GPU_LOCK."""
+    gc.collect()
     with GPU_LOCK:
         clear_mlx_cache()
-        gc.collect()
+
+
+def _recover_from_mlx_runtime_error(err: RuntimeError) -> None:
+    """Clears exception traceback frames before GC and MLX cache release (GOTCHA-14)."""
+    clear_exception_frames(err)
+    _clear_mlx_cache_locked()
 
 
 class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
@@ -397,8 +404,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         with acquire_gpu_excluding_peer(_get_loaded_unipercept_peer, photo_id=photo_id, run_id=run_id):
             self._ensure_model_ready_for_generation(photo_id, run_id=run_id)
             if clear_cache_before:
-                clear_mlx_cache()
                 gc.collect()
+                clear_mlx_cache()
 
             gen_kwargs = self._build_vlm_gen_kwargs(messages, image_input=image_input, max_tokens=max_tokens)
             generation_result = generate(self.model, self.processor, **gen_kwargs)
@@ -472,8 +479,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             photo_id, run_id=run_id, loading_step=step, loading_progress=loading_progress
         )
         if clear_cache_before:
-            clear_mlx_cache()
             gc.collect()
+            clear_mlx_cache()
         return self._build_vlm_gen_kwargs(messages, image_input=image_input, max_tokens=max_tokens)
 
     def _run_mlx_vlm_stream_generation(
@@ -522,7 +529,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raw_output = self._run_mlx_vlm_generation(messages, image_input=image_input)
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM or RuntimeError during inference: %s", err)
-            _clear_mlx_cache_locked()
+            _recover_from_mlx_runtime_error(err)
             raise
         except Exception as err:
             logger.error("[GemmaAdapter] Unexpected inference error: %s", err, exc_info=True)
@@ -568,7 +575,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM or RuntimeError during deep critique: %s", err)
-            _clear_mlx_cache_locked()
+            _recover_from_mlx_runtime_error(err)
             raise
 
     def generate_deep_critique(
@@ -649,7 +656,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM during perceptual critique: %s", err)
-            _clear_mlx_cache_locked()
+            _recover_from_mlx_runtime_error(err)
             raise
         except Exception as err:
             logger.error("[GemmaAdapter] Unexpected perceptual critique inference error: %s", err, exc_info=True)
@@ -713,7 +720,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             output = self._run_mlx_vlm_generation(messages, max_tokens=1024)
         except RuntimeError as err:
             logger.error("[GemmaAdapter] MLX OOM during critique summary: %s", err)
-            _clear_mlx_cache_locked()
+            _recover_from_mlx_runtime_error(err)
             raise
         except Exception as err:
             logger.error("[GemmaAdapter] Unexpected critique summary error: %s", err, exc_info=True)
@@ -781,7 +788,7 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             raise
         except RuntimeError as err:
             logger.warning("[GemmaAdapter] MLX OOM during document structuring: %s. Falling back to draft...", err)
-            _clear_mlx_cache_locked()
+            _recover_from_mlx_runtime_error(err)
             return critique_draft
         except Exception as err:
             logger.warning("[GemmaAdapter] Unexpected document structuring error: %s. Falling back to draft...", err)

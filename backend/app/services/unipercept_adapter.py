@@ -212,12 +212,18 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         self._release_request_slot(photo_id, run_id=run_id)
 
     @staticmethod
+    def _clear_mps_cache_locked(synchronize: bool = False) -> None:
+        """Collects garbage and clears PyTorch MPS cache under GPU_LOCK."""
+        gc.collect()
+        with GPU_LOCK:
+            clear_mps_cache(synchronize=synchronize)
+
+    @staticmethod
     def _release_pixel_values(pixel_values: Any) -> None:
-        if pixel_values is None:
+        if pixel_values is None or isinstance(pixel_values, bool):
             return
         del pixel_values
-        with GPU_LOCK:
-            clear_mps_cache(synchronize=False)
+        UniPerceptAdapter._clear_mps_cache_locked(synchronize=False)
 
     @staticmethod
     def _resolve_conversation_template(model: Any) -> Optional[Any]:
@@ -652,7 +658,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             vit_embeds = None
             clear_active_exception_frames()
             if had_owned_pixels:
-                self._release_pixel_values(True)
+                self._clear_mps_cache_locked(synchronize=False)
             if not held_by_outer:
                 self._release_model_for_request(photo_id, run_id=effective_run_id)
 
@@ -890,7 +896,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             vit_embeds = None
             clear_active_exception_frames()
             if had_owned_pixels:
-                self._release_pixel_values(True)
+                self._clear_mps_cache_locked(synchronize=False)
             if not held_by_outer:
                 self._release_model_for_request(photo_id, run_id=effective_run_id)
 
@@ -942,22 +948,14 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
     def _cleanup_ensemble_resources(
         self,
-        vit_embeds: Any,
-        pixel_values: Any,
+        had_vit_embeds: bool,
+        had_pixel_values: bool,
         acquired_model: bool,
         photo_id: Optional[str],
         run_id: Optional[int],
     ) -> None:
-        has_vit_embeds = vit_embeds is not None and vit_embeds is not False
-        has_pixel_values = pixel_values is not None and pixel_values is not False
-        vit_embeds = None
-        pixel_values = None
-        if has_vit_embeds:
-            gc.collect()
-            with GPU_LOCK:
-                clear_mps_cache(synchronize=False)
-        if has_pixel_values:
-            self._release_pixel_values(True)
+        if had_vit_embeds or had_pixel_values:
+            self._clear_mps_cache_locked(synchronize=False)
         if acquired_model:
             self._release_model_for_request(photo_id, run_id=run_id)
         self.unload_model()

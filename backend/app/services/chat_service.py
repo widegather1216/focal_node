@@ -65,10 +65,10 @@ def _save_critique_to_db(
 
 
 def _clear_device_caches() -> None:
+    gc.collect()
     with GPU_LOCK:
         clear_mps_cache(synchronize=True)
-        if clear_mlx_cache():
-            gc.collect()
+        clear_mlx_cache()
 
 
 def _has_active_requests(model_adapter: Any) -> bool:

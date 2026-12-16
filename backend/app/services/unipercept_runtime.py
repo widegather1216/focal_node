@@ -36,19 +36,30 @@ def resolve_unipercept_model_source() -> tuple[str, bool]:
     return default_repo, False
 
 
-def _load_optional_aux_components(
+def _load_required_tokenizer(
     model_id: str,
     extra_kwargs: Dict[str, Any],
-) -> tuple[Any, Optional[Any]]:
-    from transformers import AutoProcessor, AutoTokenizer
+    context_label: str = "tokenizer",
+) -> Any:
+    """Loads mandatory AutoTokenizer or raises RuntimeError before model weight allocation."""
+    from transformers import AutoTokenizer
 
     try:
         tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
     except Exception as tok_err:
-        raise RuntimeError(f"UniPercept tokenizer failed to load for '{model_id}': {tok_err}") from tok_err
+        raise RuntimeError(f"UniPercept {context_label} failed to load for '{model_id}': {tok_err}") from tok_err
     if tokenizer is None:
-        raise RuntimeError(f"UniPercept tokenizer returned None for '{model_id}'.")
+        raise RuntimeError(f"UniPercept {context_label} returned None for '{model_id}'.")
+    return tokenizer
 
+
+def _load_optional_aux_components(
+    model_id: str,
+    extra_kwargs: Dict[str, Any],
+) -> tuple[Any, Optional[Any]]:
+    from transformers import AutoProcessor
+
+    tokenizer = _load_required_tokenizer(model_id, extra_kwargs, context_label="tokenizer")
     processor = None
     try:
         processor = AutoProcessor.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
@@ -68,29 +79,22 @@ def _release_failed_load_memory() -> None:
         clear_mps_cache(synchronize=True)
 
 
-def _load_fallback_unipercept(
+def _load_auto_model(
     model_id: str,
     device: str,
+    target_dtype: Any,
     extra_kwargs: Dict[str, Any],
     on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
-) -> tuple[Any, Any, Optional[Any], Any]:
-    import torch
-    from transformers import AutoModel, AutoTokenizer
-
-    # Load required tokenizer before allocating model weights so missing tokenizers fail fast.
-    try:
-        tokenizer = AutoTokenizer.from_pretrained(model_id, trust_remote_code=True, **extra_kwargs)
-    except Exception as tok_err:
-        raise RuntimeError(f"UniPercept fallback tokenizer failed to load for '{model_id}': {tok_err}") from tok_err
-    if tokenizer is None:
-        raise RuntimeError(f"UniPercept fallback tokenizer returned None for '{model_id}'.")
+) -> Any:
+    """Loads AutoModel onto device in eval mode while reporting tqdm weight progress."""
+    from transformers import AutoModel
 
     loaded_model = None
     try:
         with hf_tqdm_progress_hook(on_weight_progress):
             loaded_model = AutoModel.from_pretrained(
                 model_id,
-                torch_dtype=torch.float32,
+                torch_dtype=target_dtype,
                 trust_remote_code=True,
                 low_cpu_mem_usage=True,
                 **extra_kwargs,
@@ -98,10 +102,28 @@ def _load_fallback_unipercept(
             loaded_model = loaded_model.to(device)
         if hasattr(loaded_model, "eval"):
             loaded_model.eval()
+        return loaded_model
+    except BaseException:
+        loaded_model = None
+        raise
+
+
+def _load_fallback_unipercept(
+    model_id: str,
+    device: str,
+    extra_kwargs: Dict[str, Any],
+    on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
+) -> tuple[Any, Any, Optional[Any], Any]:
+    import torch
+
+    tokenizer = _load_required_tokenizer(model_id, extra_kwargs, context_label="fallback tokenizer")
+    try:
+        loaded_model = _load_auto_model(
+            model_id, device, torch.float32, extra_kwargs, on_weight_progress=on_weight_progress
+        )
         print("[UniPerceptAdapter] UniPercept Fallback Model loaded successfully.", flush=True)
         return loaded_model, tokenizer, None, torch.float32
     except BaseException:
-        loaded_model = None
         tokenizer = None
         raise
 
@@ -120,34 +142,6 @@ def _has_cached_model_snapshot(model_id: str, is_local_path: bool) -> bool:
         return False
 
 
-def _load_primary_unipercept(
-    model_id: str,
-    device: str,
-    preferred_dtype: Any,
-    extra_kwargs: Dict[str, Any],
-    on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
-) -> Any:
-    from transformers import AutoModel
-
-    loaded_model = None
-    try:
-        with hf_tqdm_progress_hook(on_weight_progress):
-            loaded_model = AutoModel.from_pretrained(
-                model_id,
-                torch_dtype=preferred_dtype,
-                trust_remote_code=True,
-                low_cpu_mem_usage=True,
-                **extra_kwargs,
-            )
-            loaded_model = loaded_model.to(device)
-        if hasattr(loaded_model, "eval"):
-            loaded_model.eval()
-        return loaded_model
-    except BaseException:
-        loaded_model = None
-        raise
-
-
 def _load_components_with_kwargs(
     model_id: str,
     device: str,
@@ -155,11 +149,10 @@ def _load_components_with_kwargs(
     extra_kwargs: Dict[str, Any],
     on_weight_progress: Optional[Callable[[int, int, str], None]] = None,
 ) -> tuple[Any, Any, Optional[Any], Any]:
-    # Validate required tokenizer before allocating 28GB model weights.
     tokenizer, processor = _load_optional_aux_components(model_id, extra_kwargs)
     primary_err_msg: Optional[str] = None
     try:
-        loaded_model = _load_primary_unipercept(
+        loaded_model = _load_auto_model(
             model_id, device, preferred_dtype, extra_kwargs, on_weight_progress=on_weight_progress
         )
         print("[UniPerceptAdapter] UniPercept Model loaded successfully.", flush=True)
@@ -171,13 +164,9 @@ def _load_components_with_kwargs(
         clear_exception_frames(primary_err)
     finally:
         if primary_err_msg is not None:
-            tokenizer = None
-            processor = None
+            tokenizer, processor = None, None
 
-    print(
-        f"[UniPerceptAdapter] Primary load failed ({primary_err_msg}). Falling back to AutoModel default config...",
-        flush=True,
-    )
+    print(f"[UniPerceptAdapter] Primary load failed ({primary_err_msg}). Falling back to AutoModel default config...", flush=True)
     _release_failed_load_memory()
     return _load_fallback_unipercept(model_id, device, extra_kwargs, on_weight_progress=on_weight_progress)
 
@@ -206,10 +195,7 @@ def load_unipercept_components(
             raise
         local_err_msg = str(local_err)
 
-    print(
-        f"[UniPerceptAdapter] Local snapshot load failed ({local_err_msg}). Retrying with remote download...",
-        flush=True,
-    )
+    print(f"[UniPerceptAdapter] Local snapshot load failed ({local_err_msg}). Retrying with remote download...", flush=True)
     _release_failed_load_memory()
     return _load_components_with_kwargs(
         model_id, device, preferred_dtype, {}, on_weight_progress=on_weight_progress
