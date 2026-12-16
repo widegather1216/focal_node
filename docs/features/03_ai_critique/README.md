@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,9 +48,9 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-19 (🔴 Must Fix) 해결 완료` — `ChatService`에 `delete_critique`(`try/finally` 강제 모델 언로드 보장) 및 폴더 삭제 연동 퍼사드(`critique_deletion_write_lock`, `photo_deletion_write_lock`, `invalidate_critiques_for_deleted_photos_locked`, `finalize_deleted_photo_critiques`)를 도입하고 `chat.py::delete_photo_critique`를 단일 위임 컨트롤러로 단순화함. `folder_manager.py`의 `critique_db_helpers`/`critique_status` 직접 역참조 및 취소/언로드 중복을 제거하고 `execute_folder_deletion`을 `_delete_folder_records_locked`로 분할(Rule 4.1 <=30줄)함. `critique_db_helpers.py` `_CritiqueMutationRWLock.acquire_write`에 동일 스레드 Read→Write 업그레이드 `RuntimeError` 가드·대기 중단 시 `notify_all()` 리더 기아 방어, `photo_critique_mutation_lock` refcount `try/finally` 보강 및 `_coerce_score_float`의 `database.sanitize_finite_float` 통합을 적용하고 `architecture.md`·`spec.md` Drift를 동기화함. RWLock/refcount/DB예외 언로드/점수 정제 회귀 테스트 4종을 추가함.
+- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-20 (🟡 Should Fix) 해결 완료` — `mlx_adapters.py` `_clear_mlx_cache_locked()`·`clear_cache_before` 구간 `gc.collect()` 선행 교정 및 MLX OOM `except RuntimeError` 5개 분기 `_recover_from_mlx_runtime_error`(`clear_exception_frames`+`_clear_mlx_cache_locked`) 일원화(`GOTCHA-14`), `chat_service.py` `_clear_device_caches()` `gc.collect()` 선행 교정, `unipercept_adapter.py` `_cleanup_ensemble_resources(had_vit_embeds: bool, had_pixel_values: bool, ...)` 불리언 계약 명시화·단일 `_clear_mps_cache_locked(synchronize=False)` 통합 및 `_release_pixel_values` `bool` 센티넬 혼용 제거, `unipercept_runtime.py` `_load_required_tokenizer`/`_load_auto_model` 공용 추출로 전 함수 `<=29줄`(`Rule 4.1`) 준수 및 `GOTCHA-14` weakref 해제 동작 보존. 회귀 테스트 3종(`test_critique_cancellation.py` 2종·`test_unipercept.py` 1종) 추가.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`330 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`333 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 잔여 `REFACTOR-20~22` 3건(`🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-20`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-20 티켓 해결해줘"`
+  - 잔여 `REFACTOR-21~22` 2건(`🟡 Should Fix` 1건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-21`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-21 티켓 해결해줘"`

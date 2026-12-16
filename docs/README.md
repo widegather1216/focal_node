@@ -1,17 +1,17 @@
 # 🧭 Focal Node: Master Control Tower (Living Wiki Hub)
 
 > 외부 클라우드 전송 없이 Mac Native(Apple MLX & PyTorch MPS)로 구동되는 **프라이버시 보호 로컬 사진 관리 및 AI 시맨틱 검색/비평 데스크탑 플랫폼**입니다.
-> **최종 업데이트**: 2026-12-16 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-19` 해결 · 잔여 `REFACTOR-20~22` 3건)
+> **최종 업데이트**: 2026-12-16 (by `systematic-debugger` — `03_ai_critique` `REFACTOR-20` 해결 · 잔여 `REFACTOR-21~22` 2건)
 
 ---
 
 ## 🎯 1. Current Spotlight (현재 포커스 & 다음 추천 액션)
 
 - **Active 도메인**: [`03_ai_critique`](./features/03_ai_critique/README.md) · [`01_indexing_storage`](./features/01_indexing_storage/README.md) · [`02_search_curation`](./features/02_search_curation/README.md) *(완료 Sign-Off: [`00_core_foundation`](./features/00_core_foundation/README.md), [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) · Open `DEFECT/REFACTOR`: `0 / 0`)*
-- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-19 해결 완료 · 잔여 REFACTOR-20~22 3건 오픈, Should Fix 2건 · Nitpick 1건)`
-- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-19` (`🔴 Must Fix`) 해결 완료 (`ChatService` 삭제/폴더 퍼사드 및 `try/finally` 언로드 보장·`chat.py` 얇은 위임·`folder_manager.py` 역참조 제거 및 `_delete_folder_records_locked` 분할·RWLock 업그레이드 `RuntimeError`/리더 기아 방어·`photo_critique_mutation_lock` refcount 방어·`sanitize_finite_float` 통합·`architecture.md`/`spec.md` Drift 동기화 · `pytest` `330 passed`)
+- **현재 단계 (Stage)**: `🩹 Debugging (03_ai_critique REFACTOR-20 해결 완료 · 잔여 REFACTOR-21~22 2건 오픈, Should Fix 1건 · Nitpick 1건)`
+- **직전 완료 작업**: [`03_ai_critique`](./features/03_ai_critique/README.md) `REFACTOR-20` (`🟡 Should Fix`) 해결 완료 (`mlx_adapters.py` `_clear_mlx_cache_locked`/`clear_cache_before` `gc.collect()` 선행 & MLX OOM `except RuntimeError` 5분기 `clear_exception_frames` 일원화·`chat_service.py` `_clear_device_caches` `gc.collect()` 선행·`unipercept_adapter.py` `_cleanup_ensemble_resources` 불리언 계약/단일 `_clear_mps_cache_locked()` 통합 & `_release_pixel_values` `bool` 센티넬 제거·`unipercept_runtime.py` 공용 로더 추출(`<=29줄`) · `pytest` `333 passed`)
 - **👉 다음 추천 프롬프트 (복사해서 바로 실행)**:
-  > `"03_ai_critique 도메인의 REFACTOR-20 티켓 해결해줘"`
+  > `"03_ai_critique 도메인의 REFACTOR-21 티켓 해결해줘"`
 
 ---
 
@@ -24,7 +24,7 @@
 | [`00_core_foundation`](./features/00_core_foundation/README.md) | 🟢 Sign-Off | - | - | `0 / 0` | [Arch](./features/00_core_foundation/architecture.md) · [Gotchas](./features/00_core_foundation/gotchas.md) · [Glossary](./features/00_core_foundation/glossary.md) | 전역 아키텍처 헌법 및 제약사항 |
 | [`01_indexing_storage`](./features/01_indexing_storage/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `27/30 (90%)` | `0 / 0` | [Arch](./features/01_indexing_storage/architecture.md) · [Spec](./features/01_indexing_storage/spec.md) · [QA](./features/01_indexing_storage/verification.md) · [ADR](./features/01_indexing_storage/decisions.md) | 2026-12-09 / systematic-debugger / DEFECT-24 (P2) 해결 및 TC-IDX-... |
 | [`02_search_curation`](./features/02_search_curation/README.md) | 🛠️ Implementing | `[□□□□] 0/4` | `18/23 (78%)` | `0 / 0` | [Arch](./features/02_search_curation/architecture.md) · [Spec](./features/02_search_curation/spec.md) · [QA](./features/02_search_curation/verification.md) · [ADR](./features/02_search_curation/decisions.md) | 2026-12-10 / systematic-debugger / DEFECT-16 (P1) 해결 완료 (schem... |
-| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 3` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-16 / systematic-debugger / REFACTOR-19 (🔴 Must Fix) 해결... |
+| [`03_ai_critique`](./features/03_ai_critique/README.md) | 🩹 Debugging | `[■■■■] 4/4` | `51/51 (100%)` | `0 / 2` | [Arch](./features/03_ai_critique/architecture.md) · [Spec](./features/03_ai_critique/spec.md) · [QA](./features/03_ai_critique/verification.md) · [ADR](./features/03_ai_critique/decisions.md) | 2026-12-16 / systematic-debugger / REFACTOR-20 (🟡 Should Fix)... |
 | [`04_studio_ui_analytics`](./features/04_studio_ui_analytics/README.md) | 🟢 Sign-Off | `[■■■■] 4/4` | `7/7 (100%)` | `0 / 0` | [Arch](./features/04_studio_ui_analytics/architecture.md) · [Spec](./features/04_studio_ui_analytics/spec.md) · [QA](./features/04_studio_ui_analytics/verification.md) · [ADR](./features/04_studio_ui_analytics/decisions.md) | 2026-12-10 / systematic-debugger / REFACTOR-08 해결 완료 및 04_stud... |
 <!-- AUTO:PROGRESS_TABLE:END -->
 
@@ -63,6 +63,8 @@ flowchart LR
 ## 🕒 4. 최근 세션 타임라인 (Recent Session Changelog)
 
 > 최근 10개 세션의 에이전트 작업 기록입니다 ([2026-11~12 초 아카이브](./archive/changelog-2026-12-early.md) · [2026-10~11 아카이브](./archive/changelog-2026-10-to-11.md)).
+
+- **`[2026-12-16]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-20` (`🟡 Should Fix`) 해결 완료 (`mlx_adapters.py` `_clear_mlx_cache_locked()`·`clear_cache_before` `gc.collect()` 선행 및 MLX OOM `except RuntimeError` 5개 분기 `_recover_from_mlx_runtime_error`(`clear_exception_frames`+`_clear_mlx_cache_locked`) 일원화, `chat_service.py` `_clear_device_caches()` `gc.collect()` 선행, `unipercept_adapter.py` `_cleanup_ensemble_resources(had_vit_embeds: bool, ...)` 불리언 계약·단일 `_clear_mps_cache_locked(synchronize=False)` 통합 및 `_release_pixel_values` `bool` 센티넬 혼용 제거, `unipercept_runtime.py` `_load_required_tokenizer`/`_load_auto_model` 추출(`<=29줄`, `GOTCHA-14` weakref 보존) 및 회귀 테스트 3종 추가 · `pytest` `333 passed`).
 
 - **`[2026-12-16]` `[systematic-debugger]` [`03_ai_critique`]**: `REFACTOR-19` (`🔴 Must Fix`) 해결 완료 (`ChatService` `delete_critique` `try/finally` 언로드·폴더 삭제 퍼사드 도입 및 `chat.py::delete_photo_critique` 얇은 위임, `folder_manager.py` `critique_db_helpers`/`critique_status` 역참조·중복 제거 및 `_delete_folder_records_locked` 분할, `critique_db_helpers.py` `_CritiqueMutationRWLock` Read→Write `RuntimeError` 가드·대기 중단 시 `notify_all()`·`photo_critique_mutation_lock` refcount 예외 방어·`_coerce_score_float` `sanitize_finite_float` 통합, `architecture.md`/`spec.md` Drift 동기화 및 회귀 테스트 4종 추가 · `pytest` `330 passed`).
 

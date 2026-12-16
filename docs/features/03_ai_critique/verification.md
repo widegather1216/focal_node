@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (클린코드 감사 완료 · REFACTOR-20~22 3건 오픈)`
+- **검증 상태**: `🩹 Debugging (REFACTOR-20 해결 완료 · 잔여 REFACTOR-21~22 2건 오픈)`
 - **인수 조건 통과율**: `51 / 51 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 3건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건`
 
 ---
 
@@ -177,12 +177,7 @@
 - **현재 상태**: 🟢 RESOLVED — `ChatService` 삭제/폴더 퍼사드(`delete_critique` `try/finally` 언로드·`critique_deletion_write_lock`·`photo_deletion_write_lock`·`invalidate_critiques_for_deleted_photos_locked`·`finalize_deleted_photo_critiques`) 도입, `chat.py` 얇은 위임, `folder_manager.py` 크로스도메인 역참조 제거·`_delete_folder_records_locked` 분할(<=30줄), RWLock Read→Write `RuntimeError` 가드·대기 중단 시 `notify_all()`·`photo_critique_mutation_lock` refcount 예외 방어·`_coerce_score_float` `sanitize_finite_float` 통합 및 `architecture.md`/`spec.md` 동기화 ([`chat.py`](../../../backend/app/api/chat.py#L90-L96), [`chat_service.py`](../../../backend/app/services/chat_service.py#L645-L726), [`folder_manager.py`](../../../backend/app/services/folder_manager.py#L55-L407), [`critique_db_helpers.py`](../../../backend/app/services/critique_db_helpers.py#L53-L155), [`architecture.md`](./architecture.md#L38-L90), [`spec.md`](./spec.md#L63-L66) | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2314-L2529), [`test_critique_score_normalization.py`](../../../backend/tests/test_critique_score_normalization.py#L545-L580), `pytest` `330 passed`)
 
 ### [REFACTOR-20] 백엔드 AI 어댑터 메모리 정리 순서(`GOTCHA-14`), 불리언 텐서 헬퍼 계약 및 UniPercept 로더 DRY 정제
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`mlx_adapters.py :: _clear_mlx_cache_locked`](../../../backend/app/services/mlx_adapters.py#L288-L293) ([L523-L785](../../../backend/app/services/mlx_adapters.py#L523-L785)), [`chat_service.py :: _clear_device_caches`](../../../backend/app/services/chat_service.py#L60-L64), [`unipercept_adapter.py :: _cleanup_ensemble_resources`](../../../backend/app/services/unipercept_adapter.py#L943-L998), [`unipercept_runtime.py :: _load_fallback_unipercept`](../../../backend/app/services/unipercept_runtime.py#L71-L106)
-- **위반 규칙**: `GOTCHA-14` 해제 순서 일관성 · Rule 4.1(36줄/DRY) · Rule 4.2 명확한 계약
-- **발견된 문제**: `_clear_mlx_cache_locked`/`_clear_device_caches`에서 `clear_*_cache()` 후 `gc.collect()` 호출 및 MLX OOM `except RuntimeError` 5곳 `clear_exception_frames` 누락, `_cleanup_ensemble_resources`/`_release_pixel_values` 텐서명 파라미터 `bool` 혼용 및 `clear_mps_cache` 2회 연속 호출, `_load_fallback_unipercept`(36줄) 토크나이저/모델 로드 중복.
-- **권장 개선안**: `gc.collect()` 선행 + MLX OOM `clear_exception_frames` 일관화, `_cleanup_ensemble_resources(had_vit_embeds: bool, had_pixel_values: bool, ...)` 계약 명확화 및 단일 `_clear_mps_cache_locked()`, `unipercept_runtime.py` 공용 로더 헬퍼 추출.
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED — `_clear_mlx_cache_locked`/`_clear_device_caches` `gc.collect()` 선행 및 MLX OOM `except RuntimeError` 5개 분기 `_recover_from_mlx_runtime_error`(`clear_exception_frames`+`_clear_mlx_cache_locked`) 일원화, `UniPerceptAdapter._cleanup_ensemble_resources(had_vit_embeds: bool, ...)` 불리언 계약·단일 `_clear_mps_cache_locked(synchronize=False)` 통합 및 `_release_pixel_values` `bool` 센티넬 혼용 제거, `unipercept_runtime.py` `_load_required_tokenizer`/`_load_auto_model` 공용 추출로 전 함수 `<=29줄` 준수 ([`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L289-L795), [`chat_service.py`](../../../backend/app/services/chat_service.py#L67-L71), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L214-L997), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L39-L202) | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2527-L2628), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1502-L1553), `pytest` `333 passed`)
 
 ### [REFACTOR-21] 백엔드 테스트 전역 상태·EMA 디스크 격리 통합 및 프론트엔드 `FolderList`/`CritiqueView` 계층·타이머·토큰 위생
 - **심각도**: 🟡 Should Fix (권장 조치)
