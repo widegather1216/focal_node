@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 5건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 4건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,11 +48,11 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-15 / clean-code-auditor / ADR-08 및 DEFECT-18~22 전 계층(3-Layer, 41파일) 독립 클린코드 품질 감사 완료 및 REFACTOR-18~22 5건 발권 (🔴 Must Fix 2건, 🟡 Should Fix 2건, 🟢 Nitpick 1건 · Debugging 전환)` — `tsc --noEmit`(`0 errors`), `any` `0건`, Python `if` 중첩 ≥ 3 및 `except: pass` `0건`, FE 관련 테스트 `44/44 PASS`를 확인했으나, 3-Layer 감사 결과 `REFACTOR-18`(🔴 `activeCritiquePhotoPaths` 취소 누수·`<AnimatePresence>` Exit 불능·정적 `.includes()` 허수 테스트), `REFACTOR-19`(🔴 삭제 컨트롤러 침범·언로드 `try/finally` 누락·`folder_manager` 역의존·`_CritiqueMutationRWLock` 업그레이드 데드락 방어·위키 Drift), `REFACTOR-20`(🟡 어댑터 `gc.collect()` 순서·불리언 센티넬 계약·UniPercept 로더 DRY), `REFACTOR-21`(🟡 백엔드 EMA 디스크/`critique_status_manager` 테스트 격리 통합·`FolderList`/`CritiqueView` 계층·타이머·토큰), `REFACTOR-22`(🟢 데드 코드·네이밍·`Optional`·매직 넘버 일괄 정리)를 [`verification.md`](./verification.md)에 발권함.
+- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-18 (🔴 Must Fix) 해결 완료` — `critiqueRequestHelpers.ts`에서 `activeCritiquePathControllers` 소유권 가드 기반 `abortCritiqueControllerForPhoto` 경로 해제로 취소 후 `!ownsRequest` 조기 반환 누수·재시도/격리 맵 오삭제를 차단하고, `CritiqueProgressWidget.tsx` `TimelineStepItem`의 `<AnimatePresence mode="wait" initial={false}>`를 유지 컨테이너로 이동해 `TimelineStepExpanded` exit 수명주기와 `LiveScoreChipsRow` 인라인 전환(중복 `critique-live-scores` 0건)을 보존하며, `CritiqueView.tsx`에서 `CritiqueSummaryCard`를 `key="critique-summary-card"` 조건부 마운트로 교정함. 또한 `TC-IDX-29.1`(실마운트 `FolderList` 삭제 클릭 검증)·`TC-CRT-45`(rAF 기반 `TimelineStepExpanded`/`CritiqueSummaryCard` exit 검증)에서 정적 `.includes()` 검사를 제거하고 `TC-CRT-23.5` 취소 경로 해제 회귀 테스트를 추가함.
 - **검증 완료된 테스트 실행 명령어**:
   - `npx tsc --noEmit` (`0 errors`)
-  - `node --test tests/frontend/{critiqueTimelineHelpers,critiqueTelemetryUi,critiqueStatusAndToast,critiqueDetailLifecycle,folderDeletion}.test.mjs` (`44 passed`)
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`326 passed`)
+  - `npm run build` (`PASS`)
+  - `node --test tests/frontend/*.test.mjs` (`150 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - `REFACTOR-18~22` 5건(`🔴 Must Fix` 2건, `🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-18`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-18 티켓 해결해줘"` (또는 연속 해결 시 `"03_ai_critique 도메인의 남은 REFACTOR 티켓 전부 해결해줘"`)
+  - 잔여 `REFACTOR-19~22` 4건(`🔴 Must Fix` 1건, `🟡 Should Fix` 2건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-19`부터 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-19 티켓 해결해줘"`
