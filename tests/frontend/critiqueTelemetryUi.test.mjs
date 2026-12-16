@@ -50,6 +50,28 @@ registerHooks({
   },
 });
 
+let customRafHandler = null;
+let customCancelRafHandler = null;
+const pendingIdleRafs = [];
+const defaultTestRaf = (cb) => {
+  pendingIdleRafs.push(cb);
+  return pendingIdleRafs.length;
+};
+const defaultTestCancelRaf = () => {};
+const adoptPendingIdleRafs = () => {
+  if (!customRafHandler || pendingIdleRafs.length === 0) return;
+  const pending = pendingIdleRafs.splice(0, pendingIdleRafs.length);
+  for (const cb of pending) {
+    customRafHandler(cb);
+  }
+};
+globalThis.requestAnimationFrame = (cb) =>
+  customRafHandler ? customRafHandler(cb) : defaultTestRaf(cb);
+globalThis.cancelAnimationFrame = (id) =>
+  customCancelRafHandler ? customCancelRafHandler(id) : defaultTestCancelRaf(id);
+
+const { MotionGlobalConfig, frameData } = await import('framer-motion');
+
 const { DEFAULT_CRITIQUE_POLL_INTERVAL_MS, useCritiqueStatusPolling } = await import(
   '../../src/hooks/useCritiqueStatusPolling.ts'
 );
@@ -850,6 +872,8 @@ function createMinimalReactDomEnv() {
   const prevActEnv = globalThis.IS_REACT_ACT_ENVIRONMENT;
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
+  const prevHtmlEl = globalThis.HTMLElement;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
   const noop = () => {};
   const winListeners = new Map();
   const docListeners = new Map();
@@ -864,10 +888,13 @@ function createMinimalReactDomEnv() {
     for (const fn of store.get(type) ?? []) fn({ type });
   };
   class FakeIFrame {}
+  class FakeHTMLElement {}
+  const fakeGetComputedStyle = () => ({ getPropertyValue: () => '' });
   const fakeWindow = {
     addEventListener: (type, fn) => addListener(winListeners, type, fn),
     removeEventListener: (type, fn) => removeListener(winListeners, type, fn),
     HTMLIFrameElement: FakeIFrame,
+    getComputedStyle: fakeGetComputedStyle,
   };
   let fakeDocument;
   const makeNode = (tag) => {
@@ -881,6 +908,18 @@ function createMinimalReactDomEnv() {
       childNodes: [],
       parentNode: null,
       ownerDocument: null,
+      offsetWidth: 200,
+      offsetHeight: 80,
+      getBoundingClientRect: () => ({
+        top: 0,
+        left: 0,
+        right: 200,
+        bottom: 80,
+        width: 200,
+        height: 80,
+        x: 0,
+        y: 0,
+      }),
       focus: noop,
       blur: noop,
       appendChild(child) {
@@ -959,6 +998,8 @@ function createMinimalReactDomEnv() {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   globalThis.document = fakeDocument;
   globalThis.window = fakeWindow;
+  globalThis.HTMLElement = FakeHTMLElement;
+  globalThis.getComputedStyle = fakeGetComputedStyle;
   const rootContainer = makeNode('DIV');
   rootContainer.ownerDocument = fakeDocument;
   rootContainer.HTMLIFrameElement = FakeIFrame;
@@ -977,6 +1018,13 @@ function createMinimalReactDomEnv() {
       if (match) return match;
     }
     return null;
+  };
+  const findAll = (predicate, node = rootContainer, acc = []) => {
+    if (predicate(node)) acc.push(node);
+    for (const child of node.children ?? []) {
+      findAll(predicate, child, acc);
+    }
+    return acc;
   };
   const triggerClick = (node) => {
     const propsKey = Object.keys(node).find((key) => key.startsWith('__reactProps$'));
@@ -997,6 +1045,7 @@ function createMinimalReactDomEnv() {
     collectText: (node = rootContainer) => collectTextFromNode(node),
     findByAttribute: (attr, val) => findFirst((node) => node.getAttribute?.(attr) === val),
     findByTestId: (testId) => findFirst((node) => node.getAttribute?.('data-testid') === testId),
+    findAllByTestId: (testId) => findAll((node) => node.getAttribute?.('data-testid') === testId),
     dispatchWindowEvent: (type) => dispatchFrom(winListeners, type),
     dispatchDocumentEvent: (type) => dispatchFrom(docListeners, type),
     triggerClick,
@@ -1004,6 +1053,8 @@ function createMinimalReactDomEnv() {
       globalThis.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
+      globalThis.HTMLElement = prevHtmlEl;
+      globalThis.getComputedStyle = prevGetComputedStyle;
     },
   };
 }
@@ -2082,12 +2133,7 @@ test('TC-CRT-44: CritiqueProgressWidget renders 1px rail, uniform 16px icons, re
   assert.equal(appCssSource.includes('.critique-wait-shimmer'), true);
 });
 
-test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility attrs, mounted step 1->2->3 transitions, and single cancel click', async (t) => {
-  const widgetSourcePath = path.resolve(process.cwd(), 'src/components/critique/CritiqueProgressWidget.tsx');
-  const widgetSource = fs.readFileSync(widgetSourcePath, 'utf8');
-  assert.equal(widgetSource.includes('<TimelineStepExpanded key='), true);
-  assert.equal(widgetSource.includes('expandedArea: { overflow: \'hidden\' }'), true);
-
+test('TC-CRT-45: REFACTOR-16/17/18 AnimatePresence exit lifecycle on mounted step 1->2->3 transitions, accessibility attrs, and single cancel click', async (t) => {
   const standaloneHtml = renderToStaticMarkup(
     React.createElement(CritiqueProgressWidget, {
       status: {
@@ -2110,20 +2156,30 @@ test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility 
   const domEnv = createMinimalReactDomEnv();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const origGetCritiqueStatus = api.getCritiqueStatus;
+  const origGetCritiques = api.getCritiques;
+  const origGetCritiqueSummary = api.getCritiqueSummary;
   const origRaf = globalThis.requestAnimationFrame;
   const origCancelRaf = globalThis.cancelAnimationFrame;
+  const origManualTiming = MotionGlobalConfig.useManualTiming;
   const initialState = useAppStore.getState();
   const root = createRoot(domEnv.rootContainer);
 
   t.after(async () => {
+    MotionGlobalConfig.useManualTiming = origManualTiming;
+    customRafHandler = null;
+    customCancelRafHandler = null;
     await React.act(async () => {
       root.unmount();
     });
     queryClient.clear();
     api.getCritiqueStatus = origGetCritiqueStatus;
+    api.getCritiques = origGetCritiques;
+    api.getCritiqueSummary = origGetCritiqueSummary;
+    configureApiPortProvider(() => useAppStore.getState().apiPort);
     globalThis.requestAnimationFrame = origRaf;
     globalThis.cancelAnimationFrame = origCancelRaf;
     useAppStore.setState({
+      apiPort: initialState.apiPort,
       selectedPhotoId: initialState.selectedPhotoId,
       activeCritiqueJob: initialState.activeCritiqueJob,
       generatingCritiquePhotoIds: initialState.generatingCritiquePhotoIds,
@@ -2131,8 +2187,33 @@ test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility 
     domEnv.restore();
   });
 
-  globalThis.requestAnimationFrame = (cb) => setTimeout(() => cb(Date.now()), 0);
-  globalThis.cancelAnimationFrame = (id) => clearTimeout(id);
+  const queuedRafs = [];
+  MotionGlobalConfig.useManualTiming = true;
+  frameData.timestamp = 1000;
+  frameData.delta = 16;
+  customRafHandler = (cb) => {
+    const id = queuedRafs.length + 1;
+    queuedRafs.push({ id, cb, cancelled: false });
+    return id;
+  };
+  customCancelRafHandler = (id) => {
+    const entry = queuedRafs.find((item) => item.id === id);
+    if (entry) entry.cancelled = true;
+  };
+  adoptPendingIdleRafs();
+  const drainControlledRafFrames = async (count, stepMs = 50) => {
+    for (let frame = 0; frame < count && queuedRafs.length > 0; frame += 1) {
+      frameData.timestamp += stepMs;
+      frameData.delta = stepMs;
+      const pending = queuedRafs.splice(0, queuedRafs.length);
+      await React.act(async () => {
+        for (const entry of pending) {
+          if (!entry.cancelled) entry.cb(frameData.timestamp);
+        }
+        await Promise.resolve();
+      });
+    }
+  };
 
   // 1. Standalone mounted cancel button click fires once
   let standaloneCancelCount = 0;
@@ -2165,9 +2246,12 @@ test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility 
   assert.equal(standaloneCancelCount, 1);
 
   // 2. Mounted Step 1 -> Step 2 -> Step 3 (generating -> polishing -> saving) transitions
+  // Verify rAF-driven AnimatePresence exit lifecycle on Step 1 -> Step 2 without duplicate live-score nodes
   const progressBar = domEnv.findByAttribute('role', 'progressbar');
   assert.equal(progressBar?.getAttribute('aria-valuenow'), '12');
   assert.equal(domEnv.findByTestId('critique-step-1')?.getAttribute('data-step-state'), 'active');
+  assert.ok(domEnv.findByTestId('critique-step-1-loading-bar'));
+  assert.ok(domEnv.findByTestId('critique-step-1-detail'));
 
   await React.act(async () => {
     root.render(
@@ -2194,6 +2278,19 @@ test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility 
   assert.equal(domEnv.findByTestId('critique-step-1')?.getAttribute('data-step-state'), 'done');
   assert.equal(domEnv.findByTestId('critique-step-2')?.getAttribute('data-step-state'), 'active');
   assert.equal(domEnv.collectText(domEnv.findByTestId('critique-step-1-badge')), '11.2s');
+  // AnimatePresence stays mounted across active -> done transition so Step 1 expanded body remains in DOM while exiting
+  const exitingStep1Detail = domEnv.findByTestId('critique-step-1-detail');
+  assert.ok(exitingStep1Detail, 'Expected Step 1 expanded detail to stay mounted while exit rAFs are pending');
+  assert.ok(domEnv.findByTestId('critique-step-1-loading-bar'), 'Expected Step 1 mini-bar to remain in DOM during exit');
+  assert.equal(exitingStep1Detail.parentNode?.parentNode?.style?.overflow, 'hidden');
+  assert.equal(domEnv.findAllByTestId('critique-live-scores').length <= 1, true);
+  assert.equal(queuedRafs.length > 0, true, 'Expected framer-motion to queue exit animation rAF');
+
+  // Advance rAF frames past the 0.2s exit transition and verify Step 1 expanded DOM unmounts cleanly
+  await drainControlledRafFrames(8, 50);
+  assert.equal(domEnv.findByTestId('critique-step-1-detail'), null, 'Expected Step 1 expanded detail to unmount after exit completes');
+  assert.equal(domEnv.findByTestId('critique-step-1-loading-bar'), null, 'Expected Step 1 mini-bar to unmount after exit completes');
+  assert.equal(domEnv.findAllByTestId('critique-live-scores').length, 1);
 
   await React.act(async () => {
     root.render(
@@ -2320,6 +2417,65 @@ test('TC-CRT-45: REFACTOR-16/17 AnimatePresence direct-child key, accessibility 
     await Promise.resolve();
   });
   assert.equal(domEnv.rootContainer.children[0]?.style?.width, '260px');
+
+  // 4. CritiqueView mounts CritiqueSummaryCard conditionally with key inside AnimatePresence so close runs exit lifecycle
+  configureApiPortProvider(() => 43219);
+  api.getCritiques = async () => [
+    {
+      photo_id: 'photo-45-cv',
+      file_name: 'cv45.jpg',
+      file_path: '/photos/cv45.jpg',
+      critique: '빛과 구도가 안정적입니다.',
+      critique_updated_at: '2026-12-15T10:00:00Z',
+      overall_score: 85,
+      iaa_score: 86,
+      iqa_score: 84,
+      ista_score: 84,
+    },
+  ];
+  api.getCritiqueSummary = async () => ({
+    summary: '포트폴리오 전반의 노출 균형이 우수합니다.',
+    total_critiques_analyzed: 1,
+  });
+  await React.act(async () => {
+    useAppStore.setState({ apiPort: 43219, selectedPhotoId: null });
+    root.render(
+      React.createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        React.createElement(CritiqueView),
+      ),
+    );
+  });
+  await React.act(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+  });
+  const summaryTrigger = (() => {
+    const stack = [domEnv.rootContainer];
+    while (stack.length > 0) {
+      const node = stack.shift();
+      if (node.tagName === 'BUTTON' && domEnv.collectText(node).includes('종합 포트폴리오 요약')) {
+        return node;
+      }
+      for (const child of node.children ?? []) stack.push(child);
+    }
+    return null;
+  })();
+  assert.ok(summaryTrigger, 'Expected CritiqueView summary trigger button');
+  await React.act(async () => {
+    await domEnv.triggerClick(summaryTrigger);
+  });
+  assert.equal(domEnv.collectText().includes('AI 포트폴리오 비평 종합 리포트'), true);
+
+  const closeSummaryBtn = domEnv.findByAttribute('title', '요약 닫기');
+  assert.ok(closeSummaryBtn);
+  await React.act(async () => {
+    domEnv.triggerClick(closeSummaryBtn);
+  });
+  // Before exit rAFs complete, CritiqueSummaryCard remains mounted inside AnimatePresence
+  assert.equal(domEnv.collectText().includes('AI 포트폴리오 비평 종합 리포트'), true);
+  await drainControlledRafFrames(10, 50);
+  assert.equal(domEnv.collectText().includes('AI 포트폴리오 비평 종합 리포트'), false);
 });
 
 test('TC-CRT-46: negative and non-finite ADR-08 telemetry fields and blocking sub-phases omit ETA and degrade cleanly without NaN or undefined', () => {

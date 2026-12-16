@@ -13,7 +13,9 @@ import { api, configureApiPortProvider } from '../../src/services/api.ts';
 import { useAppStore } from '../../src/store/useAppStore.ts';
 import {
   abortCritiqueControllerForPhoto,
+  activeCritiqueAbortControllers,
   activeCritiqueCleanupTimers,
+  activeCritiquePhotoPaths,
   clearAllPhotoJobCleanupTimers,
   clearCritiqueError,
   clearPhotoDetailCritiqueCache,
@@ -1193,4 +1195,109 @@ test('TC-CRT-48.1: CritiqueView deleteMutation & executeCritiqueDeletion abort a
   assert.equal(detailGenerating.has('photo-detail-del'), false);
   assert.equal(detailGenerating.has('photo-keep'), true);
   assert.equal(detailActiveJob, null);
+});
+
+test('TC-CRT-23.5 (REFACTOR-18): cancelling active critique clears activeCritiquePhotoPaths even when finalizeCritiqueRequest returns early, without clobbering subsequent or global runs', async (t) => {
+  const controllersByPhoto = new Map();
+  const timersByPhoto = new Map();
+  const generatingIds = new Set();
+  let activeJob = null;
+
+  t.after(() => {
+    clearAllPhotoJobCleanupTimers(timersByPhoto);
+    activeCritiquePhotoPaths.delete('photo-cancel-path');
+    activeCritiquePhotoPaths.delete('photo-retry-path');
+    activeCritiquePhotoPaths.delete('photo-isolated-path');
+    activeCritiqueAbortControllers.delete('photo-isolated-path');
+  });
+
+  const makeDeps = (photoId, filePath, requestCritique) => ({
+    photoId,
+    fileName: `${photoId}.jpg`,
+    filePath,
+    controllersByPhoto,
+    timersByPhoto,
+    isGenerating: (id) => generatingIds.has(id),
+    isMounted: () => true,
+    getSelectedPhotoId: () => photoId,
+    requestCritique,
+    recoverCritique: async () => ({ status: 'cancelled' }),
+    recoverInterruptedCritique: async () => {},
+    addGeneratingPhotoId: (id) => generatingIds.add(id),
+    removeGeneratingPhotoId: (id) => generatingIds.delete(id),
+    setActiveCritiqueJob: (job) => {
+      activeJob = job;
+    },
+    getActiveCritiqueJob: () => activeJob,
+    onSetActiveCritiqueText: () => {},
+    onSetError: () => {},
+    onClearError: () => {},
+    invalidateCritiqueQueries: () => {},
+  });
+
+  // 1. Cancel via abortCritiqueControllerForPhoto before request settles -> finalizeCritiqueRequest sees !ownsRequest
+  const deferred1 = createDeferred();
+  const req1 = executeCritiqueRequest(
+    makeDeps('photo-cancel-path', '/photos/a/cancel.jpg', () => deferred1.promise),
+  );
+  assert.equal(activeCritiquePhotoPaths.get('photo-cancel-path'), '/photos/a/cancel.jpg');
+
+  const aborted = abortCritiqueControllerForPhoto(controllersByPhoto, 'photo-cancel-path');
+  assert.equal(aborted, true);
+  assert.equal(activeCritiquePhotoPaths.has('photo-cancel-path'), false);
+
+  const abortErr = new Error('Aborted');
+  abortErr.name = 'AbortError';
+  deferred1.reject(abortErr);
+  await req1;
+  assert.equal(activeCritiquePhotoPaths.has('photo-cancel-path'), false);
+
+  // 2. Cancel followed immediately by retry before run 1 settles -> late finalizeCritiqueRequest does not clobber run 2
+  const deferred2a = createDeferred();
+  const deferred2b = createDeferred();
+  const req2a = executeCritiqueRequest(
+    makeDeps('photo-retry-path', '/photos/a/v1.jpg', () => deferred2a.promise),
+  );
+  assert.equal(activeCritiquePhotoPaths.get('photo-retry-path'), '/photos/a/v1.jpg');
+
+  await executeCritiqueCancellation({
+    photoId: 'photo-retry-path',
+    controllersByPhoto,
+    timersByPhoto,
+    isMounted: () => true,
+    cancelCritique: async () => ({ status: 'cancelled', photo_id: 'photo-retry-path', message: 'cancelled' }),
+    removeGeneratingPhotoId: (id) => generatingIds.delete(id),
+    getActiveCritiqueJob: () => activeJob,
+    clearActiveCritiqueJob: () => {
+      activeJob = null;
+    },
+  });
+  assert.equal(activeCritiquePhotoPaths.has('photo-retry-path'), false);
+
+  const req2b = executeCritiqueRequest(
+    makeDeps('photo-retry-path', '/photos/a/v2.jpg', () => deferred2b.promise),
+  );
+  assert.equal(activeCritiquePhotoPaths.get('photo-retry-path'), '/photos/a/v2.jpg');
+
+  deferred2a.reject(abortErr);
+  await req2a;
+  assert.equal(activeCritiquePhotoPaths.get('photo-retry-path'), '/photos/a/v2.jpg');
+
+  deferred2b.resolve({ status: 'completed', critique: 'done' });
+  await req2b;
+  assert.equal(activeCritiquePhotoPaths.has('photo-retry-path'), false);
+
+  // 3. Aborting an isolated map controller does not clobber an active global controller's path
+  const globalDeferred = createDeferred();
+  const globalReq = executeCritiqueRequest({
+    ...makeDeps('photo-isolated-path', '/photos/global/shot.jpg', () => globalDeferred.promise),
+    controllersByPhoto: activeCritiqueAbortControllers,
+  });
+  const localIsolatedMap = new Map([['photo-isolated-path', new AbortController()]]);
+  assert.equal(abortCritiqueControllerForPhoto(localIsolatedMap, 'photo-isolated-path'), true);
+  assert.equal(activeCritiquePhotoPaths.get('photo-isolated-path'), '/photos/global/shot.jpg');
+
+  globalDeferred.resolve({ status: 'completed', critique: 'done' });
+  await globalReq;
+  assert.equal(activeCritiquePhotoPaths.has('photo-isolated-path'), false);
 });
