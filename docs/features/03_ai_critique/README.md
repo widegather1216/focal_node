@@ -12,7 +12,7 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 <!-- AUTO:DOMAIN_HEADER:START -->
 - **현재 상태 (Lifecycle)**: `🩹 Debugging`
 - **구현 진척도**: `[■■■■] 4/4` Steps
-- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건` ([`verification.md`](./verification.md))
+- **QA 통과율**: `51/51 (100%)` | **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건` ([`verification.md`](./verification.md))
 <!-- AUTO:DOMAIN_HEADER:END -->
 - **관련 문서**: [`architecture.md`](./architecture.md) | [`spec.md`](./spec.md) | [`verification.md`](./verification.md) | [`decisions.md`](./decisions.md)
 
@@ -48,9 +48,11 @@ exposes: [AIAnalysisScores, CritiqueAPI, ScoringModule, CritiqueViews, CritiqueT
 
 ## 🔄 3. Latest Session Handoff (최근 세션 인계 노트)
 
-- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-20 (🟡 Should Fix) 해결 완료` — `mlx_adapters.py` `_clear_mlx_cache_locked()`·`clear_cache_before` 구간 `gc.collect()` 선행 교정 및 MLX OOM `except RuntimeError` 5개 분기 `_recover_from_mlx_runtime_error`(`clear_exception_frames`+`_clear_mlx_cache_locked`) 일원화(`GOTCHA-14`), `chat_service.py` `_clear_device_caches()` `gc.collect()` 선행 교정, `unipercept_adapter.py` `_cleanup_ensemble_resources(had_vit_embeds: bool, had_pixel_values: bool, ...)` 불리언 계약 명시화·단일 `_clear_mps_cache_locked(synchronize=False)` 통합 및 `_release_pixel_values` `bool` 센티넬 혼용 제거, `unipercept_runtime.py` `_load_required_tokenizer`/`_load_auto_model` 공용 추출로 전 함수 `<=29줄`(`Rule 4.1`) 준수 및 `GOTCHA-14` weakref 해제 동작 보존. 회귀 테스트 3종(`test_critique_cancellation.py` 2종·`test_unipercept.py` 1종) 추가.
+- **직전 완료 작업**: `2026-12-16 / systematic-debugger / REFACTOR-21 (🟡 Should Fix) 해결 완료` — `backend/app/services/critique_status.py` `CritiqueStatusManager.reset_all()` 추가 및 `backend/tests/conftest.py` 통합 `autouse` 픽스처(`isolate_critique_global_state`: `telemetry_ema_store._storage_path` `tmp_path` 격리 + 전 레지스트리 정리) 도입, 7개 테스트 파일 중복 픽스처 제거 및 `test_critique_repository_and_api.py` `Image.to_list_response_dict` 비유한 정제 단위 테스트 추가; `src/utils/folderDeletion.ts` `trackedPhotoPaths` 주입 분리 및 `resolveCritiqueSliceAfterFolderDeletion` 추출(`<=30줄`), `FolderList.tsx` `useAppStore` 제거·prop 주입(`Sidebar.tsx`)·`handleRemoveFolderClick` 분리·`--status-danger-*` 토큰·`type="button"`, `CritiqueView.tsx` `useRef` 복사 타이머 정리·`async try/catch` 클립보드 가드·`type="button"` 적용 및 회귀 테스트 추가.
 - **검증 완료된 테스트 실행 명령어**:
-  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`333 passed`)
+  - `HOME=/tmp/focal_node_test_home ./venv/bin/pytest backend/tests/ -q` (`335 passed`)
+  - `npx tsc --noEmit && npm run build` (`PASS`)
+  - `node --test tests/frontend/*.test.mjs` (`152 passed`)
 - **다음 세션 포커스 및 주의사항 (Caveats)**:
-  - 잔여 `REFACTOR-21~22` 2건(`🟡 Should Fix` 1건, `🟢 Nitpick` 1건)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 `1티켓 = 1세션` 격리 원칙에 따라 `REFACTOR-21`부터 해결하십시오.
-  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-21 티켓 해결해줘"`
+  - 잔여 `REFACTOR-22` 1건(`🟢 Nitpick`)이 오픈되어 `🩹 Debugging` 상태입니다. `systematic-debugger`로 해결하십시오.
+  - 실행 추천 프롬프트: `"03_ai_critique 도메인의 REFACTOR-22 티켓 해결해줘"`

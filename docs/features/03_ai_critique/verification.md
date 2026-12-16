@@ -2,9 +2,9 @@
 
 # 🧪 [03_ai_critique] Verification & Ticket Logs
 
-- **검증 상태**: `🩹 Debugging (REFACTOR-20 해결 완료 · 잔여 REFACTOR-21~22 2건 오픈)`
+- **검증 상태**: `🩹 Debugging (REFACTOR-21 해결 완료 · 잔여 REFACTOR-22 1건 오픈)`
 - **인수 조건 통과율**: `51 / 51 (100%)`
-- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 2건`
+- **미해결 티켓**: `🚨 DEFECT: 0건` | `🧐 REFACTOR: 1건`
 
 ---
 
@@ -180,12 +180,7 @@
 - **현재 상태**: 🟢 RESOLVED — `_clear_mlx_cache_locked`/`_clear_device_caches` `gc.collect()` 선행 및 MLX OOM `except RuntimeError` 5개 분기 `_recover_from_mlx_runtime_error`(`clear_exception_frames`+`_clear_mlx_cache_locked`) 일원화, `UniPerceptAdapter._cleanup_ensemble_resources(had_vit_embeds: bool, ...)` 불리언 계약·단일 `_clear_mps_cache_locked(synchronize=False)` 통합 및 `_release_pixel_values` `bool` 센티넬 혼용 제거, `unipercept_runtime.py` `_load_required_tokenizer`/`_load_auto_model` 공용 추출로 전 함수 `<=29줄` 준수 ([`mlx_adapters.py`](../../../backend/app/services/mlx_adapters.py#L289-L795), [`chat_service.py`](../../../backend/app/services/chat_service.py#L67-L71), [`unipercept_adapter.py`](../../../backend/app/services/unipercept_adapter.py#L214-L997), [`unipercept_runtime.py`](../../../backend/app/services/unipercept_runtime.py#L39-L202) | [`test_critique_cancellation.py`](../../../backend/tests/test_critique_cancellation.py#L2527-L2628), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py#L1502-L1553), `pytest` `333 passed`)
 
 ### [REFACTOR-21] 백엔드 테스트 전역 상태·EMA 디스크 격리 통합 및 프론트엔드 `FolderList`/`CritiqueView` 계층·타이머·토큰 위생
-- **심각도**: 🟡 Should Fix (권장 조치)
-- **위치**: [`conftest.py`](../../../backend/tests/conftest.py) (연동: [`test_gemma_stream_telemetry.py`](../../../backend/tests/test_gemma_stream_telemetry.py#L94-L150), [`test_unipercept.py`](../../../backend/tests/test_unipercept.py), [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py)), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L5) ([L60-L82](../../../src/components/sidebar/FolderList.tsx#L60-L82), [L177-L210](../../../src/components/sidebar/FolderList.tsx#L177-L210)), [`folderDeletion.ts :: applyFolderDeletionToStoreState`](../../../src/utils/folderDeletion.ts#L224-L294), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L84-L115) ([L223](../../../src/components/CritiqueView.tsx#L223))
-- **위반 규칙**: 테스트 격리성 · 계층/SRP · 타이머 수명주기 · `App.css` 디자인 토큰 & 접근성
-- **발견된 문제**: `test_gemma_stream_telemetry.py` 3개 테스트가 실제 `~/.config/focal_node_dev/critique_telemetry_ema.json`을 덮어쓰며 `critique_status_manager` 정리가 파일별 중복/누락(`_deletion_generations`·`_run_deletion_generations` 미정리, `Image.to_list_response_dict` 비유한 단언 누락), `FolderList.tsx` `useAppStore.getState()` 직접 변이·32줄 인라인 핸들러·하드코딩 색상·`type="button"` 누락 및 `applyFolderDeletionToStoreState`(41줄) 전역 맵 암묵 결합, `CritiqueView.tsx` 복사 타이머 미정리·clipboard Promise 미처리·`type="button"` 누락.
-- **권장 개선안**: `conftest.py` 통합 `autouse` 픽스처(`critique_status_manager` 전 레지스트리 + `telemetry_ema_store._storage_path` `tmp_path`) 및 `to_list_response_dict` 테스트 추가; `FolderList` 핸들러/prop 주입 분리·`--status-danger-*` 토큰·`type="button"`, `applyFolderDeletionToStoreState` 경로 맵 주입 옵션 분리, `CritiqueView` `useRef` 타이머 정리·clipboard `try/catch`·`type="button"` 적용.
-- **현재 상태**: 🟡 OPEN (`systematic-debugger` 위임 대기)
+- **현재 상태**: 🟢 RESOLVED — `conftest.py` 통합 `autouse` 픽스처(`telemetry_ema_store._storage_path` `tmp_path` 격리 + `CritiqueStatusManager.reset_all()` 전 레지스트리 정리) 도입 및 7개 테스트 파일 중복 픽스처 제거·`Image.to_list_response_dict` 비유한 정제 단위 테스트 추가; `folderDeletion.ts` `trackedPhotoPaths` 주입 분리·`resolveCritiqueSliceAfterFolderDeletion` 분할(`<=30줄`), `FolderList.tsx` `useAppStore` 제거·prop 주입(`Sidebar.tsx`)·`handleRemoveFolderClick` 분리·`--status-danger-*` 토큰·`type="button"`, `CritiqueView.tsx` `useRef` 복사 타이머 정리·`async try/catch` 클립보드 가드·`type="button"` 적용 ([`critique_status.py`](../../../backend/app/services/critique_status.py#L699-L712), [`conftest.py`](../../../backend/tests/conftest.py#L170-L182), [`folderDeletion.ts`](../../../src/utils/folderDeletion.ts#L224-L313), [`FolderList.tsx`](../../../src/components/sidebar/FolderList.tsx#L11-L236), [`Sidebar.tsx`](../../../src/components/Sidebar.tsx#L60-L124), [`CritiqueView.tsx`](../../../src/components/CritiqueView.tsx#L52-L162) | [`test_critique_repository_and_api.py`](../../../backend/tests/test_critique_repository_and_api.py#L821-L865), [`test_critique_status_telemetry.py`](../../../backend/tests/test_critique_status_telemetry.py#L1198-L1229), [`folderDeletion.test.mjs`](../../../tests/frontend/folderDeletion.test.mjs#L656-L779), [`critiqueDetailLifecycle.test.mjs`](../../../tests/frontend/critiqueDetailLifecycle.test.mjs#L1305-L1489), `pytest` `335 passed`, `tsc --noEmit` & `npm run build` `PASS`, `node --test` `152 passed`)
 
 ### [REFACTOR-22] 백엔드·프론트엔드 잔여 데드 코드, Rule 4.2 네이밍, 타입 표기 및 경미 위생 일괄 정리
 - **심각도**: 🟢 Nitpick (통합 위생 정리)
