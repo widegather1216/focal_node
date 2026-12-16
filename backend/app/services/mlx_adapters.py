@@ -79,21 +79,21 @@ def _resolve_image_input(image_path: Any) -> Any:
     return image_path
 
 
-def _extract_stream_positive_int(raw_val: Any) -> Optional[int]:
-    if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
+def _extract_stream_positive_int(raw_value: Any) -> Optional[int]:
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
         return None
-    if not math.isfinite(float(raw_val)) or raw_val <= 0:
+    if not math.isfinite(float(raw_value)) or raw_value <= 0:
         return None
-    return int(raw_val)
+    return int(raw_value)
 
 
-def _extract_stream_non_negative_float(raw_val: Any) -> Optional[float]:
-    if isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
+def _extract_stream_non_negative_float(raw_value: Any) -> Optional[float]:
+    if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
         return None
-    numeric_val = float(raw_val)
-    if not math.isfinite(numeric_val) or numeric_val < 0:
+    numeric_value = float(raw_value)
+    if not math.isfinite(numeric_value) or numeric_value < 0:
         return None
-    return round(numeric_val, 1)
+    return round(numeric_value, 1)
 
 
 def _close_stream_safely(stream_iter: Any) -> None:
@@ -514,7 +514,12 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
             )
             return output_text
 
-    def generate_caption_and_tags(self, image_path: str, metadata: dict = None, siglip_hints: list[str] = None) -> dict:
+    def generate_caption_and_tags(
+        self,
+        image_path: str,
+        metadata: Optional[dict] = None,
+        siglip_hints: Optional[list[str]] = None,
+    ) -> dict:
         from services.ai_parser import GEMMA_SYSTEM_PROMPT, format_exif_text, format_siglip_hints_text, parse_gemma_json_output
 
         prompt_text = f"{format_exif_text(metadata)}{format_siglip_hints_text(siglip_hints)}이 사진을 정밀 분석하여 JSON으로 출력하십시오."
@@ -581,8 +586,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
     def generate_deep_critique(
         self,
         image_path: str,
-        metadata: dict = None,
-        photo_id: str = None,
+        metadata: Optional[dict] = None,
+        photo_id: Optional[str] = None,
         run_id: Optional[int] = None,
     ) -> str:
         from services.critique_status import critique_status_manager
@@ -634,13 +639,12 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
         return output
 
     def _execute_perceptual_critique_generation(
-        self, messages: list, image_path: Any, scores_dict: Optional[dict],
+        self, messages: list, image_input: Any, scores_dict: Optional[dict],
         photo_id: Optional[str], run_id: Optional[int] = None,
         model_cache_hit: Optional[bool] = None,
     ) -> str:
         from services.critique_status import CritiqueCancelledException, critique_status_manager
 
-        image_input = _resolve_image_input(image_path)
         if photo_id:
             critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         try:
@@ -797,8 +801,8 @@ class GemmaAdapter(BaseKeepAliveModel, ImageCaptioningPort):
     def format_and_structure_critique(
         self,
         critique_draft: str,
-        metadata: dict = None,
-        photo_id: str = None,
+        metadata: Optional[dict] = None,
+        photo_id: Optional[str] = None,
         run_id: Optional[int] = None,
     ) -> str:
         """Restructures and polishes draft critique into official magazine report format."""

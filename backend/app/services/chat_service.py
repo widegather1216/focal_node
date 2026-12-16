@@ -86,17 +86,16 @@ def _unload_critique_models(force: bool = False) -> None:
         uni_adapter = get_unipercept_adapter()
         if hasattr(uni_adapter, "unload_model"):
             uni_adapter.unload_model()
-    except Exception as err:
-        print(f"[ChatService] Error unloading UniPercept model: {err}", flush=True)
+    except Exception as unload_err:
+        print(f"[ChatService] Error unloading UniPercept model: {unload_err}", flush=True)
 
     try:
         gemma_adapter = get_gemma_adapter()
-        active_reqs = getattr(gemma_adapter, "active_requests", 0)
-        should_unload = force or not isinstance(active_reqs, int) or active_reqs <= 0
+        should_unload = force or not _has_active_requests(gemma_adapter)
         if should_unload and hasattr(gemma_adapter, "unload_model"):
             gemma_adapter.unload_model()
-    except Exception as err:
-        print(f"[ChatService] Error unloading Gemma model: {err}", flush=True)
+    except Exception as unload_err:
+        print(f"[ChatService] Error unloading Gemma model: {unload_err}", flush=True)
 
     if not _has_active_requests(uni_adapter) and not _has_active_requests(gemma_adapter):
         _clear_device_caches()
@@ -109,7 +108,7 @@ def _fetch_critiques_from_db(photo_ids: Optional[List[str]]) -> List[Dict[str, A
 def _run_full_ensemble_sync(
     adapter: Any,
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -118,11 +117,11 @@ def _run_full_ensemble_sync(
     return invoke_with_optional_kwargs(
         adapter.generate_full_ensemble_critique,
         file_path,
-        meta_data,
+        photo_metadata,
         photo_id,
         optional_kwargs={"run_id": run_id},
-        f_number=meta_data.get("f_number") if meta_data else None,
-        iso=meta_data.get("iso") if meta_data else None,
+        f_number=photo_metadata.get("f_number") if photo_metadata else None,
+        iso=photo_metadata.get("iso") if photo_metadata else None,
     )
 
 
@@ -149,7 +148,7 @@ def _generate_perceptual_critique_sync(
 
 def _generate_deep_critique_sync(
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> str:
@@ -158,7 +157,7 @@ def _generate_deep_critique_sync(
     return invoke_with_optional_kwargs(
         get_gemma_adapter().generate_deep_critique,
         file_path,
-        meta_data,
+        photo_metadata,
         photo_id,
         optional_kwargs={"run_id": run_id},
     )
@@ -166,7 +165,7 @@ def _generate_deep_critique_sync(
 
 def _format_critique_sync(
     critique_text: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> str:
@@ -175,7 +174,7 @@ def _format_critique_sync(
     return invoke_with_optional_kwargs(
         get_gemma_adapter().format_and_structure_critique,
         critique_text,
-        meta_data,
+        photo_metadata,
         photo_id,
         optional_kwargs={"run_id": run_id},
     )
@@ -187,7 +186,7 @@ def _generate_critique_summary_sync(critiques_list: List[Dict[str, Any]]) -> str
 
 async def _run_unipercept_stage(
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> dict[str, Any]:
@@ -200,7 +199,7 @@ async def _run_unipercept_stage(
             _run_full_ensemble_sync,
             adapter,
             file_path,
-            meta_data,
+            photo_metadata,
             photo_id,
             run_id,
         )
@@ -232,7 +231,7 @@ def _prepend_scoreboard_if_needed(critique_text: str, scores_dict: Optional[dict
 
 async def _run_gemma_perceptual_stage(
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     ensemble_output: dict[str, Any],
     run_id: Optional[int] = None,
@@ -245,7 +244,7 @@ async def _run_gemma_perceptual_stage(
         critique_image = ensemble_output.get("pil_img") or file_path
         critique_text = await asyncio.to_thread(
             _generate_perceptual_critique_sync,
-            critique_image, raw_en, scores_dict, meta_data, photo_id, run_id,
+            critique_image, raw_en, scores_dict, photo_metadata, photo_id, run_id,
         )
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         if not critique_text or not critique_text.strip():
@@ -269,7 +268,7 @@ def _release_unipercept_failure_memory() -> None:
 
 async def _execute_unipercept_critique_pipeline(
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
     engine_outcome: Optional[Dict[str, str]] = None,
@@ -279,7 +278,7 @@ async def _execute_unipercept_critique_pipeline(
     ensemble_output: Optional[dict[str, Any]] = None
     uni_err_msg: Optional[str] = None
     try:
-        ensemble_output = await _run_unipercept_stage(file_path, meta_data, photo_id, run_id=run_id)
+        ensemble_output = await _run_unipercept_stage(file_path, photo_metadata, photo_id, run_id=run_id)
     except CritiqueCancelledException:
         raise
     except Exception as uni_err:
@@ -294,15 +293,15 @@ async def _execute_unipercept_critique_pipeline(
         await asyncio.to_thread(_release_unipercept_failure_memory)
         if engine_outcome is not None:
             engine_outcome["engine_used"] = "gemma4"
-        return await _execute_gemma_critique_pipeline(file_path, meta_data, photo_id, run_id=run_id)
+        return await _execute_gemma_critique_pipeline(file_path, photo_metadata, photo_id, run_id=run_id)
 
     print("[ChatService] UniPercept ensemble completed. Starting Gemma 4 direct perceptual critique...", flush=True)
-    return await _run_gemma_perceptual_stage(file_path, meta_data, photo_id, ensemble_output, run_id=run_id)
+    return await _run_gemma_perceptual_stage(file_path, photo_metadata, photo_id, ensemble_output, run_id=run_id)
 
 
 async def _polish_gemma_critique_draft(
     critique_text: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int],
 ) -> str:
@@ -310,7 +309,7 @@ async def _polish_gemma_critique_draft(
 
     try:
         structured = await asyncio.to_thread(
-            _format_critique_sync, critique_text, meta_data, photo_id, run_id
+            _format_critique_sync, critique_text, photo_metadata, photo_id, run_id
         )
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
         return structured
@@ -323,7 +322,7 @@ async def _polish_gemma_critique_draft(
 
 async def _execute_gemma_critique_pipeline(
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     photo_id: str,
     run_id: Optional[int] = None,
 ) -> tuple[str, Optional[dict], Optional[str]]:
@@ -342,7 +341,7 @@ async def _execute_gemma_critique_pipeline(
         live_scores=None,
         skipped_steps=[1, 2],
     )
-    critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, meta_data, photo_id, run_id)
+    critique_text = await asyncio.to_thread(_generate_deep_critique_sync, file_path, photo_metadata, photo_id, run_id)
     critique_status_manager.check_cancelled(photo_id, run_id=run_id)
 
     print("[ChatService] Starting Gemma document structuring pass...", flush=True)
@@ -356,7 +355,7 @@ async def _execute_gemma_critique_pipeline(
         sub_phase="polishing",
         model_name=GEMMA_DISPLAY_NAME,
     )
-    final_text = await _polish_gemma_critique_draft(critique_text, meta_data, photo_id, run_id)
+    final_text = await _polish_gemma_critique_draft(critique_text, photo_metadata, photo_id, run_id)
     return final_text, None, None
 
 
@@ -477,7 +476,7 @@ def _build_cancelled_response(engine_used: Optional[str] = None) -> Dict[str, An
 async def _dispatch_engine_pipeline(
     payload: schemas.CritiqueRequest,
     file_path: str,
-    meta_data: dict,
+    photo_metadata: dict,
     run_id: Optional[int] = None,
     engine_outcome: Optional[Dict[str, str]] = None,
 ) -> Any:
@@ -490,11 +489,11 @@ async def _dispatch_engine_pipeline(
         return await invoke_with_optional_kwargs(
             _execute_unipercept_critique_pipeline,
             file_path,
-            meta_data,
+            photo_metadata,
             payload.photo_id,
             optional_kwargs={"run_id": run_id, "engine_outcome": engine_outcome},
         )
-    return await _execute_gemma_critique_pipeline(file_path, meta_data, payload.photo_id, run_id=run_id)
+    return await _execute_gemma_critique_pipeline(file_path, photo_metadata, payload.photo_id, run_id=run_id)
 
 
 async def _unload_on_active_cancellation(photo_id: str, run_id: Optional[int]) -> None:
@@ -526,13 +525,17 @@ async def _load_photo_metadata_or_clear(photo_id: str, run_id: int) -> tuple[str
     from services.critique_status import critique_status_manager
 
     try:
-        file_path, meta_data = await asyncio.to_thread(_get_photo_and_metadata, photo_id)
+        file_path, photo_metadata = await asyncio.to_thread(_get_photo_and_metadata, photo_id)
         image_existed = await asyncio.to_thread(_check_image_exists_sync, photo_id)
-        return file_path, meta_data, image_existed
-    except ValueError as err:
+        return file_path, photo_metadata, image_existed
+    except ValueError as lookup_err:
         if critique_status_manager.is_active_run(photo_id, run_id):
             critique_status_manager.clear(photo_id)
-        raise err if isinstance(err, PhotoNotFoundError) else PhotoNotFoundError(str(err)) from err
+        raise (
+            lookup_err
+            if isinstance(lookup_err, PhotoNotFoundError)
+            else PhotoNotFoundError(str(lookup_err))
+        ) from lookup_err
 
 
 async def _execute_and_finalize_pipeline(
@@ -542,7 +545,9 @@ async def _execute_and_finalize_pipeline(
 ) -> Dict[str, Any]:
     from services.critique_status import critique_status_manager
 
-    file_path, meta_data, image_existed = await _load_photo_metadata_or_clear(payload.photo_id, effective_run_id)
+    file_path, photo_metadata, image_existed = await _load_photo_metadata_or_clear(
+        payload.photo_id, effective_run_id
+    )
     critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
     if engine_outcome["engine_used"] == "unipercept":
         critique_status_manager.update(
@@ -550,7 +555,7 @@ async def _execute_and_finalize_pipeline(
         )
     print(f"[ChatService] Generating photo critique for {payload.photo_id} (Engine: {payload.engine})...", flush=True)
     pipeline_result = await _dispatch_engine_pipeline(
-        payload, file_path, meta_data, run_id=effective_run_id, engine_outcome=engine_outcome
+        payload, file_path, photo_metadata, run_id=effective_run_id, engine_outcome=engine_outcome
     )
     critique_status_manager.check_cancelled(payload.photo_id, run_id=effective_run_id)
     critique_text, scores_dict, raw_en = _unpack_pipeline_result(pipeline_result)
@@ -567,11 +572,11 @@ async def _execute_and_finalize_pipeline(
     )
 
 
-async def _handle_pipeline_error(photo_id: str, effective_run_id: int, err: Exception) -> None:
+async def _handle_pipeline_error(photo_id: str, effective_run_id: int, pipeline_err: Exception) -> None:
     from services.critique_status import critique_status_manager
 
     critique_status_manager.update(
-        photo_id, 0, DEFAULT_TOTAL_STEPS, f"오류 발생: {str(err)}", 0, status="error", run_id=effective_run_id
+        photo_id, 0, DEFAULT_TOTAL_STEPS, f"오류 발생: {str(pipeline_err)}", 0, status="error", run_id=effective_run_id
     )
     if critique_status_manager.is_active_run(photo_id, effective_run_id):
         await asyncio.to_thread(_unload_critique_models, force=True)
@@ -599,8 +604,8 @@ async def _run_critique_pipeline(
         return _build_cancelled_response(engine_outcome["engine_used"])
     except PhotoNotFoundError:
         raise
-    except Exception as err:
-        await _handle_pipeline_error(payload.photo_id, effective_run_id, err)
+    except Exception as pipeline_err:
+        await _handle_pipeline_error(payload.photo_id, effective_run_id, pipeline_err)
         raise
     finally:
         critique_status_manager.reset_run_context(context_token)
@@ -773,13 +778,10 @@ class ChatService:
             setattr(task, "_critique_run_id", run_id)
             _critique_tasks[photo_id] = task
 
-            def _cleanup_task(finished_task: asyncio.Task) -> None:
-                with _critique_tasks_lock:
-                    if _critique_tasks.get(photo_id) is finished_task:
-                        del _critique_tasks[photo_id]
-
             if hasattr(task, "add_done_callback"):
-                task.add_done_callback(_cleanup_task)
+                task.add_done_callback(
+                    lambda finished_task: ChatService._cleanup_done_task(photo_id, finished_task)
+                )
             return task
 
     @staticmethod

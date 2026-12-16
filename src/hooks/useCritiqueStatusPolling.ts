@@ -215,7 +215,7 @@ export function useCritiqueStatusPolling(
   const prevInFlightRef = useRef<{ key: string; inFlight: boolean }>({ key: activeKey, inFlight: isRequestInFlight });
   const pollerRef = useRef<CritiqueStatusPoller | null>(null);
   const pollerKeyRef = useRef<string | null>(null);
-  const [statusEntry, setStatusEntry] = useState<{ key: string; data: CritiqueStatus } | null>(null);
+  const [statusEntry, setStatusEntry] = useState<{ key: string; status: CritiqueStatus } | null>(null);
   const cachedRunStatus = enabled && photoId ? getCachedRunStatus(photoId, runKey) : null;
   const isCachedTerminal = Boolean(cachedRunStatus && isTerminalCritiqueStatus(cachedRunStatus));
 
@@ -248,7 +248,7 @@ export function useCritiqueStatusPolling(
       onStatus: (fetchedStatus) => {
         if (!isMounted) return;
         setCachedRunStatus(photoId, runKey, fetchedStatus);
-        setStatusEntry({ key: activeKey, data: fetchedStatus });
+        setStatusEntry({ key: activeKey, status: fetchedStatus });
       },
       onTerminal: (terminalStatus) => {
         if (isMounted) onTerminalRef.current?.(terminalStatus);
@@ -270,7 +270,7 @@ export function useCritiqueStatusPolling(
   }, [photoId, enabled, intervalMs, activeKey, runKey, isCachedTerminal]);
 
   if (!enabled) return null;
-  if (statusEntry?.key === activeKey) return statusEntry.data;
+  if (statusEntry?.key === activeKey) return statusEntry.status;
   return cachedRunStatus;
 }
 

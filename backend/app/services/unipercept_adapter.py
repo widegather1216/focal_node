@@ -25,7 +25,6 @@ torch = _LazyTorchProxy()
 from services.base_model import (
     BaseKeepAliveModel,
     GPU_LOCK,
-    acquire_gpu_excluding_peer,
     clear_active_exception_frames,
     clear_mps_cache,
 )
@@ -103,8 +102,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         return self._device
 
     @device.setter
-    def device(self, val: str) -> None:
-        self._device = val
+    def device(self, device_name: str) -> None:
+        self._device = device_name
 
     @property
     def torch_dtype(self):
@@ -116,8 +115,8 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         return self._torch_dtype
 
     @torch_dtype.setter
-    def torch_dtype(self, val) -> None:
-        self._torch_dtype = val
+    def torch_dtype(self, dtype: Any) -> None:
+        self._torch_dtype = dtype
 
     @staticmethod
     def _emit_weight_progress_status(
@@ -127,11 +126,11 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME, compute_loading_progress
 
         critique_status_manager.check_cancelled(photo_id, run_id=run_id)
-        pct = compute_loading_progress(loaded_items, total_items, start_pct=5, end_pct=15)
+        loading_pct = compute_loading_progress(loaded_items, total_items, start_pct=5, end_pct=15)
         critique_status_manager.update(
             photo_id, 1, DEFAULT_TOTAL_STEPS,
             f"{UNIPERCEPT_DISPLAY_NAME} 모델 가중치 적재 중... ({loaded_items}/{total_items})",
-            pct, run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
+            loading_pct, run_id=run_id, sub_phase="loading_model", model_name=UNIPERCEPT_DISPLAY_NAME,
             loaded_items=loaded_items, total_items=total_items,
         )
 
@@ -188,13 +187,13 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     def _detach_model_submodules(self) -> None:
         if self.model is None:
             return
-        for attr in ("language_model", "vision_model", "mlp1"):
-            if not hasattr(self.model, attr):
+        for submodule_name in ("language_model", "vision_model", "mlp1"):
+            if not hasattr(self.model, submodule_name):
                 continue
             try:
-                setattr(self.model, attr, None)
-            except Exception as attr_err:
-                print(f"[UniPerceptAdapter] Submodule detach note ({attr}): {attr_err}", flush=True)
+                setattr(self.model, submodule_name, None)
+            except Exception as detach_err:
+                print(f"[UniPerceptAdapter] Submodule detach note ({submodule_name}): {detach_err}", flush=True)
 
     def _on_unload(self) -> None:
         """Clears cached MPS tensors and submodule references before model release."""
@@ -463,14 +462,14 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         key: str,
         label: str,
         done_pct: int,
-        score_val: Optional[float],
+        domain_score: Optional[float],
     ) -> None:
         if not photo_id:
             return
         from services.critique_status import critique_status_manager
         from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME
 
-        live_scores_kwargs = {"live_scores": {key: score_val}} if score_val is not None else {}
+        live_scores_kwargs = {"live_scores": {key: domain_score}} if domain_score is not None else {}
         critique_status_manager.update(
             photo_id,
             1,
@@ -500,16 +499,16 @@ class UniPerceptAdapter(BaseKeepAliveModel):
                 self.compute_official_vr_score, pixel_values, desc,
                 optional_kwargs={"photo_id": photo_id, "run_id": run_id, "vit_embeds": vit_embeds},
             )
-            score_val = _validate_vr_domain_score(raw_score, label)
+            domain_score = _validate_vr_domain_score(raw_score, label)
         except (CritiqueCancelledException, NonFiniteScoreError):
             raise
         except Exception as vr_err:
             failed_reason = str(vr_err)
             print(f"[UniPercept] ⚠️ [VR Step {step_idx}/3] {label} 오류 ({vr_err}), 70.0 부분 폴백", flush=True)
-            score_val = 70.0
+            domain_score = 70.0
         elapsed = time.time() - started_at
-        print(f"[UniPercept] ✅ [VR Step {step_idx}/3] {label} 완료 ➔ {score_val}점 (소요시간: {elapsed:.2f}초)", flush=True)
-        return score_val, elapsed, failed_reason
+        print(f"[UniPercept] ✅ [VR Step {step_idx}/3] {label} 완료 ➔ {domain_score}점 (소요시간: {elapsed:.2f}초)", flush=True)
+        return domain_score, elapsed, failed_reason
 
     @staticmethod
     def _track_vr_domain_failure(
@@ -545,15 +544,15 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         timings: dict[str, float] = {}
         failed_domains: list[str] = []
         for key, desc, label, step_idx, start_pct, done_pct in domains:
-            score_val, elapsed, failed_reason = invoke_with_optional_kwargs(
+            domain_score, elapsed, failed_reason = invoke_with_optional_kwargs(
                 self._compute_single_vr_domain_score,
                 pixel_values, desc, label, step_idx, start_pct, photo_id,
                 optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
             )
-            scores[key] = score_val
+            scores[key] = domain_score
             timings[key] = elapsed
             self._track_vr_domain_failure(key, failed_reason, failed_keys, failed_domains)
-            reported_score = score_val if failed_reason is None else None
+            reported_score = domain_score if failed_reason is None else None
             self._report_vr_domain_done(photo_id, run_id, step_idx, key, label, done_pct, reported_score)
         return scores, timings
 
@@ -561,19 +560,19 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         self, scores: dict[str, float], timings: dict[str, float],
         metadata: Optional[Dict[str, Any]], f_number: Optional[float], iso: Optional[float], started_at: float,
     ) -> Dict[str, Any]:
-        eff_f = _coerce_optional_float(f_number if f_number is not None else (metadata or {}).get("f_number"))
-        eff_iso = _coerce_optional_float(iso if iso is not None else (metadata or {}).get("iso"))
+        effective_f_number = _coerce_optional_float(f_number if f_number is not None else (metadata or {}).get("f_number"))
+        effective_iso = _coerce_optional_float(iso if iso is not None else (metadata or {}).get("iso"))
         try:
-            overall_val = self._calculate_overall_vr_score(
-                scores["iaa"], scores["iqa"], scores["ista"], f_number=eff_f, iso=eff_iso,
+            overall_score = self._calculate_overall_vr_score(
+                scores["iaa"], scores["iqa"], scores["ista"], f_number=effective_f_number, iso=effective_iso,
             )
         except ValueError as score_err:
             raise NonFiniteScoreError(f"Failed to compute overall VR score: {score_err}") from score_err
         total_elapsed = time.time() - started_at
-        raw_vr = f"IAA: {scores['iaa']}, IQA: {scores['iqa']}, ISTA: {scores['ista']} -> Overall: {overall_val}"
+        raw_vr = f"IAA: {scores['iaa']}, IQA: {scores['iqa']}, ISTA: {scores['ista']} -> Overall: {overall_score}"
         print(f"[UniPercept] 📊 [VR 모드 종료] {raw_vr} ({total_elapsed:.2f}초)", flush=True)
         return {
-            "overall": overall_val, "iaa": scores["iaa"], "iqa": scores["iqa"], "ista": scores["ista"],
+            "overall": overall_score, "iaa": scores["iaa"], "iqa": scores["iqa"], "ista": scores["ista"],
             "raw_vr_text": raw_vr, "timings": timings, "total_elapsed": total_elapsed,
         }
 
@@ -588,7 +587,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         photo_id: Optional[str],
         run_id: Optional[int],
         scores: dict[str, float],
-        overall_val: Any,
+        overall_score: Any,
         failed_keys: Optional[set[str]] = None,
     ) -> None:
         if not photo_id:
@@ -598,7 +597,7 @@ class UniPerceptAdapter(BaseKeepAliveModel):
 
         excluded_keys = failed_keys or set()
         live_scores = {key: scores[key] for key in ("iaa", "iqa", "ista") if key not in excluded_keys}
-        live_scores["overall"] = float(overall_val)
+        live_scores["overall"] = float(overall_score)
         critique_status_manager.update(
             photo_id, 1, DEFAULT_TOTAL_STEPS, "3-Way 지각 점수 산출 완료", 30, run_id=run_id,
             sub_phase="scoring", model_name=UNIPERCEPT_DISPLAY_NAME,
@@ -694,11 +693,11 @@ class UniPerceptAdapter(BaseKeepAliveModel):
         from services.critique_status import critique_status_manager
         from services.critique_telemetry import UNIPERCEPT_DISPLAY_NAME, compute_vqa_progress
 
-        pct = compute_vqa_progress(generated_tokens, expected_tokens)
+        progress_pct = compute_vqa_progress(generated_tokens, expected_tokens)
         critique_status_manager.update(
             photo_id, 2, DEFAULT_TOTAL_STEPS,
             f"{UNIPERCEPT_DISPLAY_NAME} 시각 지각 앵커 생성 중... ({generated_tokens} tok)",
-            pct, run_id=run_id, sub_phase="generating", model_name=UNIPERCEPT_DISPLAY_NAME,
+            progress_pct, run_id=run_id, sub_phase="generating", model_name=UNIPERCEPT_DISPLAY_NAME,
             generated_tokens=generated_tokens, expected_tokens=expected_tokens,
             tokens_per_sec=tokens_per_sec, prompt_tokens=prompt_token_count,
         )
@@ -884,9 +883,11 @@ class UniPerceptAdapter(BaseKeepAliveModel):
             pil_img, pixel_values, should_release_pixels, prompt_text = self._prepare_vqa_inputs_and_prompt(
                 image_path, pil_img, pixel_values, metadata, scores_context, photo_id, effective_run_id
             )
-            cfg = dict(max_new_tokens=512, do_sample=True, temperature=0.7, top_p=0.9, repetition_penalty=1.0)
+            generation_config = dict(
+                max_new_tokens=512, do_sample=True, temperature=0.7, top_p=0.9, repetition_penalty=1.0
+            )
             return invoke_with_optional_kwargs(
-                self._run_single_vqa_domain_inference, prompt_text, pixel_values, pil_img, cfg,
+                self._run_single_vqa_domain_inference, prompt_text, pixel_values, pil_img, generation_config,
                 optional_kwargs={"photo_id": photo_id, "run_id": effective_run_id, "vit_embeds": vit_embeds},
             )
         finally:
@@ -914,11 +915,11 @@ class UniPerceptAdapter(BaseKeepAliveModel):
     ) -> Dict[str, Any]:
         from services.critique_status import critique_status_manager
 
-        eff_f = f_number if f_number is not None else (metadata or {}).get("f_number")
-        eff_iso = iso if iso is not None else (metadata or {}).get("iso")
+        effective_f_number = f_number if f_number is not None else (metadata or {}).get("f_number")
+        effective_iso = iso if iso is not None else (metadata or {}).get("iso")
         vr_result = invoke_with_optional_kwargs(
             self.generate_vr_scores, image_path, optional_kwargs={"run_id": run_id, "vit_embeds": vit_embeds},
-            metadata=metadata, photo_id=photo_id, f_number=eff_f, iso=eff_iso,
+            metadata=metadata, photo_id=photo_id, f_number=effective_f_number, iso=effective_iso,
             pil_img=pil_img, pixel_values=pixel_values,
         )
         if photo_id:

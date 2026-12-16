@@ -7,13 +7,14 @@ atomic photo deletion, and registered folder validation and removal.
 
 import logging
 import os
-from typing import Callable, List, Optional
+from typing import Any, Callable, List, Optional
 
 from sqlalchemy.orm import Session
 
 from database import SessionLocal
 from models import AIAnalysis, Image as DBImage, ImageMetadata, IndexedFolder
 from repositories.atomic_transaction import CompensatingTransactionManager
+from repositories.photo_repository import CHROMA_ID_CHUNK_SIZE
 from repositories.vector_repository import VectorRepository
 from services.chat_service import ChatService
 from services.indexing_state import indexing_state_manager
@@ -78,8 +79,8 @@ def cleanup_deleted_photo_artifacts(
 
 
 def _delete_photo_rows_in_chunks(db: Session, photo_ids: List[str]) -> None:
-    for offset in range(0, len(photo_ids), 900):
-        id_chunk = photo_ids[offset : offset + 900]
+    for offset in range(0, len(photo_ids), CHROMA_ID_CHUNK_SIZE):
+        id_chunk = photo_ids[offset : offset + CHROMA_ID_CHUNK_SIZE]
         db.query(AIAnalysis).filter(AIAnalysis.image_id.in_(id_chunk)).delete(synchronize_session=False)
         db.query(ImageMetadata).filter(ImageMetadata.image_id.in_(id_chunk)).delete(synchronize_session=False)
         db.query(DBImage).filter(DBImage.id.in_(id_chunk)).delete(synchronize_session=False)
@@ -203,7 +204,7 @@ def identify_zombie_photo_ids(db: Session, normalized_folder_prefixes: list) -> 
 
 
 def cleanup_zombie_records(
-    db: Session = None,
+    db: Optional[Session] = None,
     session_factory: Callable[[], Session] = SessionLocal,
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
@@ -311,7 +312,7 @@ def find_folder_image_ids(db: Session, target_pair: tuple[str, str]) -> list[str
     return matched_ids
 
 
-def _acquire_folder_deletion_slot(active_state_manager) -> bool:
+def _acquire_folder_deletion_slot(active_state_manager: Any) -> bool:
     """Acquires folder deletion lock slot or falls back to status inspection for mocks."""
     if hasattr(active_state_manager, "try_acquire_folder_deletion"):
         if not active_state_manager.try_acquire_folder_deletion():
@@ -339,7 +340,7 @@ def _delete_folder_records_locked(
     active_db: Session,
     folder_path: str,
     target_pair: tuple[str, str],
-    active_state_manager,
+    active_state_manager: Any,
     slot_state: dict[str, bool],
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
@@ -378,7 +379,7 @@ def execute_folder_deletion(
     target_pair: tuple[str, str],
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
-    state_manager=None,
+    state_manager: Optional[Any] = None,
 ) -> list[str]:
     """Validates registration and active indexing state, then deletes folder records atomically."""
     active_state_manager = state_manager or indexing_state_manager
@@ -408,11 +409,11 @@ def execute_folder_deletion(
 
 def remove_folder_data(
     folder_path: str,
-    db: Session = None,
+    db: Optional[Session] = None,
     session_factory: Callable[[], Session] = SessionLocal,
     vector_repository: Optional[VectorRepository] = None,
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
-    state_manager=None,
+    state_manager: Optional[Any] = None,
 ) -> list[str]:
     """Deletes a registered folder (and nested subfolders) plus all associated SQLite/Chroma/thumbnail records."""
     target_pair = validate_folder_deletion_pair(folder_path)

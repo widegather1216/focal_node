@@ -1,5 +1,7 @@
 import datetime
 import json
+from typing import Optional
+
 from sqlalchemy import Column, String, Integer, Float, DateTime, Boolean, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base, sanitize_finite_float
@@ -7,15 +9,15 @@ from database import Base, sanitize_finite_float
 def utcnow():
     return datetime.datetime.now(datetime.timezone.utc)
 
-def _parse_json_list(val: str | None) -> list:
-    if not val:
+def _parse_json_list(raw_json: Optional[str]) -> list:
+    if not raw_json:
         return []
     try:
-        res = json.loads(val)
-        if isinstance(res, list):
-            return [str(item) for item in res if item is not None]
-        if isinstance(res, str) and res.strip():
-            return [res.strip()]
+        parsed_items = json.loads(raw_json)
+        if isinstance(parsed_items, list):
+            return [str(item) for item in parsed_items if item is not None]
+        if isinstance(parsed_items, str) and parsed_items.strip():
+            return [parsed_items.strip()]
         return []
     except (json.JSONDecodeError, TypeError):
         return []
@@ -66,26 +68,30 @@ class Image(Base):
         }
 
     def to_detail_dict(self):
-        meta = self.metadata_rel
-        ai = self.ai_analysis_rel
+        image_metadata = self.metadata_rel
+        ai_analysis = self.ai_analysis_rel
         
-        meta_data = {
-            "width": meta.width if meta else None,
-            "height": meta.height if meta else None,
-            "color_space": meta.color_space if meta else "sRGB",
-            "camera_model": meta.camera_model if meta else None,
-            "lens_model": meta.lens_model if meta else None,
-            "f_number": sanitize_finite_float(meta.f_number) if meta else None,
-            "focal_length": sanitize_finite_float(meta.focal_length) if meta else None,
-            "focal_length_35mm": sanitize_finite_float(meta.focal_length_35mm) if meta else None,
-            "crop_factor": sanitize_finite_float(meta.crop_factor) if meta else None,
-            "sensor_format": meta.sensor_format if meta else None,
-            "shutter_speed": meta.shutter_speed if meta else None,
-            "iso": meta.iso if meta else None,
-            "capture_date": meta.capture_date.isoformat() if meta and meta.capture_date else None,
+        metadata_payload = {
+            "width": image_metadata.width if image_metadata else None,
+            "height": image_metadata.height if image_metadata else None,
+            "color_space": image_metadata.color_space if image_metadata else "sRGB",
+            "camera_model": image_metadata.camera_model if image_metadata else None,
+            "lens_model": image_metadata.lens_model if image_metadata else None,
+            "f_number": sanitize_finite_float(image_metadata.f_number) if image_metadata else None,
+            "focal_length": sanitize_finite_float(image_metadata.focal_length) if image_metadata else None,
+            "focal_length_35mm": sanitize_finite_float(image_metadata.focal_length_35mm) if image_metadata else None,
+            "crop_factor": sanitize_finite_float(image_metadata.crop_factor) if image_metadata else None,
+            "sensor_format": image_metadata.sensor_format if image_metadata else None,
+            "shutter_speed": image_metadata.shutter_speed if image_metadata else None,
+            "iso": image_metadata.iso if image_metadata else None,
+            "capture_date": (
+                image_metadata.capture_date.isoformat()
+                if image_metadata and image_metadata.capture_date
+                else None
+            ),
         }
 
-        ai_data = ai.to_dict() if ai else AIAnalysis.empty_dict()
+        ai_analysis_payload = ai_analysis.to_dict() if ai_analysis else AIAnalysis.empty_dict()
         
         return {
             "id": self.id,
@@ -94,8 +100,8 @@ class Image(Base):
             "file_size": self.file_size,
             "mime_type": self.mime_type,
             "is_favorite": self.is_favorite,
-            "metadata": meta_data,
-            "ai_analysis": ai_data
+            "metadata": metadata_payload,
+            "ai_analysis": ai_analysis_payload
         }
 
 

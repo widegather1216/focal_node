@@ -162,12 +162,12 @@ export const CritiqueView: React.FC = () => {
 
   const filteredCritiques = useMemo(() => {
     if (!filterQuery.trim()) return critiques;
-    const q = filterQuery.toLowerCase();
+    const normalizedQuery = filterQuery.toLowerCase();
     return critiques.filter((item) => (
-      item.file_name.toLowerCase().includes(q) ||
-      item.critique.toLowerCase().includes(q) ||
-      (item.camera_model && item.camera_model.toLowerCase().includes(q)) ||
-      (item.lens_model && item.lens_model.toLowerCase().includes(q))
+      item.file_name.toLowerCase().includes(normalizedQuery) ||
+      item.critique.toLowerCase().includes(normalizedQuery) ||
+      (item.camera_model && item.camera_model.toLowerCase().includes(normalizedQuery)) ||
+      (item.lens_model && item.lens_model.toLowerCase().includes(normalizedQuery))
     ));
   }, [critiques, filterQuery]);
 

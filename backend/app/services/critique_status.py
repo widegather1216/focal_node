@@ -47,9 +47,9 @@ def invoke_with_optional_kwargs(
         params = inspect.signature(target_fn).parameters
         accepts_var_kw = any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values())
         filtered_kwargs = {
-            key: val
-            for key, val in optional_kwargs.items()
-            if val is not None and (accepts_var_kw or key in params)
+            key: opt_value
+            for key, opt_value in optional_kwargs.items()
+            if opt_value is not None and (accepts_var_kw or key in params)
         }
     except (TypeError, ValueError):
         filtered_kwargs = {}
@@ -115,9 +115,9 @@ def _sanitize_step_durations(raw_durations: Any) -> Optional[Dict[str, float]]:
         return None
     cleaned: Dict[str, float] = {}
     for key in STEP_DURATION_KEYS:
-        val = _sanitize_non_negative_float(raw_durations.get(key))
-        if val is not None:
-            cleaned[key] = round(val, 1)
+        duration_sec = _sanitize_non_negative_float(raw_durations.get(key))
+        if duration_sec is not None:
+            cleaned[key] = round(duration_sec, 1)
     return cleaned or None
 
 
@@ -165,9 +165,9 @@ def _sanitize_live_scores(raw_scores: Any) -> Optional[Dict[str, float]]:
         return None
     cleaned: Dict[str, float] = {}
     for key in LIVE_SCORE_KEYS:
-        val = _sanitize_finite_float(source.get(key))
-        if val is not None:
-            cleaned[key] = val
+        score_value = _sanitize_finite_float(source.get(key))
+        if score_value is not None:
+            cleaned[key] = score_value
     return cleaned or None
 
 
@@ -210,23 +210,57 @@ def _evict_inactive_run_entries(
         registry.pop(stale_run, None)
 
 
-def _build_empty_status(photo_id: str, status: str, message: str) -> Dict[str, Any]:
+def _build_status_payload(
+    photo_id: str,
+    step: int,
+    total_steps: int,
+    message: str,
+    progress: int,
+    status: str,
+    *,
+    critique: Any = None,
+    critique_en: Any = None,
+    overall_score: Optional[float] = None,
+    iaa_score: Optional[float] = None,
+    iqa_score: Optional[float] = None,
+    ista_score: Optional[float] = None,
+    critique_updated_at: Any = None,
+    telemetry_fields: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    resolved_telemetry = telemetry_fields if telemetry_fields is not None else _empty_telemetry_fields()
     return {
         "photo_id": photo_id,
-        "step": 0,
-        "total_steps": DEFAULT_TOTAL_STEPS,
+        "step": step,
+        "total_steps": total_steps,
         "message": message,
-        "progress": 0,
+        "progress": progress,
         "status": status,
-        "critique": None,
-        "critique_en": None,
-        "overall_score": None,
-        "iaa_score": None,
-        "iqa_score": None,
-        "ista_score": None,
-        "critique_updated_at": None,
-        **_empty_telemetry_fields(),
+        "critique": critique,
+        "critique_en": critique_en,
+        "overall_score": overall_score,
+        "iaa_score": iaa_score,
+        "iqa_score": iqa_score,
+        "ista_score": ista_score,
+        "critique_updated_at": critique_updated_at,
+        **resolved_telemetry,
     }
+
+
+def _build_empty_status(
+    photo_id: str,
+    status: str,
+    message: str,
+    telemetry_fields: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    return _build_status_payload(
+        photo_id,
+        0,
+        DEFAULT_TOTAL_STEPS,
+        message,
+        0,
+        status,
+        telemetry_fields=telemetry_fields,
+    )
 
 
 def _build_idle_status(photo_id: str) -> Dict[str, Any]:
@@ -243,22 +277,21 @@ def _query_db_critique_fallback(photo_id: str) -> Optional[Dict[str, Any]]:
             if not ai_row or not ai_row.critique:
                 return None
             updated_at_str = ai_row.critique_updated_at.isoformat() if ai_row.critique_updated_at else None
-            return {
-                "photo_id": photo_id,
-                "step": DEFAULT_TOTAL_STEPS,
-                "total_steps": DEFAULT_TOTAL_STEPS,
-                "message": "비평 완료",
-                "progress": 100,
-                "status": "completed",
-                "critique": ai_row.critique,
-                "critique_en": ai_row.critique_en,
-                "overall_score": _sanitize_finite_float(ai_row.overall_score),
-                "iaa_score": _sanitize_finite_float(ai_row.iaa_score),
-                "iqa_score": _sanitize_finite_float(ai_row.iqa_score),
-                "ista_score": _sanitize_finite_float(ai_row.ista_score),
-                "critique_updated_at": updated_at_str,
-                **_empty_telemetry_fields(),
-            }
+            return _build_status_payload(
+                photo_id,
+                DEFAULT_TOTAL_STEPS,
+                DEFAULT_TOTAL_STEPS,
+                "비평 완료",
+                100,
+                "completed",
+                critique=ai_row.critique,
+                critique_en=ai_row.critique_en,
+                overall_score=_sanitize_finite_float(ai_row.overall_score),
+                iaa_score=_sanitize_finite_float(ai_row.iaa_score),
+                iqa_score=_sanitize_finite_float(ai_row.iqa_score),
+                ista_score=_sanitize_finite_float(ai_row.ista_score),
+                critique_updated_at=updated_at_str,
+            )
     except Exception as err:
         print(f"[CritiqueStatus] DB fallback query notice: {err}", flush=True)
         return None
@@ -293,7 +326,7 @@ class CritiqueStatusManager:
         """Evicts oldest terminal statuses when exceeding max_history."""
         while len(self._statuses) >= self._max_history:
             evict_key = next(
-                (key for key, val in self._statuses.items() if val.get("status") in ("completed", "cancelled", "error")),
+                (key for key, status_entry in self._statuses.items() if status_entry.get("status") in ("completed", "cancelled", "error")),
                 next(iter(self._statuses)),
             )
             del self._statuses[evict_key]
@@ -362,10 +395,6 @@ class CritiqueStatusManager:
         with self._lock:
             status_entry = self._statuses.get(photo_id)
             return bool(status_entry and status_entry.get("status") == "processing")
-
-    def get_deletion_generation(self, photo_id: str) -> int:
-        with self._lock:
-            return self._deletion_generations.get(photo_id, 0)
 
     def bump_deletion_generation(self, photo_id: str) -> int:
         with self._lock:
@@ -569,22 +598,22 @@ class CritiqueStatusManager:
             telemetry_fields = self._build_telemetry_fields_locked(
                 photo_id, step, status, effective_run_id, extra
             )
-            self._statuses[photo_id] = {
-                "photo_id": photo_id,
-                "step": step,
-                "total_steps": total_steps,
-                "message": message,
-                "progress": progress,
-                "status": status,
-                "critique": extra.get("critique"),
-                "critique_en": extra.get("critique_en"),
-                "overall_score": _sanitize_finite_float(extra.get("overall_score")),
-                "iaa_score": _sanitize_finite_float(extra.get("iaa_score")),
-                "iqa_score": _sanitize_finite_float(extra.get("iqa_score")),
-                "ista_score": _sanitize_finite_float(extra.get("ista_score")),
-                "critique_updated_at": extra.get("critique_updated_at"),
-                **telemetry_fields,
-            }
+            self._statuses[photo_id] = _build_status_payload(
+                photo_id,
+                step,
+                total_steps,
+                message,
+                progress,
+                status,
+                critique=extra.get("critique"),
+                critique_en=extra.get("critique_en"),
+                overall_score=_sanitize_finite_float(extra.get("overall_score")),
+                iaa_score=_sanitize_finite_float(extra.get("iaa_score")),
+                iqa_score=_sanitize_finite_float(extra.get("iqa_score")),
+                ista_score=_sanitize_finite_float(extra.get("ista_score")),
+                critique_updated_at=extra.get("critique_updated_at"),
+                telemetry_fields=telemetry_fields,
+            )
 
     def get(self, photo_id: str) -> Dict[str, Any]:
         with self._lock:
@@ -606,22 +635,12 @@ class CritiqueStatusManager:
         self._explicit_elapsed_photos.discard(photo_id)
         telemetry_fields = _empty_telemetry_fields()
         telemetry_fields["elapsed_sec"] = frozen_elapsed
-        self._statuses[photo_id] = {
-            "photo_id": photo_id,
-            "step": 0,
-            "total_steps": DEFAULT_TOTAL_STEPS,
-            "message": "비평 생성이 사용자에 의해 중단되었습니다.",
-            "progress": 0,
-            "status": "cancelled",
-            "critique": None,
-            "critique_en": None,
-            "overall_score": None,
-            "iaa_score": None,
-            "iqa_score": None,
-            "ista_score": None,
-            "critique_updated_at": None,
-            **telemetry_fields,
-        }
+        self._statuses[photo_id] = _build_empty_status(
+            photo_id,
+            "cancelled",
+            "비평 생성이 사용자에 의해 중단되었습니다.",
+            telemetry_fields=telemetry_fields,
+        )
 
     def request_cancel(self, photo_id: str) -> None:
         with self._lock:

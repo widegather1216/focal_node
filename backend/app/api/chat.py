@@ -17,10 +17,10 @@ async def get_photo_critique(payload: schemas.CritiqueRequest):
     """
     try:
         return await ChatService.generate_photo_critique(payload)
-    except PhotoNotFoundError as e:
-        raise HTTPException(status_code=404, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate critique: {str(e)}")
+    except PhotoNotFoundError as not_found_err:
+        raise HTTPException(status_code=404, detail=str(not_found_err))
+    except Exception as critique_err:
+        raise HTTPException(status_code=500, detail=f"Failed to generate critique: {str(critique_err)}")
 
 @router.get("/critique/status/{photo_id}", response_model=schemas.CritiqueStatusResponse)
 def get_photo_critique_status(photo_id: str):
@@ -45,28 +45,32 @@ def cancel_photo_critique(photo_id: str):
 
 
 def _to_critique_item_response(
-    ai: models.AIAnalysis,
-    img: models.Image,
-    meta: Optional[models.ImageMetadata]
+    ai_analysis: models.AIAnalysis,
+    image_record: models.Image,
+    image_metadata: Optional[models.ImageMetadata],
 ) -> schemas.CritiqueItemResponse:
-    capture_date_str = meta.capture_date.isoformat() if meta and meta.capture_date else None
-    updated_at_str = ai.critique_updated_at.isoformat() if ai.critique_updated_at else None
+    capture_date_str = (
+        image_metadata.capture_date.isoformat()
+        if image_metadata and image_metadata.capture_date
+        else None
+    )
+    updated_at_str = ai_analysis.critique_updated_at.isoformat() if ai_analysis.critique_updated_at else None
     return schemas.CritiqueItemResponse(
-        photo_id=img.id,
-        file_name=img.file_name,
-        file_path=img.file_path,
+        photo_id=image_record.id,
+        file_name=image_record.file_name,
+        file_path=image_record.file_path,
         capture_date=capture_date_str,
-        camera_model=meta.camera_model if meta else None,
-        lens_model=meta.lens_model if meta else None,
-        f_number=sanitize_finite_float(meta.f_number) if meta else None,
-        shutter_speed=meta.shutter_speed if meta else None,
-        iso=meta.iso if meta else None,
-        critique=ai.critique,
-        critique_en=ai.critique_en,
-        overall_score=sanitize_finite_float(ai.overall_score),
-        iaa_score=sanitize_finite_float(ai.iaa_score),
-        iqa_score=sanitize_finite_float(ai.iqa_score),
-        ista_score=sanitize_finite_float(ai.ista_score),
+        camera_model=image_metadata.camera_model if image_metadata else None,
+        lens_model=image_metadata.lens_model if image_metadata else None,
+        f_number=sanitize_finite_float(image_metadata.f_number) if image_metadata else None,
+        shutter_speed=image_metadata.shutter_speed if image_metadata else None,
+        iso=image_metadata.iso if image_metadata else None,
+        critique=ai_analysis.critique,
+        critique_en=ai_analysis.critique_en,
+        overall_score=sanitize_finite_float(ai_analysis.overall_score),
+        iaa_score=sanitize_finite_float(ai_analysis.iaa_score),
+        iqa_score=sanitize_finite_float(ai_analysis.iqa_score),
+        ista_score=sanitize_finite_float(ai_analysis.ista_score),
         critique_updated_at=updated_at_str,
     )
 
@@ -83,8 +87,11 @@ def get_all_critiques(
     Returns list of all photos that have generated critiques, ordered by sort_by.
     """
     photo_repo = PhotoRepository(db)
-    results = photo_repo.list_critiques(sort_by=sort_by)
-    return [_to_critique_item_response(ai, img, meta) for ai, img, meta in results]
+    critique_rows = photo_repo.list_critiques(sort_by=sort_by)
+    return [
+        _to_critique_item_response(ai_analysis, image_record, image_metadata)
+        for ai_analysis, image_record, image_metadata in critique_rows
+    ]
 
 @router.delete("/critique/{photo_id}")
 def delete_photo_critique(photo_id: str, db: Session = Depends(get_db)):
@@ -103,7 +110,7 @@ async def generate_critique_summary(
     """
     try:
         return await ChatService.generate_critique_summary(payload)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to generate critique summary: {str(e)}")
+    except ValueError as validation_err:
+        raise HTTPException(status_code=400, detail=str(validation_err))
+    except Exception as summary_err:
+        raise HTTPException(status_code=500, detail=f"Failed to generate critique summary: {str(summary_err)}")

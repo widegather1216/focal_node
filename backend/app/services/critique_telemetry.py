@@ -130,10 +130,10 @@ class CritiqueTelemetryEmaStore:
             with open(target_path, "r", encoding="utf-8") as file_handle:
                 parsed = json.load(file_handle)
         except (OSError, json.JSONDecodeError, ValueError) as read_err:
-            print(f"[CritiqueTelemetry] EMA read fallback ({read_err})", flush=True)
+            logger.warning("EMA read fallback (%s)", read_err)
             return {}
         if not isinstance(parsed, dict):
-            print("[CritiqueTelemetry] EMA store payload is not a JSON object; ignoring.", flush=True)
+            logger.warning("EMA store payload is not a JSON object; ignoring.")
             return {}
         return parsed
 
@@ -148,12 +148,12 @@ class CritiqueTelemetryEmaStore:
                 file_handle.flush()
             os.replace(tmp_path, target_path)
         except OSError as write_err:
-            print(f"[CritiqueTelemetry] EMA write skipped ({write_err})", flush=True)
+            logger.warning("EMA write skipped (%s)", write_err)
             if os.path.exists(tmp_path):
                 try:
                     os.unlink(tmp_path)
                 except OSError as cleanup_err:
-                    print(f"[CritiqueTelemetry] EMA temp cleanup note: {cleanup_err}", flush=True)
+                    logger.debug("EMA temp cleanup note: %s", cleanup_err)
 
     def get_expected_tokens(self, key: str) -> int:
         """Returns persisted EMA estimate or built-in default without ever raising."""
@@ -163,8 +163,8 @@ class CritiqueTelemetryEmaStore:
                 payload = self._load_payload_locked(target_path)
                 parsed = _parse_valid_token_estimate(payload.get(key))
                 return parsed if parsed is not None else self._default_for_key(key)
-            except Exception as err:
-                print(f"[CritiqueTelemetry] Unexpected EMA read note: {err}", flush=True)
+            except Exception as read_err:
+                logger.warning("Unexpected EMA read note: %s", read_err)
                 return self._default_for_key(key)
 
     def record_token_count(self, key: str, observed_tokens: int) -> int:
@@ -186,8 +186,8 @@ class CritiqueTelemetryEmaStore:
                 payload[key] = updated
                 self._write_payload_atomic_locked(target_path, payload)
                 return updated
-            except Exception as err:
-                print(f"[CritiqueTelemetry] Unexpected EMA record note: {err}", flush=True)
+            except Exception as record_err:
+                logger.warning("Unexpected EMA record note: %s", record_err)
                 return self._default_for_key(key)
 
 

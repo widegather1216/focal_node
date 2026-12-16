@@ -230,21 +230,6 @@ export function isOwnedCritiqueJob(
   return (job.runKey ?? null) === (runKey ?? null);
 }
 
-export function schedulePhotoJobCleanupTimer(
-  timersByPhoto: Map<string, ReturnType<typeof setTimeout>>,
-  photoId: string,
-  onExpire: () => void,
-  delayMs: number = CRITIQUE_JOB_CLEANUP_DELAY_MS,
-): void {
-  clearPhotoJobCleanupTimer(timersByPhoto, photoId);
-  const timerId = setTimeout(() => {
-    timersByPhoto.delete(photoId);
-    getTimerRunKeyRegistry(timersByPhoto).delete(photoId);
-    onExpire();
-  }, delayMs);
-  timersByPhoto.set(photoId, timerId);
-}
-
 /**
  * Schedules a single cleanup timer per (photoId, runKey) so duplicate completions
  * from polling and POST resolution cannot reset or race each other.
