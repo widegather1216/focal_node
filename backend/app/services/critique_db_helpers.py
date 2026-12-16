@@ -2,10 +2,10 @@
 
 from contextlib import contextmanager
 import datetime
-import math
 import threading
 from typing import Any, Callable, Dict, Iterator, List, Optional
 
+from database import sanitize_finite_float
 from repositories.photo_repository import PhotoRepository
 from services.critique_status import CritiqueCancelledException, critique_status_manager
 
@@ -56,15 +56,21 @@ class _CritiqueMutationRWLock:
             if self._writer_thread == tid:
                 self._writer_depth += 1
                 return
+            if self._reader_counts.get(tid, 0) > 0:
+                raise RuntimeError("Cannot upgrade critique mutation read lock to write lock on the same thread.")
             self._waiting_writers += 1
+            acquired = False
             try:
                 while self._writer_active or self._total_readers > 0:
                     self._cond.wait()
+                self._writer_active = True
+                self._writer_thread = tid
+                self._writer_depth = 1
+                acquired = True
             finally:
                 self._waiting_writers -= 1
-            self._writer_active = True
-            self._writer_thread = tid
-            self._writer_depth = 1
+                if not acquired and not self._writer_active and self._waiting_writers == 0:
+                    self._cond.notify_all()
 
     def release_write(self) -> None:
         with self._cond:
@@ -132,24 +138,21 @@ def photo_critique_mutation_lock(photo_id: str) -> Iterator[None]:
     """Serializes DB critique saves and deletions for a single photo without blocking other photos."""
     with critique_mutation_read_lock():
         photo_lock = _acquire_photo_lock_entry(photo_id)
-        photo_lock.acquire()
+        locked = False
         try:
+            photo_lock.acquire()
+            locked = True
             yield
         finally:
             try:
-                photo_lock.release()
+                if locked:
+                    photo_lock.release()
             finally:
                 _release_photo_lock_entry(photo_id, photo_lock)
 
 
 def _coerce_score_float(score_val: Any) -> Optional[float]:
-    if score_val is None or score_val == "" or isinstance(score_val, bool):
-        return None
-    try:
-        numeric = float(score_val)
-    except (ValueError, TypeError):
-        return None
-    return numeric if math.isfinite(numeric) else None
+    return sanitize_finite_float(score_val)
 
 
 def extract_score_floats(

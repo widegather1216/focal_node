@@ -91,18 +91,7 @@ def delete_photo_critique(photo_id: str, db: Session = Depends(get_db)):
     """
     Cancels any running critique, clears the stored critique for a photo, and removes in-memory status.
     """
-    from services.critique_db_helpers import photo_critique_mutation_lock
-    from services.critique_status import critique_status_manager
-
-    with photo_critique_mutation_lock(photo_id):
-        was_running = ChatService.cancel_active_critique_if_running(photo_id, unload=False)
-        critique_status_manager.bump_deletion_generation(photo_id)
-        photo_repo = PhotoRepository(db)
-        photo_repo.delete_critique(photo_id)
-        critique_status_manager.clear(photo_id)
-
-    if was_running:
-        ChatService.unload_critique_models(force=True)
+    ChatService.delete_critique(photo_id, db)
     return {"status": "ok", "photo_id": photo_id}
 
 @router.post("/critique-summary", response_model=schemas.CritiqueSummaryResponse)

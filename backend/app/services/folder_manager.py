@@ -15,10 +15,7 @@ from database import SessionLocal
 from models import AIAnalysis, Image as DBImage, ImageMetadata, IndexedFolder
 from repositories.atomic_transaction import CompensatingTransactionManager
 from repositories.vector_repository import VectorRepository
-from services.critique_db_helpers import (
-    critique_mutation_write_lock,
-    photo_critique_mutation_lock,
-)
+from services.chat_service import ChatService
 from services.indexing_state import indexing_state_manager
 from services.photo import get_thumbnail_path
 from utils.path import (
@@ -55,47 +52,6 @@ def remove_cached_thumbnail(
         logger.warning("Failed to remove thumbnail cache %s: %s", thumbnail_path, os_err)
 
 
-def _mark_deleted_photos_locked(photo_ids: List[str]) -> bool:
-    """Bumps deletion generation and cancels active critiques right after SQLite commit."""
-    from services.chat_service import ChatService
-    from services.critique_status import critique_status_manager
-
-    cancelled_any = False
-    for photo_id in photo_ids:
-        try:
-            critique_status_manager.bump_deletion_generation(photo_id)
-            if ChatService.cancel_active_critique_if_running(photo_id, unload=False):
-                cancelled_any = True
-        except Exception as cancel_err:
-            logger.warning("Failed to cancel active critique for %s: %s", photo_id, cancel_err)
-    return cancelled_any
-
-
-def _clear_critique_statuses(
-    photo_ids: List[str],
-    *,
-    pre_cancelled_unload: bool = False,
-) -> None:
-    """Cancels active critiques if still running, clears status entries, and unloads once if needed."""
-    from services.chat_service import ChatService
-    from services.critique_status import critique_status_manager
-
-    needs_unload = pre_cancelled_unload
-    for photo_id in photo_ids:
-        try:
-            if ChatService.cancel_active_critique_if_running(photo_id, unload=False):
-                needs_unload = True
-            critique_status_manager.clear(photo_id)
-        except Exception as clear_err:
-            logger.warning("Failed to clear critique status for %s: %s", photo_id, clear_err)
-
-    if needs_unload:
-        try:
-            ChatService.unload_critique_models(force=True)
-        except Exception as unload_err:
-            logger.warning("Failed to unload critique models after deletion: %s", unload_err)
-
-
 def cleanup_deleted_photo_artifacts(
     photo_ids: List[str],
     vector_repository: Optional[VectorRepository] = None,
@@ -107,14 +63,18 @@ def cleanup_deleted_photo_artifacts(
         return
     active_vector_repo = vector_repository or _default_vector_repo
     try:
-        active_vector_repo.delete(photo_ids)
-    except Exception as vector_err:
-        # SQLite commit is already durable; isolate ChromaDB errors so thumbnails still clean up.
-        logger.error("Failed to delete ChromaDB vectors after SQLite commit: %s", vector_err)
+        try:
+            active_vector_repo.delete(photo_ids)
+        except Exception as vector_err:
+            # SQLite commit is already durable; isolate ChromaDB errors so thumbnails still clean up.
+            logger.error("Failed to delete ChromaDB vectors after SQLite commit: %s", vector_err)
 
-    for photo_id in photo_ids:
-        remove_cached_thumbnail(photo_id, thumbnail_path_fn=thumbnail_path_fn)
-    _clear_critique_statuses(photo_ids, pre_cancelled_unload=pre_cancelled_unload)
+        for photo_id in photo_ids:
+            remove_cached_thumbnail(photo_id, thumbnail_path_fn=thumbnail_path_fn)
+    finally:
+        ChatService.finalize_deleted_photo_critiques(
+            photo_ids, pre_cancelled_unload=pre_cancelled_unload
+        )
 
 
 def _delete_photo_rows_in_chunks(db: Session, photo_ids: List[str]) -> None:
@@ -139,14 +99,14 @@ def purge_photo_records_batch(
         _delete_photo_rows_in_chunks(db, photo_ids)
         return
 
-    with critique_mutation_write_lock():
+    with ChatService.critique_deletion_write_lock():
         _delete_photo_rows_in_chunks(db, photo_ids)
         try:
             db.commit()
         except Exception:
             db.rollback()
             raise
-        pre_cancelled_unload = _mark_deleted_photos_locked(photo_ids)
+        pre_cancelled_unload = ChatService.invalidate_critiques_for_deleted_photos_locked(photo_ids)
 
     cleanup_deleted_photo_artifacts(
         photo_ids,
@@ -163,25 +123,23 @@ def delete_photo_atomic_sync(
     thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
 ) -> None:
     """Atomically deletes a photo from SQLite + ChromaDB and purges its cached thumbnail."""
-    from services.chat_service import ChatService
-    from services.critique_status import critique_status_manager
-
     active_vector_repo = vector_repository or _default_vector_repo
     was_running = False
-    with photo_critique_mutation_lock(image_id):
-        db_image = db.query(DBImage).filter(DBImage.id == image_id).first()
-        if db_image:
-            db.delete(db_image)
+    committed = False
+    try:
+        with ChatService.photo_deletion_write_lock(image_id):
+            db_image = db.query(DBImage).filter(DBImage.id == image_id).first()
+            if db_image:
+                db.delete(db_image)
 
-        tx_manager = CompensatingTransactionManager(db, active_vector_repo)
-        tx_manager.delete_and_commit([image_id])
-        critique_status_manager.bump_deletion_generation(image_id)
-        was_running = ChatService.cancel_active_critique_if_running(image_id, unload=False)
-        critique_status_manager.clear(image_id)
-
-    remove_cached_thumbnail(image_id, thumbnail_path_fn=thumbnail_path_fn)
-    if was_running:
-        ChatService.unload_critique_models(force=True)
+            tx_manager = CompensatingTransactionManager(db, active_vector_repo)
+            tx_manager.delete_and_commit([image_id])
+            committed = True
+            was_running = ChatService.invalidate_critiques_for_deleted_photos_locked([image_id])
+        remove_cached_thumbnail(image_id, thumbnail_path_fn=thumbnail_path_fn)
+    finally:
+        if committed:
+            ChatService.finalize_deleted_photo_critiques([image_id], pre_cancelled_unload=was_running)
 
 
 def normalize_path_for_comparison(path: str) -> str:
@@ -377,6 +335,43 @@ def _acquire_folder_deletion_slot(active_state_manager) -> bool:
     return False
 
 
+def _delete_folder_records_locked(
+    active_db: Session,
+    folder_path: str,
+    target_pair: tuple[str, str],
+    active_state_manager,
+    slot_state: dict[str, bool],
+    vector_repository: Optional[VectorRepository] = None,
+    thumbnail_path_fn: Callable[[str], str] = get_thumbnail_path,
+) -> tuple[list[str], bool]:
+    """Deletes folder and image SQLite rows under critique write lock; returns (image_ids, needs_unload)."""
+    normalized_target, target_prefix = target_pair
+    with ChatService.critique_deletion_write_lock():
+        folders_to_delete = find_matching_indexed_folders(
+            active_db, normalized_target, target_prefix, folder_path
+        )
+        slot_state["acquired"] = _acquire_folder_deletion_slot(active_state_manager)
+        image_ids = find_folder_image_ids(active_db, target_pair)
+        if image_ids:
+            print(f"[Indexer] Removing {len(image_ids)} images for folder {folder_path}", flush=True)
+            purge_photo_records_batch(
+                active_db,
+                image_ids,
+                vector_repository=vector_repository,
+                thumbnail_path_fn=thumbnail_path_fn,
+                commit=False,
+            )
+        for folder_record in folders_to_delete:
+            active_db.delete(folder_record)
+        active_db.commit()
+        pre_cancelled = (
+            ChatService.invalidate_critiques_for_deleted_photos_locked(image_ids)
+            if image_ids
+            else False
+        )
+        return image_ids, pre_cancelled
+
+
 def execute_folder_deletion(
     active_db: Session,
     folder_path: str,
@@ -386,32 +381,18 @@ def execute_folder_deletion(
     state_manager=None,
 ) -> list[str]:
     """Validates registration and active indexing state, then deletes folder records atomically."""
-    normalized_target, target_prefix = target_pair
     active_state_manager = state_manager or indexing_state_manager
-    acquired_slot = False
-    image_ids: list[str] = []
-    pre_cancelled_unload = False
+    slot_state = {"acquired": False}
     try:
-        with critique_mutation_write_lock():
-            folders_to_delete = find_matching_indexed_folders(
-                active_db, normalized_target, target_prefix, folder_path
-            )
-            acquired_slot = _acquire_folder_deletion_slot(active_state_manager)
-            image_ids = find_folder_image_ids(active_db, target_pair)
-            if image_ids:
-                print(f"[Indexer] Removing {len(image_ids)} images for folder {folder_path}", flush=True)
-                purge_photo_records_batch(
-                    active_db,
-                    image_ids,
-                    vector_repository=vector_repository,
-                    thumbnail_path_fn=thumbnail_path_fn,
-                    commit=False,
-                )
-            for folder_record in folders_to_delete:
-                active_db.delete(folder_record)
-            active_db.commit()
-            if image_ids:
-                pre_cancelled_unload = _mark_deleted_photos_locked(image_ids)
+        image_ids, pre_cancelled_unload = _delete_folder_records_locked(
+            active_db,
+            folder_path,
+            target_pair,
+            active_state_manager,
+            slot_state,
+            vector_repository=vector_repository,
+            thumbnail_path_fn=thumbnail_path_fn,
+        )
         if image_ids:
             cleanup_deleted_photo_artifacts(
                 image_ids,
@@ -421,7 +402,7 @@ def execute_folder_deletion(
             )
         return image_ids
     finally:
-        if acquired_slot:
+        if slot_state["acquired"]:
             active_state_manager.release_folder_deletion()
 
 

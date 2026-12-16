@@ -2,8 +2,11 @@
 
 import asyncio
 import gc
+import logging
 import threading
 from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
 
 import models
 import schemas
@@ -14,11 +17,15 @@ from services.base_model import GPU_LOCK, clear_exception_frames, clear_mlx_cach
 from services.critique_status import DEFAULT_TOTAL_STEPS
 from services.critique_db_helpers import (
     PhotoNotFoundError,
+    critique_mutation_write_lock,
     extract_score_floats,
     fetch_critiques_with_session,
     get_photo_and_metadata_with_session,
+    photo_critique_mutation_lock,
     save_critique_with_session,
 )
+
+logger = logging.getLogger("focal_node.chat_service")
 
 _extract_score_floats = extract_score_floats
 _critique_tasks: Dict[str, asyncio.Task] = {}
@@ -634,6 +641,89 @@ class ChatService:
     def unload_critique_models(force: bool = True) -> None:
         """Exposes safe model unload outside task/status locks."""
         _unload_critique_models(force=force)
+
+    @staticmethod
+    def critique_deletion_write_lock():
+        """Returns the exclusive RWLock context for batch photo/folder deletion."""
+        return critique_mutation_write_lock()
+
+    @staticmethod
+    def photo_deletion_write_lock(photo_id: str):
+        """Returns the per-photo critique mutation lock context for single-photo deletion."""
+        return photo_critique_mutation_lock(photo_id)
+
+    @classmethod
+    def _invalidate_single_deleted_photo(cls, photo_id: str, status_manager: Any) -> bool:
+        try:
+            status_manager.bump_deletion_generation(photo_id)
+            return cls.cancel_active_critique_if_running(photo_id, unload=False)
+        except Exception as cancel_err:
+            logger.warning("Failed to cancel active critique for %s: %s", photo_id, cancel_err)
+            return False
+
+    @classmethod
+    def invalidate_critiques_for_deleted_photos_locked(cls, photo_ids: List[str]) -> bool:
+        """Bumps deletion generation and cancels active critiques right after SQLite commit."""
+        from services.critique_status import critique_status_manager
+
+        cancelled_any = False
+        for photo_id in photo_ids:
+            if cls._invalidate_single_deleted_photo(photo_id, critique_status_manager):
+                cancelled_any = True
+        return cancelled_any
+
+    @classmethod
+    def _clear_single_deleted_photo(cls, photo_id: str, status_manager: Any) -> bool:
+        was_running = False
+        try:
+            was_running = cls.cancel_active_critique_if_running(photo_id, unload=False)
+            status_manager.clear(photo_id)
+        except Exception as clear_err:
+            logger.warning("Failed to clear critique status for %s: %s", photo_id, clear_err)
+        return was_running
+
+    @classmethod
+    def _unload_critique_models_safely(cls) -> None:
+        try:
+            cls.unload_critique_models(force=True)
+        except Exception as unload_err:
+            logger.warning("Failed to unload critique models after deletion: %s", unload_err)
+
+    @classmethod
+    def finalize_deleted_photo_critiques(
+        cls,
+        photo_ids: List[str],
+        *,
+        pre_cancelled_unload: bool = False,
+    ) -> None:
+        """Cancels remaining active critiques, clears statuses, and guarantees model unload."""
+        from services.critique_status import critique_status_manager
+
+        needs_unload = pre_cancelled_unload
+        try:
+            for photo_id in photo_ids:
+                if cls._clear_single_deleted_photo(photo_id, critique_status_manager):
+                    needs_unload = True
+        finally:
+            if needs_unload:
+                cls._unload_critique_models_safely()
+
+    @classmethod
+    def delete_critique(cls, photo_id: str, db: Session) -> None:
+        """Cancels active critique, clears stored DB critique/status, and guarantees model unload."""
+        from repositories.photo_repository import PhotoRepository
+        from services.critique_status import critique_status_manager
+
+        was_running = False
+        try:
+            with photo_critique_mutation_lock(photo_id):
+                was_running = cls.cancel_active_critique_if_running(photo_id, unload=False)
+                critique_status_manager.bump_deletion_generation(photo_id)
+                PhotoRepository(db).delete_critique(photo_id)
+                critique_status_manager.clear(photo_id)
+        finally:
+            if was_running:
+                cls.unload_critique_models(force=True)
 
     @staticmethod
     def cancel_active_critique_if_running(photo_id: str, *, unload: bool = True) -> bool:
